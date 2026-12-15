@@ -14,15 +14,20 @@ checks in a staging environment before using organizational data.
   Add optional integration credentials only when needed.
 - Use an application database role with privileges limited to its database and
   schema. The role must be able to run the checked-in migrations at startup.
-- Configure an HTTPS ingress. Set `ORIGIN` to the exact external origin.
-  Set `TRUST_PROXY=true` only when traffic can reach the app exclusively via a
-  trusted proxy that overwrites forwarded headers.
+- Configure an HTTPS ingress. The chart supports `ingress.enabled`,
+  `ingress.className`, host/path rules and references to pre-created TLS Secrets.
+  Set `ORIGIN` to the exact external origin. Set `TRUST_PROXY=true` only when
+  traffic can reach the app exclusively via a trusted proxy that overwrites
+  forwarded headers.
 - Configure the model server to restrict access and avoid sending prompts,
   retrieved documents or prior turns to an untrusted provider.
 - Keep `CODER_EXECUTOR_TOKEN` and Git credentials in the executor environment,
   never in the platform container or client browser. Use an exact repository
   allowlist and branch-prefix allowlist.
 - Keep at least one break-glass local administrator when OIDC is enabled.
+- Verify the image contains `api.mjs`, `agents.mjs`, `security.mjs`, `migrate.mjs` and the migrations directory. The deployment's image health check and `/health/ready` are release gates.
+- The application container runs non-root with a read-only root filesystem and bounded ephemeral `/tmp`. Persistent data belongs in PostgreSQL or an explicitly managed external service.
+- Provision the TLS Secret before enabling Helm ingress. Set `PG_POOL_MAX` according to the PostgreSQL connection budget across application instances and maintenance jobs.
 
 ## Database upgrades
 
@@ -104,9 +109,10 @@ considering a recovered database usable.
 - Watch deployment restarts, migration failures, PostgreSQL storage, connection
   saturation, executor queue/concurrency, backup job failures and feed-ingestion
   health.
-- The application chart defaults to one replica because sign-in throttling is
-  process-local. Do not increase replicas until rate limiting and all admission
-  controls have a shared backing store and multi-replica acceptance tests pass.
+- The Helm chart enforces one replica because sign-in throttling and
+  in-flight inference admission contain process-local state. Do not bypass the
+  replica guard until all admission controls use shared state and multi-replica
+  acceptance tests pass.
 - Forward audit records to a separately administered, append-only destination
   if privileged database administrators must not be able to alter audit history.
 - Set an explicit log/data retention policy. Export required audit and incident
