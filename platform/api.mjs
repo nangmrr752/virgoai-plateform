@@ -436,7 +436,7 @@ app.get("/api/admin/usage", async (req, res) => {
   res.json({
     teams,
     byModel,
-    month: (await one("select to_char(date_trunc('month',now()),'YYYY-MM') month")).month,
+    month: (await one("select to_char(date_trunc('month',now()),'YYYY-MM') as month_label")).month_label,
   });
 });
 
