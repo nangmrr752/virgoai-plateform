@@ -32,7 +32,7 @@ Use an HTTPS reverse proxy for remote access. Set ORIGIN to the exact external U
 
 Chat streams Markdown, saves threads and retrieves up to five passages from selected or accessible documents. Coder reviews submitted code. Security provides scheduled read-only Kubernetes and Elasticsearch ingestion, deduplicated events, severity-based incident grouping, evidence timelines, AI-generated triage and administrator approval records, alongside the original manual log-analysis workflow. Coder also provides a local JavaScript scratchpad. Studio chains up to five conditional prompts. Legacy workflows separated by a line containing three hyphens still run. Each stage receives the original input and previous output. Bots run a single shared instruction. Agents provide workspace-scoped specialist instructions, bounded tool calls, private per-user memory, run history and optional one-level delegation. Tool permissions are checked again for each user at execution time. The dashboard counts seven days of recorded actions including failures. The admin activity view is a recent change list.
 
-Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, external audit forwarding and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. The audit table rejects normal application UPDATE and DELETE operations through a database trigger, but a database owner or superuser can still alter or remove it; forward audit events to a separately controlled system for tamper resistance. Startup applies additive schema changes. No shared tenancy or rollback migrations yet.
+Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, external audit forwarding and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. The audit table rejects normal application UPDATE and DELETE operations through a database trigger, but a database owner or superuser can still alter or remove it; forward audit events to a separately controlled system for tamper resistance. Startup applies a checksum-verified baseline and ordered transactional SQL migrations under a PostgreSQL advisory lock. There is no shared tenancy. Use forward-only schema changes and tested database restores rather than assuming automatic rollback.
 
 ## Usage budgets and audit
 
@@ -92,7 +92,7 @@ For a fresh disposable Compose stack with Python Playwright and Chromium, export
 - Isolated repository runners, approvals, tests, screenshots and pull requests.
 - Visual workflows, versioning, scheduled triggers and bot channels.
 - Continuous log ingestion, incident tracking and reports.
-- Cluster acceptance tests, migration tooling, scheduled backups, full accessibility and device testing.
+- Cluster acceptance tests, external audit forwarding, full accessibility and device testing.
 
 ## Optional speech
 
@@ -112,7 +112,7 @@ This branch is a development preview covering parts of the v2.1–v3.0 plan. It 
 | Studio, Bots and Agents | Conditional prompt workflows, published assistants, specialist agent definitions, bounded tools, personal memory, run history and one-level delegation | Branching canvas, durable agent queues, approvals, external channels |
 | Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
 | Analytics | 7/30/90-day activity reports, module filters, monthly workspace token budgets, model usage and audit CSV export | Exact tokenization without provider usage metadata, external audit forwarding |
-| Operations | Helm templates, health checks and backup helper | Production rollout, upgrade and recovery exercises on target infrastructure |
+| Operations | Checksum migrations, optional Kubernetes backup CronJob, restore helper, health checks and Helm hardening | Environment-specific rollout validation, off-site backup export, recovery drills and external audit forwarding |
 
 ### Data and access
 
@@ -146,7 +146,9 @@ helm upgrade --install virgo helm --set-string image="$IMAGE" --wait
 
 Set IMAGE to a pinned image reference. The chart exposes an internal Service on port 80. Provide HTTPS ingress and egress policy separately. It uses one replica and Recreate deployment because admission controls are process-local. Probes use /health/live and /health/ready. Readiness checks PostgreSQL, not model availability.
 
-For Compose, run `./backup.sh /path/to/private-backups` from this directory. The helper excludes active sessions and login challenges. Encrypt and protect archives. Test restoration with `pg_restore --exit-on-error --no-owner --dbname="$EMPTY_TEST_DATABASE_URL" /path/to/archive.dump` on an empty isolated database. Keep environment secrets separately. Verify content and permissions before switching databases.
+For Compose, run `./backup.sh /path/to/private-backups` from this directory. The helper excludes active sessions and login challenges. Encrypt and protect archives, copy them off-host, and test restoration with `RESTORE_DATABASE_URL` and `CONFIRM_EMPTY_DATABASE=YES ./restore.sh /path/to/archive.dump` against a newly created empty test database. The restore helper uses a single transaction and does not drop existing objects.
+
+For Kubernetes, the chart includes an opt-in PostgreSQL backup CronJob. Set `backup.enabled=true`, configure a persistent volume size and schedule, and ensure the `virgo-config` Secret contains `DATABASE_URL`. Backups remain on the configured PVC; configure encrypted snapshots or off-cluster replication separately. See the [production runbook](../docs/production-runbook.md).
 
 ## Optional capabilities
 

@@ -184,6 +184,14 @@ test(
         await wait(100);
       }
     }
+    const migrationHistory = await db.query(
+      "select version,checksum from virgo_schema_migrations order by version",
+    );
+    assert.deepEqual(
+      migrationHistory.rows.map((row) => row.version),
+      ["0001_baseline"],
+    );
+    assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
     assert.equal(securityHeaders.headers.get("x-frame-options"), "DENY");
     assert.equal(securityHeaders.headers.get("referrer-policy"), "no-referrer");

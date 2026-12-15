@@ -14,7 +14,7 @@ import pg from "pg";
 import * as oidc from "openid-client";
 import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { readFile } from "node:fs/promises";
+import { migrate } from "./migrate.mjs";
 
 const {
   SETUP_KEY,
@@ -35,9 +35,7 @@ if (!SETUP_KEY || SETUP_KEY.length < 16)
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const rows = async (sql, ...args) => (await pool.query(sql, args)).rows;
 const one = async (...args) => (await rows(...args))[0];
-await pool.query(
-  await readFile(new URL("schema.sql", import.meta.url), "utf8"),
-);
+await migrate(pool);
 const rules = groupRules(process.env.OIDC_ROLE_RULES);
 const vectors = process.env.EMBEDDING_MODEL
   ? await semanticIndex({

@@ -1,8 +1,27 @@
 image: virgo:local
+imagePullPolicy: IfNotPresent
 existingSecret: virgo-config
 resources:
   requests:
-    cpu: 100m
-    memory: 256Mi
+    cpu: 250m
+    memory: 512Mi
   limits:
+    cpu: "1"
     memory: 1Gi
+
+# Keep one replica until request throttling and admission limits use a shared
+# distributed store. The app schema and inference endpoints are external.
+replicas: 1
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+backup:
+  enabled: false
+  image: postgres:17-bookworm
+  schedule: "0 2 * * *"
+  retentionDays: 14
+  storage:
+    size: 20Gi
+    storageClassName: ""
