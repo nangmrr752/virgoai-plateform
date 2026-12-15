@@ -613,6 +613,12 @@ test(
     const { provision, groupRules } = await import("./capabilities.mjs");
     const one = async (sql, ...params) => (await db.query(sql, params)).rows[0];
     await db.query("set search_path=" + schema);
+    const appliedMigrations = (await db.query(
+      "select version,checksum from virgo_schema_migrations order by version",
+    )).rows;
+    assert.equal(appliedMigrations.length, 1);
+    assert.equal(appliedMigrations[0].version, "0001_baseline");
+    assert.match(appliedMigrations[0].checksum, /^[a-f0-9]{64}$/);
     const auditRecord = (await db.query("select id from audit_log order by id limit 1")).rows[0];
     assert.ok(auditRecord);
     await assert.rejects(
