@@ -5,6 +5,7 @@ metadata:
   labels:
     app.kubernetes.io/name: virgo
     app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: server
 spec:
   replicas: {{ .Values.replicas | default 1 }}
   revisionHistoryLimit: 3
@@ -14,7 +15,7 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
-    app.kubernetes.io/component: server
+      app.kubernetes.io/component: server
   template:
     metadata:
       labels:
