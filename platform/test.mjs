@@ -22,6 +22,7 @@ test(
     const calls = [],
       voices = [];
     let delegatedAgentId = null;
+    let securityEventId = null;
     const model = createServer(async (req, res) => {
       if (req.url === "/api/tags" || req.url === "/api/ps")
         return res.end('{"models":[{"name":"local","size_vram":242}]}');
@@ -49,6 +50,22 @@ test(
         );
       if (request.stream === false) {
         const last = request.messages.at(-1);
+        if (request.messages[0]?.content?.includes("defensive DevOps incident analyst"))
+          return res.end(JSON.stringify({
+            choices: [{
+              message: {
+                role: "assistant",
+                content: JSON.stringify({
+                  summary: "Pod startup failures detected in Kubernetes.",
+                  root_cause: "The recent events indicate a container startup failure.",
+                  recommendation: "Review the deployment image and recent configuration changes; use the approved rollback process if confirmed.",
+                  confidence: 0.86,
+                  evidence_event_ids: [Number(securityEventId)],
+                }),
+              },
+            }],
+            usage: { prompt_tokens: 150, completion_tokens: 65 },
+          }));
         const hasTool = (name) =>
           request.tools?.some((tool) => tool.function?.name === name);
         if (hasTool("virgo_memory_remember") && last?.content === "remember note")
