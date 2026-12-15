@@ -410,7 +410,6 @@ export async function usableTools(rows, team) {
             s.id server_id,s.name server,s.url,s.token_env
        from mcp_tools t join mcp_servers s on s.id=t.server_id
       where s.enabled and t.approved and s.teams ? $1
-        and (t.effect='read' or t.allow_unreviewed_write)
       order by s.name,t.name`,
     team,
   );
@@ -428,6 +427,8 @@ export async function usableTools(rows, team) {
         ? row.input_schema
         : { type: "object" },
     effect: row.effect,
+    // Write tools without the unreviewed opt-in run only after a person approves each call.
+    approval_required: row.effect === "write" && !row.allow_unreviewed_write,
     mcp: {
       id: Number(row.id),
       tool: row.name,
@@ -450,14 +451,16 @@ export async function callApprovedTool(
   args,
   env = process.env,
   clients = new Map(),
+  humanApproved = false,
 ) {
   const current = await rows(
     `select 1 from mcp_tools t join mcp_servers s on s.id=t.server_id
       where t.id=$1 and t.schema_hash=$2 and t.approved and s.enabled and s.teams ? $3
-        and (t.effect='read' or t.allow_unreviewed_write)`,
+        and (t.effect='read' or t.allow_unreviewed_write or $4)`,
     tool.mcp.id,
     tool.mcp.hash,
     team,
+    humanApproved,
   );
   if (!current.length) fail("This MCP tool is no longer approved", 403);
   const limit = await rows(

@@ -1,6 +1,6 @@
 # Design: durable agent queues
 
-Status: **Step 1 implemented** (queue, worker, recovery and cancel). Step 2 (approvals) is proposed.
+Status: **Steps 1 and 2 implemented** (queue, worker, recovery, cancel and tool-call approval).
 
 ## Summary
 
@@ -98,7 +98,7 @@ A worker makes a token reservation each time it starts working on a run and free
 
 ### Delegation
 
-`agents.delegate` runs a child agent inside the parent's step, as it does now, with the parent's lease. Child runs can't wait for approval in the first version: a child that needs approval fails, and the parent sees the error. This keeps one waiting run per chain and can be revisited later.
+`agents.delegate` runs a child agent inside the parent's step, as it does now, with the parent's lease. Child runs can't wait for approval in the first version: a tool call in a child run that needs approval is not made, and the child's model gets an error result saying so. This keeps one waiting run per chain and can be revisited later.
 
 ### Data model
 
@@ -175,7 +175,7 @@ Rows that are `queued` or `running` when the migration runs are marked `failed` 
 ## Delivery plan
 
 1. **Done.** **Queue and worker.** Migration, worker with leases and recovery, the new run endpoints, `?wait=30`, cancel, and the status in the run panel. No approvals yet.
-2. **Approvals.** `agent_approvals`, the approval rules above, the approval card and count, and the agent's **Require approval** setting. Write tools without "Allow without human review" become usable with approval. This completes MCP step 4 for Agents.
+2. **Done.** **Approvals.** `agent_approvals`, the approval rules above, the approval card and count, and the agent's **Require approval** setting. Write tools without "Allow without human review" become usable with approval. This completes MCP step 4 for Agents.
 3. **Later:** Chat and Studio use the same queue for tool calls; scheduled runs; streaming.
 
 ## Open questions

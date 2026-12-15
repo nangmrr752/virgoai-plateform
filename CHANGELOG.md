@@ -5,6 +5,7 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- Tool-call approval for agents: a run pauses before a tool call that needs a person, shows the tool and its arguments, and continues when approved or denied. MCP write tools without "Allow without human review" now work this way, and agents can require approval for every tool call. Approvals expire after 24 hours.
 - Agent runs are queued and run in the background. They survive restarts, can be cancelled, and the run panel keeps following a run after the page is reloaded. A run interrupted in the middle of a tool call fails instead of repeating the call.
 - MCP tools: an optional daily call limit per workspace, call statistics in Admin, and a test call from Admin to check a tool works.
 - Agents can use approved MCP tools. Administrators approve each tool and mark it read only or able to change data; arguments are validated before each call and every call is audited.

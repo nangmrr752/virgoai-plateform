@@ -190,7 +190,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -337,9 +337,12 @@ test(
          values($1,$2,'General',$3,$4,'local',$5,$6,$7) returning id`,
         [memoryAgent.id, me.id, fields.status, fields.prompt, fields.lease ?? null, fields.attempts ?? 0, fields.tool ?? false],
       )).rows[0].id);
-    const midTool = await insertRun({ status: "running", prompt: "plain question", lease: new Date(Date.now() - 1000), attempts: 1, tool: true });
+    const held = await insertRun({ status: "queued", prompt: "plain question" });
+    await db.query("update agent_runs set not_before=now()+interval '1 hour' where id=$1", [held]);
     const blocked = await request("agents/" + memoryAgent.id + "/run?wait=0", { prompt: "plain question" }, user);
     assert.equal(blocked.status, 429, "one active run per user");
+    assert.equal((await (await request("agents/runs/" + held + "/cancel", {}, user)).json()).status, "cancelled");
+    const midTool = await insertRun({ status: "running", prompt: "plain question", lease: new Date(Date.now() - 1000), attempts: 1, tool: true });
     const interrupted = await waitForRun(midTool);
     assert.equal(interrupted.status, "failed");
     assert.equal(interrupted.error, "Interrupted during a tool call");
@@ -1001,7 +1004,7 @@ test(
       const toolMessage = request.messages.find((message) => message.role === "tool");
       const offered = (request.tools || []).map((tool) => tool.function.name);
       const message = toolMessage
-        ? { role: "assistant", content: "Answer from " + JSON.parse(toolMessage.content).text }
+        ? { role: "assistant", content: "Answer from " + (JSON.parse(toolMessage.content).text ?? JSON.parse(toolMessage.content).error) }
         : offered.includes("mcp_tickets_search_tickets")
           ? { role: "assistant", content: null, tool_calls: [{ id: "call-1", type: "function", function: { name: "mcp_tickets_search_tickets", arguments: JSON.stringify(nextArgs) } }] }
           : { role: "assistant", content: "No tools" };
@@ -1022,6 +1025,7 @@ test(
         ORIGIN: origin,
         MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
         MODEL_KEY: "",
+        AGENT_RECOVERY_MS: "300",
         SETUP_KEY: key,
         PGOPTIONS: "-c search_path=" + schema,
         DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -1078,10 +1082,12 @@ test(
     assert.deepEqual(await skills().then((names) => names.filter((name) => name.startsWith("mcp."))), ["mcp.tickets.search_tickets"]);
 
     // Write tools need an explicit opt-in before agents see them.
+    // Approved write tools without the opt-in are offered, but each call waits for a person.
     assert.equal((await review("create_ticket", { approved: true, effect: "write" })).status, 200);
-    assert.equal((await skills()).includes("mcp.tickets.create_ticket"), false);
-    const agentBody = (tools) => ({ name: "Ticket helper", instructions: "Help with tickets.", model: "local", tools });
-    assert.equal((await request("agents", agentBody(["mcp.tickets.create_ticket"]), admin)).status, 400);
+    const skillList = await (await request("agents/skills", null, admin)).json();
+    assert.equal(skillList.find((tool) => tool.name === "mcp.tickets.create_ticket")?.approval_required, true);
+    const agentBody = (tools, extra = {}) => ({ name: "Ticket helper", instructions: "Help with tickets.", model: "local", tools, ...extra });
+    assert.equal((await request("agents", agentBody(["mcp.tickets.create_ticket"], { name: "Ticket writer" }), admin)).status, 201);
     assert.equal((await review("create_ticket", { approved: true, effect: "write", allow_unreviewed_write: true })).status, 200);
     assert.equal((await skills()).includes("mcp.tickets.create_ticket"), true);
     assert.equal((await review("create_ticket", { approved: false, effect: "write" })).status, 200);
@@ -1131,6 +1137,64 @@ test(
     listing = await (await request("admin/mcp", null, admin)).json();
     assert.equal(search().calls_24h, 2, "test calls do not count toward limits");
     assert.equal((await review("search_tickets", { approved: true, effect: "read", daily_limit: null })).status, 200);
+
+    // Tool-call approval: the run waits, then continues once a person decides.
+    const careful = await (await request("agents", agentBody(["mcp.tickets.search_tickets"], { name: "Careful helper", require_approval: true }), admin)).json();
+    assert.equal(careful.require_approval, true);
+    const followRun = async (id) => {
+      for (let i = 0; i < 100; i++) {
+        const run = await (await request("agents/runs/" + id, null, admin)).json();
+        if (run.status !== "queued" && run.status !== "running") return run;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw Error("run did not settle");
+    };
+    const beforeApproval = toolCalls.length;
+    const paused = await request("agents/" + careful.id + "/run", { prompt: "Find printer tickets" }, admin);
+    assert.equal(paused.status, 202);
+    let waitingRun = await followRun((await paused.json()).id);
+    assert.equal(waitingRun.status, "waiting_approval");
+    assert.equal(waitingRun.approval.tool, "mcp.tickets.search_tickets");
+    assert.deepEqual(waitingRun.approval.arguments, { q: "printer" });
+    assert.equal(toolCalls.length, beforeApproval, "nothing runs before approval");
+    assert.equal((await request("agents/" + careful.id + "/run", { prompt: "Another" }, admin)).status, 429);
+    const pending = await (await request("agents/approvals", null, admin)).json();
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].run_id, waitingRun.id);
+    assert.equal((await request("agents/approvals/" + pending[0].id, { decision: "maybe" }, admin)).status, 400);
+    assert.equal((await request("agents/approvals/" + pending[0].id, { decision: "approve" }, admin)).status, 200);
+    assert.equal((await request("agents/approvals/" + pending[0].id, { decision: "deny" }, admin)).status, 404, "decided once");
+    const approvedRun = await followRun(waitingRun.id);
+    assert.equal(approvedRun.status, "succeeded");
+    assert.equal(approvedRun.answer, "Answer from Ticket 42: printer jam");
+    assert.equal(toolCalls.length, beforeApproval + 1, "the approved call runs once");
+
+    const second = await (await request("agents/" + careful.id + "/run?wait=0", { prompt: "Again please" }, admin)).json();
+    waitingRun = await followRun(second.id);
+    const [denial] = await (await request("agents/approvals", null, admin)).json();
+    assert.equal((await request("agents/approvals/" + denial.id, { decision: "deny" }, admin)).status, 200);
+    const deniedRun = await followRun(waitingRun.id);
+    assert.equal(deniedRun.status, "succeeded");
+    assert.equal(deniedRun.answer, "Answer from A person denied this tool call");
+    assert.equal(toolCalls.length, beforeApproval + 1, "a denied call never runs");
+
+    const third = await (await request("agents/" + careful.id + "/run?wait=0", { prompt: "Once more" }, admin)).json();
+    assert.equal((await followRun(third.id)).status, "waiting_approval");
+    assert.equal((await (await request("agents/runs/" + third.id + "/cancel", {}, admin)).json()).status, "cancelled");
+    assert.deepEqual(await (await request("agents/approvals", null, admin)).json(), []);
+
+    const fourth = await (await request("agents/" + careful.id + "/run?wait=0", { prompt: "Expire" }, admin)).json();
+    assert.equal((await followRun(fourth.id)).status, "waiting_approval");
+    await db.query("update " + schema + ".agent_approvals set expires_at=now()-interval '1 minute' where status='pending'");
+    let expiredRun;
+    for (let i = 0; i < 50 && expiredRun?.status !== "failed"; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expiredRun = await (await request("agents/runs/" + fourth.id, null, admin)).json();
+    }
+    assert.equal(expiredRun.error, "Approval expired");
+    const approvalAudit = await db.query("select action from " + schema + ".audit_log where module='Agents' order by id");
+    assert.ok(approvalAudit.rows.some((row) => /^Approved tool call mcp\.tickets\.search_tickets for run \d+/.test(row.action)));
+    assert.ok(approvalAudit.rows.some((row) => /succeeded \(agent \d+, run \d+, read, approved by a person, args/.test(row.action)));
 
     let audit = await db.query("select action from " + schema + ".audit_log order by id");
     assert.ok(audit.rows.some((row) => /^MCP tool tickets\.search_tickets succeeded \(agent \d+, run \d+, read, args [a-f0-9]{16}\)$/.test(row.action)));

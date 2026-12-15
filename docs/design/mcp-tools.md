@@ -1,6 +1,6 @@
 # Design: MCP tools for agents
 
-Status: **Steps 1 to 3 implemented** (server registration, discovery, approval, agent use, limits, statistics and test calls). Step 4 depends on [durable agent queues](agent-queues.md).
+Status: **Steps 1 to 3 implemented** (server registration, discovery, approval, agent use, limits, statistics and test calls). For agents, write tools now also work with a person's approval of each call through the [agent queue](agent-queues.md); MCP tools in Chat and Studio are still to come.
 
 ## Summary
 
