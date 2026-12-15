@@ -1,14 +1,14 @@
 {
-  "name": "platform",
-  "version": "1.0.0",
-  "description": "",
+  "name": "virgo-ai-platform",
+  "version": "0.1.0",
+  "description": "Self-hosted AI workspace for teams with chat, knowledge, coding, security and agent tools",
   "scripts": {
     "test": "node --test test.mjs",
     "build": "vite build",
     "start": "node api.mjs"
   },
   "keywords": [],
-  "author": "",
+  "author": "Virgo AI contributors",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "dependencies": {
@@ -28,5 +28,11 @@
     "prettier": "^3.10.3",
     "quickjs-emscripten": "^0.32.0",
     "vite": "^8.4.4"
+  },
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nangmrr752/virgoai-plateform.git",
+    "directory": "platform"
   }
 }

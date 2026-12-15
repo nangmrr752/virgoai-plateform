@@ -100,7 +100,7 @@ Configure VOICE_URL with a private OpenAI-compatible base URL ending in /v1. Set
 
 ## Roadmap preview
 
-This branch is a development preview covering parts of the v2.1–v3.0 plan. It has no stable v3 release tag.
+This alpha covers the features below. See the [roadmap](../ROADMAP.md) for outstanding work and the [changelog](../CHANGELOG.md) for release notes.
 
 | Area | Available in this build | Still outstanding |
 | --- | --- | --- |
