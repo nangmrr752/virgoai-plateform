@@ -405,7 +405,7 @@ export function installAgentRoutes({
                 check(Number.isSafeInteger(targetId) && targetId > 0, "Invalid delegate agent", 400);
                 const task = field(args.task, 6000);
                 const childRow = await readVisibleAgent(targetId, user);
-                check(childRow.id !== agent.id, "An agent cannot delegate to itself", 400);
+                check(Number(childRow.id) !== agent.id, "An agent cannot delegate to itself", 400);
                 const child = publicAgent(childRow);
                 check(child.active && child.team === user.team, "Delegate agent is unavailable", 403);
                 const childResult = await executeRun(
