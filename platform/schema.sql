@@ -71,3 +71,57 @@ CREATE TABLE IF NOT EXISTS usage_reservations(
   expires timestamptz not null
 );
 CREATE INDEX IF NOT EXISTS usage_reservations_team_expiry ON usage_reservations(team,expires);
+
+CREATE TABLE IF NOT EXISTS agents(
+  id bigserial primary key,
+  team text not null references teams(name),
+  owner int not null references people(id),
+  name text not null,
+  description text not null default '',
+  instructions text not null,
+  model text not null,
+  audience text not null default 'all'
+    check(audience in ('all','member','builder','analyst','developer','admin')),
+  tools jsonb not null default '[]'::jsonb,
+  memory_enabled boolean not null default false,
+  allow_delegation boolean not null default false,
+  max_tool_rounds smallint not null default 3 check(max_tool_rounds between 1 and 4),
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(team,name)
+);
+CREATE INDEX IF NOT EXISTS agents_team_active ON agents(team,active,id);
+
+CREATE TABLE IF NOT EXISTS agent_runs(
+  id bigserial primary key,
+  agent_id bigint not null references agents(id),
+  parent_run bigint references agent_runs(id),
+  person int not null references people(id),
+  team text not null,
+  status text not null check(status in ('queued','running','succeeded','failed')),
+  prompt text not null,
+  answer text,
+  model text not null,
+  tool_trace jsonb not null default '[]'::jsonb,
+  input_tokens bigint not null default 0,
+  output_tokens bigint not null default 0,
+  estimated boolean not null default true,
+  error text,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS agent_runs_person_history ON agent_runs(person,agent_id,id DESC);
+CREATE INDEX IF NOT EXISTS agent_runs_parent ON agent_runs(parent_run);
+
+CREATE TABLE IF NOT EXISTS agent_memories(
+  id bigserial primary key,
+  agent_id bigint not null references agents(id),
+  person int not null references people(id),
+  memory_key text not null,
+  memory_value text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(agent_id,person,memory_key)
+);
+CREATE INDEX IF NOT EXISTS agent_memories_person ON agent_memories(agent_id,person,updated_at DESC);
