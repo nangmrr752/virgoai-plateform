@@ -14,9 +14,11 @@ checks in a staging environment before using organizational data.
   Add optional integration credentials only when needed.
 - Use an application database role with privileges limited to its database and
   schema. The role must be able to run the checked-in migrations at startup.
-- Configure an HTTPS ingress. Set `ORIGIN` to the exact external origin.
-  Set `TRUST_PROXY=true` only when traffic can reach the app exclusively via a
-  trusted proxy that overwrites forwarded headers.
+- Configure an HTTPS ingress. The chart supports `ingress.enabled`,
+  `ingress.className`, host/path rules and references to pre-created TLS Secrets.
+  Set `ORIGIN` to the exact external origin. Set `TRUST_PROXY=true` only when
+  traffic can reach the app exclusively via a trusted proxy that overwrites
+  forwarded headers.
 - Configure the model server to restrict access and avoid sending prompts,
   retrieved documents or prior turns to an untrusted provider.
 - Keep `CODER_EXECUTOR_TOKEN` and Git credentials in the executor environment,
@@ -25,6 +27,7 @@ checks in a staging environment before using organizational data.
 - Keep at least one break-glass local administrator when OIDC is enabled.
 - Verify the application image contains `api.mjs`, `agents.mjs`, `security.mjs`, `migrate.mjs` and the numbered migrations directory before rollout. Use the image health check and a successful `/health/ready` response as deployment gates.
 - The platform container runs as a non-root user with a read-only root filesystem and a bounded temporary filesystem. Do not add application features that require persistent local container writes; persist operational data in PostgreSQL or a separately managed service.
+- Provision the TLS Secret before enabling Helm ingress. Set `PG_POOL_MAX` according to the PostgreSQL connection budget across application instances and maintenance jobs.
 
 ## Database upgrades
 
