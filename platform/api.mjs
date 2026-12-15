@@ -849,10 +849,21 @@ app.post("/api/chat/:mod", async (req, res) => {
     "Inference capacity reached. Try again shortly.",
     429,
   );
+  const reservedTokens = Math.max(
+    1,
+    Math.ceil(
+      estimateTokens(JSON.stringify({ prompt, context, history, instruction: instructions[mod], steps })) *
+        1.5 * steps.length,
+    ) + MAX_RESPONSE_TOKENS * steps.length,
+  );
+  const reservationId = await reserveUsage(req.user, reservedTokens);
   running.add(person);
   const start = Date.now(),
     abort = new AbortController(),
     signal = AbortSignal.any([abort.signal, AbortSignal.timeout(180000)]);
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let allStepsReportedUsage = true;
   res.on("close", () => abort.abort());
   try {
     let answer = "";
