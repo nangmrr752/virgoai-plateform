@@ -486,18 +486,7 @@ app.get("/api/admin/audit.csv", async (req, res) => {
     days,
   );
   const cell = (value) =>
-    '"' + String(value ?? "").replace(/^[=+\\-@]/, "'app.get("/api/admin", async (req, res) =>
-  res.json({
-    people: await rows("select id,email,role,team from people order by id"),
-    roles: Object.keys(roles),
-    teams: (await rows("select name from teams order by name")).map(
-      (t) => t.name,
-    ),
-    events: await rows(
-      "select email,action,created from events join people on people.id=person where module='Admin' order by events.id desc limit 20",
-    ),
-  }),
-);").replace(/"/g, '""') + '"';
+    '"' + String(value ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
   const csv = [
     ["created_utc","email","team","module","action","duration_ms"].map(cell).join(","),
     ...records.map((row) => [row.created,row.email,row.team,row.module,row.action,row.ms].map(cell).join(",")),
