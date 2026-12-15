@@ -53,8 +53,9 @@ test(
         res.writeHead(429);
         return res.end();
       }
-      res.write('data: {"choices":[{"delta":{"content":"Hello');
-      res.end(' Virgo"}}]}\n\ndata: [DONE]\n\n');
+      res.write('data: {"choices":[{"delta":{"content":"Hello Virgo"}}]}\n\n');
+      res.write('data: {"choices":[],"usage":{"prompt_tokens":17,"completion_tokens":3}}\n\n');
+      res.end('data: [DONE]\n\n');
     });
     await new Promise((r) => model.listen(0, "127.0.0.1", r));
     t.after(() => model.close());
@@ -68,6 +69,7 @@ test(
         ORIGIN: origin,
         MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
         MODEL_KEY: "",
+        MODEL_USAGE_STREAM: "true",
         TTS_VOICE_KM: "khmer",
         OLLAMA_URL: "http://127.0.0.1:" + model.address().port,
         GPU_METRICS_URL:
@@ -194,6 +196,34 @@ test(
       );
     await talk("Chat", user, items[1].id);
     assert.match(calls.at(-1).messages.at(-1).content, /Reference document/);
+    assert.equal(calls.at(-1).max_tokens, 2048);
+    assert.equal(calls.at(-1).stream_options.include_usage, true);
+    const usageAfterChat = await (await request("admin/usage", null, admin)).json();
+    assert.ok(Number(usageAfterChat.teams.find((team) => team.team === "General").used_tokens) > 0);
+    assert.ok(usageAfterChat.byModel.some((entry) => entry.model === "local"));
+    assert.equal((await request("admin/usage", null, user)).status, 403);
+    assert.equal((await request("admin/audit", null, user)).status, 403);
+    assert.equal(
+      (await request("admin/budget", { team: "General", monthly_tokens: 1 }, admin)).status,
+      200,
+    );
+    const blockedByBudget = await request(
+      "chat/Chat",
+      { thread: randomUUID(), prompt: "budget limit check" },
+      user,
+    );
+    assert.equal(blockedByBudget.status, 429);
+    assert.match((await blockedByBudget.json()).error, /token budget/);
+    assert.equal(
+      (await request("admin/budget", { team: "General", monthly_tokens: 0 }, admin)).status,
+      200,
+    );
+    const audit = await (await request("admin/audit?limit=100", null, admin)).json();
+    assert.ok(audit.some((entry) => entry.action === "completed" && entry.module === "Chat"));
+    const auditCsv = await request("admin/audit.csv?days=30", null, admin);
+    assert.equal(auditCsv.status, 200);
+    assert.match(auditCsv.headers.get("content-type"), /text\\/csv/);
+    assert.match(await auditCsv.text(), /created_utc,email,team,module,action,duration_ms/);
     assert.deepEqual(
       await (await request("chat/Chat?thread=" + thread, null, admin)).json(),
       [],
@@ -341,6 +371,16 @@ test(
     const { provision, groupRules } = await import("./capabilities.mjs");
     const one = async (sql, ...params) => (await db.query(sql, params)).rows[0];
     await db.query("set search_path=" + schema);
+    const auditRecord = (await db.query("select id from audit_log order by id limit 1")).rows[0];
+    assert.ok(auditRecord);
+    await assert.rejects(
+      db.query("update audit_log set action='tampered' where id=$1", [auditRecord.id]),
+      /append-only/,
+    );
+    await assert.rejects(
+      db.query("delete from audit_log where id=$1", [auditRecord.id]),
+      /append-only/,
+    );
     const claims = { iss: "https://example.org", sub: "one", groups: ["dev"] };
     const rules = groupRules('[{"group":"dev","role":"developer"}]');
     assert.throws(() => groupRules('[{"group":"dev","role":"admin"}]'));
