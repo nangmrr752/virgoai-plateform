@@ -25,6 +25,7 @@ services:
       PGPASSWORD: ${DB_PASSWORD}
       SETUP_KEY: ${SETUP_KEY:?Set SETUP_KEY}
       ORIGIN: ${ORIGIN:-http://localhost:3080}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       MODEL_URL: ${MODEL_URL:-http://host.docker.internal:11434/v1}
       PROJECT_TEAM: ${PROJECT_TEAM:-}
       PROJECT_NAME: ${PROJECT_NAME:-}

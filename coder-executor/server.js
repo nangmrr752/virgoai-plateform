@@ -15,6 +15,21 @@ const GITLAB_URL = (process.env.CODER_GITLAB_URL || "https://gitlab.com").replac
 const MAX_BODY = 1_000_000;
 const MAX_LOG = 12_000;
 const TIMEOUT = 60_000;
+const ALLOWED_REPOS = new Set(
+  (process.env.CODER_ALLOWED_REPOS || "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean),
+);
+const ALLOWED_BRANCH_PREFIXES = (process.env.CODER_ALLOWED_BRANCH_PREFIXES || "virgo/")
+  .split(",")
+  .map((value) => value.trim())
+  .filter(Boolean);
+const MAX_ACTIVE_JOBS = Math.max(
+  1,
+  Math.min(8, Number.parseInt(process.env.CODER_EXECUTOR_MAX_JOBS || "2", 10) || 2),
+);
+let activeJobs = 0;
 
 function equalSecret(a, b) {
   const x = Buffer.from(String(a || ""));
@@ -81,9 +96,17 @@ function repoUrl(repo, source) {
   }
   throw new Error("Unsupported repository provider.");
 }
-function validBranch(branch) {
+export function validBranch(branch) {
   return typeof branch === "string" && branch.length <= 100 &&
     /^[\w./-]+$/.test(branch) && !branch.includes("..") && !branch.startsWith("-") && !branch.startsWith("/") && !branch.endsWith("/");
+}
+
+export function assertAllowedTarget({ repo, source, branch } = {}) {
+  const key = String(source || "").toLowerCase() + ":" + String(repo || "").toLowerCase();
+  if (!ALLOWED_REPOS.has(key))
+    throw new Error("Repository is not on the executor allowlist.");
+  if (!validBranch(branch) || !ALLOWED_BRANCH_PREFIXES.some((prefix) => branch.startsWith(prefix)))
+    throw new Error("Branch is outside the executor allowlist.");
 }
 export async function applyChanges(workspace, changes) {
   for (const change of changes) {
@@ -104,9 +127,9 @@ export async function applyChanges(workspace, changes) {
     await fs.writeFile(destination, change.content, { encoding: "utf8", flag: "w" });
   }
 }
-async function validate(body) {
+async function validate(body, { signal } = {}) {
   const { repo, source, branch, changes } = body || {};
-  if (!validBranch(branch)) throw new Error("Invalid base branch.");
+  assertAllowedTarget({ repo, source, branch });
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > 30) throw new Error("Send 1–30 changed files.");
   const url = repoUrl(repo, source);
   const auth = gitAuth(source);
@@ -123,7 +146,7 @@ async function validate(body) {
       GIT_USERNAME: auth.username,
       GIT_PASSWORD: auth.password,
     };
-    const clone = await run("git", ["clone", "--depth", "1", "--single-branch", "--branch", branch, url, path.join(workspace, "repo")], { cwd: workspace, env });
+    const clone = await run("git", ["clone", "--depth", "1", "--single-branch", "--branch", branch, url, path.join(workspace, "repo")], { cwd: workspace, env, signal });
     // Never let a token git echoed back reach the error text.
     if (clone.code !== 0) throw new Error(`Git clone failed: ${redact(clone.stderr, auth.password).slice(-2000)}`);
     const project = path.join(workspace, "repo");
@@ -140,17 +163,24 @@ async function validate(body) {
     // Dependency installation occurs in an ephemeral container with no credentials mounted. It may need
     // network access for package downloads; actual tests run in a separate no-network container.
     const install = await run("docker", [
-      "run", "--rm", "--network=bridge", "--memory=1g", "--cpus=2", "--pids-limit=256",
+      "run", "--rm", "--network=bridge", "--read-only", "--user=1000:1000",
+      "--cap-drop=ALL", "--security-opt=no-new-privileges",
+      "--memory=1g", "--memory-swap=1g", "--cpus=2", "--pids-limit=128",
+      "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m",
+      "-e", "npm_config_cache=/tmp/npm-cache",
       "-v", `${project}:/workspace`, "-w", "/workspace", "node:22-alpine",
       "npm", ...installArgs,
-    ], { cwd: project });
+    ], { cwd: project, signal });
     if (install.code !== 0) return { ok: false, exitCode: install.code, command: `npm ${installArgs.join(" ")}`, stdout: install.stdout, stderr: install.stderr, durationMs: Date.now() - started };
     // Run only the repository-declared test script, without network, secrets, or Docker socket access.
     const test = await run("docker", [
-      "run", "--rm", "--network=none", "--memory=1g", "--cpus=2", "--pids-limit=256",
+      "run", "--rm", "--network=none", "--read-only", "--user=1000:1000",
+      "--cap-drop=ALL", "--security-opt=no-new-privileges",
+      "--memory=1g", "--memory-swap=1g", "--cpus=2", "--pids-limit=128",
+      "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m",
       "-v", `${project}:/workspace`, "-w", "/workspace", "node:22-alpine",
       "npm", "test",
-    ], { cwd: project });
+    ], { cwd: project, signal });
     return {
       ok: test.code === 0,
       exitCode: test.code,
@@ -163,23 +193,22 @@ async function validate(body) {
     await fs.rm(workspace, { recursive: true, force: true });
   }
 }
-let dockerBuilds = 0;
 export const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true });
   if (req.method !== "POST" || !["/v1/preview","/v1/validate", "/v1/docker/build", "/v1/docker/status"].includes(req.url)) return send(res, 404, { error: "Not found." });
   if (!TOKEN || !equalSecret(req.headers.authorization?.replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "Unauthorized." });
   try {
     const body = await readBody(req);
+    if (activeJobs >= MAX_ACTIVE_JOBS)
+      return send(res, 429, { error: "Executor is busy. Retry when an active job finishes." });
+    activeJobs += 1;
+    try {
     if(req.url==="/v1/preview"){
       if (process.env.CODER_PREVIEW_ENABLED!=="1") return send(res,403,{error:"Preview disabled"})
       if(typeof body.html!=="string"||!body.html||body.html.length>100000)return send(res,400,{error:"Invalid HTML"})
-      if(dockerBuilds>=2)return send(res,429,{error:"Busy"})
-      dockerBuilds++
-      try{
-        const output=await run("docker",["run","--pull=never","--rm","-i","--network=none","--read-only","--tmpfs","/tmp:rw,size=128m","--cap-drop=ALL","--security-opt=no-new-privileges","--memory=768m","--cpus=1","--pids-limit=160","virgo-preview:local"],{input:body.html,maxLog:3000000,timeoutMs:30000})
-        if(output.code!==0)return send(res,502,{error:"Playwright render failed"})
-        return send(res,200,{images:JSON.parse(output.stdout)})
-      } finally {dockerBuilds--}
+      const output=await run("docker",["run","--pull=never","--rm","-i","--network=none","--read-only","--tmpfs","/tmp:rw,nosuid,nodev,size=128m","--cap-drop=ALL","--security-opt=no-new-privileges","--memory=768m","--cpus=1","--pids-limit=160","virgo-preview:local"],{input:body.html,maxLog:3000000,timeoutMs:30000})
+      if(output.code!==0)return send(res,502,{error:"Playwright render failed"})
+      return send(res,200,{images:JSON.parse(output.stdout)})
     }
     if (req.url === "/v1/docker/status") {
       const engine = await run("docker", ["version", "--format", "{{.Server.Version}}"]);
@@ -190,12 +219,12 @@ export const server = http.createServer(async (req, res) => {
     res.on("close", () => { if (!res.writableEnded) aborter.abort(); });
     let result;
     if (req.url === "/v1/docker/build") {
-      if (dockerBuilds >= 2) return send(res, 429, { error: "Two Docker builds are already running. Retry when one finishes." });
-      dockerBuilds++;
-      try { result = await buildDocker(body, { run, checkout: checkoutRepository, applyChanges, signal: aborter.signal }); }
-      finally { dockerBuilds--; }
-    } else result = await validate(body);
+      result = await buildDocker(body, { run, checkout: checkoutRepository, applyChanges, signal: aborter.signal });
+    } else result = await validate(body, { signal: aborter.signal });
     if (!res.destroyed) return send(res, 200, result);
+    } finally {
+      activeJobs -= 1;
+    }
   } catch (err) {
     return send(res, err.status || 400, { error: String(err.message || "Validation failed.").slice(0, 3000) });
   }
@@ -205,7 +234,7 @@ server.requestTimeout = 550_000;
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) server.listen(PORT, "0.0.0.0", () => console.log(`Coder executor listening on ${PORT}`));
 
 export async function checkoutRepository(workspace, body, { signal } = {}) {
-  if (!validBranch(body.branch)) throw new Error("Invalid base branch.");
+  assertAllowedTarget(body);
   const url = repoUrl(body.repo, body.source), auth = gitAuth(body.source);
   const askpass = path.join(workspace, "git-askpass.sh");
   try {

@@ -47,6 +47,7 @@ const vectors = process.env.EMBEDDING_MODEL
     })
   : null;
 const app = express();
+if (process.env.TRUST_PROXY === "true") app.set("trust proxy", 1);
 const roles = {
   member: ["Chat", "Knowledge", "Bots"],
   developer: ["Coder", "Studio"],
@@ -120,6 +121,13 @@ app.use((req, res, next) => {
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
   );
   res.set("X-Content-Type-Options", "nosniff");
+  res.set("X-Frame-Options", "DENY");
+  res.set("Referrer-Policy", "no-referrer");
+  res.set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
+  res.set("Cross-Origin-Opener-Policy", "same-origin");
+  res.set("Cross-Origin-Resource-Policy", "same-origin");
+  if (ORIGIN.startsWith("https:"))
+    res.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
   next();
 });
 app.get("/health/live", (_, res) => res.json({ ok: true }));
@@ -168,12 +176,47 @@ app.get("/api/state", async (req, res) => {
       : undefined,
   });
 });
-let attempts = 0;
-setInterval(() => (attempts = 0), 60000).unref();
+const LOGIN_WINDOW_MS = 60_000;
+const LOGIN_ACCOUNT_LIMIT = 10;
+const LOGIN_IP_LIMIT = 60;
+const loginAttempts = new Map();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, attempt] of loginAttempts)
+    if (now - attempt.startedAt >= LOGIN_WINDOW_MS) loginAttempts.delete(key);
+}, LOGIN_WINDOW_MS).unref();
+
+function consumeLoginAttempt(req, address) {
+  const now = Date.now();
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+  const buckets = [
+    { key: "ip:" + ip, limit: LOGIN_IP_LIMIT },
+    { key: "account:" + address, limit: LOGIN_ACCOUNT_LIMIT },
+  ];
+  for (const bucket of buckets) {
+    const current = loginAttempts.get(bucket.key);
+    if (current && now - current.startedAt < LOGIN_WINDOW_MS)
+      check(current.count < bucket.limit, "Too many sign-in attempts. Wait one minute.", 429);
+  }
+  for (const bucket of buckets) {
+    const current = loginAttempts.get(bucket.key);
+    const state = current && now - current.startedAt < LOGIN_WINDOW_MS
+      ? current
+      : { startedAt: now, count: 0 };
+    state.count += 1;
+    loginAttempts.set(bucket.key, state);
+  }
+  if (loginAttempts.size > 20_000) {
+    for (const [key, attempt] of loginAttempts)
+      if (now - attempt.startedAt >= LOGIN_WINDOW_MS) loginAttempts.delete(key);
+  }
+}
+
 app.post("/api/signin", async (req, res) => {
-  check(++attempts <= 60, "Too many attempts. Wait one minute.", 429);
   const b = req.body,
     e = email(b.email);
+  consumeLoginAttempt(req, e);
   let user = await one(
     "select * from people where email=$1 and role!='disabled'",
     e,
@@ -197,6 +240,7 @@ app.post("/api/signin", async (req, res) => {
       401,
     );
   }
+  loginAttempts.delete("account:" + e);
   await session(res, user.id);
   res.json({ ok: true });
 });
