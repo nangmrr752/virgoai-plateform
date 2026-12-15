@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Bot, Plus, Play, Save, Archive, Brain, History, Wrench, Trash2, ArrowLeft, RefreshCw } from "lucide-react";
+import { BrainCircuit as Bot, Plus, Play, Save, Archive, Brain, History, Wrench, Trash2, ArrowLeft, RefreshCw } from "lucide-react";
 import "./agents.css";
 
 export function AgentWorkspace({ user, org, fail, api }) {

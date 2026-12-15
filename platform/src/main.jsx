@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   Workflow,
   Bot,
+  BrainCircuit,
   BookOpen,
   Settings,
   LogOut,
@@ -46,7 +47,7 @@ const icons = {
   Security: ShieldCheck,
   Studio: Workflow,
   Bots: Bot,
-  Agents: Bot,
+  Agents: BrainCircuit,
   Knowledge: BookOpen,
   Admin: Settings,
 };
@@ -715,7 +716,15 @@ function Workspace({ page, user, org, fail }) {
                 }}
               >
                 <option value="">
-                  {page === "Chat" ? "No document" : "Select " + kind}
+                  {page === "Chat"
+                    ? "No document"
+                    : items.length
+                      ? kind === "Studio"
+                        ? "Select a workflow"
+                        : "Select an assistant"
+                      : kind === "Studio"
+                        ? "No workflows yet"
+                        : "No assistants yet"}
                 </option>
                 {page === "Chat" && (
                   <option value="auto">Search shared knowledge</option>
@@ -850,11 +859,15 @@ function Workspace({ page, user, org, fail }) {
                 <Icon className="module-icon" />
                 <h1>{tips[page]}</h1>
                 <p>
-                  {page === "Security"
-                    ? "Remove credentials and personal data before sharing."
-                    : page === "Coder"
-                      ? "Attach a source file for a text review."
-                      : "Conversations are saved to your account."}
+                  {library && page !== "Chat" && !items.length
+                    ? canWrite
+                      ? "Select Manage to create the first one."
+                      : "None have been shared with you yet."
+                    : page === "Security"
+                      ? "Remove credentials and personal data before sharing."
+                      : page === "Coder"
+                        ? "Attach a source file for a text review."
+                        : "Conversations are saved to your account."}
                 </p>
               </div>
             )}
@@ -1111,7 +1124,16 @@ function App() {
         ) : page === "Security" ? (
           <>
             <SecurityDashboard {...props} api={api} />
-            <Workspace key={page} {...props} />
+            <section className="stack security-assistant">
+              <div
+                className="card"
+                role="region"
+                aria-labelledby="security-assistant-title"
+              >
+                <h2 id="security-assistant-title">Ask Virgo Security</h2>
+                <Workspace key={page} {...props} />
+              </div>
+            </section>
           </>
         ) : (
           <Workspace key={page} {...props} />
