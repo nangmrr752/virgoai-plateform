@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 export function Repository({ info, api, fail, edit, draft }) {
   const [path, select] = useState(info.files[0]),
     [file, set] = useState(null),
@@ -138,6 +138,9 @@ export function Repository({ info, api, fail, edit, draft }) {
 }
 export function Runtime({ api, fail }) {
   const [data, set] = useState(null);
+  useEffect(() => {
+    api("admin/runtime").then(set).catch(fail);
+  }, []);
   return (
     <div className="stack card">
       <div className="row wrap">
@@ -149,6 +152,7 @@ export function Runtime({ api, fail }) {
           Refresh runtime
         </button>
       </div>
+      {!data && <p>Checking the inference server…</p>}
       {data && !data.models && !data.gpu && (
         <p>Set OLLAMA_URL or GPU_METRICS_URL to monitor the local server.</p>
       )}
