@@ -32,7 +32,24 @@ Use an HTTPS reverse proxy for remote access. Set ORIGIN to the exact external U
 
 Chat streams Markdown, saves threads and retrieves up to five passages from selected or accessible documents. Coder reviews submitted code. Security summarizes pasted redacted logs. Coder also provides a local JavaScript scratchpad. Studio chains up to five conditional prompts. Legacy workflows separated by a line containing three hyphens still run. Each stage receives the original input and previous output. Bots run a single shared instruction. The dashboard counts seven days of recorded actions including failures. The admin activity view is a recent change list.
 
-Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, immutable audit and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. Startup applies additive schema changes. No shared tenancy or rollback migrations yet.
+Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, external audit forwarding and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. The audit table rejects normal application UPDATE and DELETE operations through a database trigger, but a database owner or superuser can still alter or remove it; forward audit events to a separately controlled system for tamper resistance. Startup applies additive schema changes. No shared tenancy or rollback migrations yet.
+
+## Usage budgets and audit
+
+Administrators can open **Admin → Usage** to review the current database-calendar-month token totals by workspace and model, and set a monthly workspace budget. A budget of `0` means unlimited. New model requests reserve a conservative token estimate under a PostgreSQL transaction and per-workspace advisory lock before inference; active reservations prevent concurrent requests from overspending the configured estimate. Reservations expire after ten minutes and are released when a request finishes.
+
+The platform sends `MAX_RESPONSE_TOKENS` (default `2048`, capped at `16384`) to the OpenAI-compatible chat endpoint as `max_tokens`. Token counts are marked estimated by default. Set `MODEL_USAGE_STREAM=true` only when your inference server supports OpenAI-compatible streaming usage metadata (`stream_options.include_usage`). When valid provider usage fields are returned, Virgo records those values; otherwise it records a conservative byte-based estimate. This estimate is not the model tokenizer and is particularly approximate for multilingual text, including Khmer. A token budget is therefore an admission-control estimate, not a guaranteed billing ceiling.
+
+The **Admin → Audit** view lists recent activity and exports up to 5,000 events for 7, 30 or 90 days as CSV. Audit events intentionally omit prompts, responses and credentials. The PostgreSQL trigger rejects normal row updates and deletes, but does not protect against a privileged database owner; export or forward audit events to a separately administered system for stronger retention.
+
+For Docker Compose, the optional settings are:
+
+```dotenv
+MAX_RESPONSE_TOKENS=2048
+MODEL_USAGE_STREAM=false
+```
+
+For Kubernetes, add the same variables to the `virgo-config` Secret when needed. If usage streaming is enabled, validate that your chosen model server actually returns a usage frame before relying on provider-reported totals.
 
 ## Tests
 
@@ -67,7 +84,7 @@ This branch is a development preview covering parts of the v2.1–v3.0 plan. It 
 | Security | Manual Kubernetes events and Elasticsearch message import | Continuous ingestion, incidents and reports |
 | Studio and Bots | Reorder up to five conditional prompt steps, publish scoped bots | Branching canvas, triggers, external channels |
 | Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
-| Analytics | 7/30/90-day UTC activity reports, module filters and CSV export | GPU, cost and token accounting |
+| Analytics | 7/30/90-day activity reports, module filters, monthly workspace token budgets, model usage and audit CSV export | Exact tokenization without provider usage metadata, external audit forwarding |
 | Operations | Helm templates, health checks and backup helper | Production rollout, upgrade and recovery exercises on target infrastructure |
 
 ### Data and access
