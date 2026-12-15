@@ -210,6 +210,8 @@ function consumeLoginAttempt(req, address) {
   if (loginAttempts.size > 20_000) {
     for (const [key, attempt] of loginAttempts)
       if (now - attempt.startedAt >= LOGIN_WINDOW_MS) loginAttempts.delete(key);
+    while (loginAttempts.size > 20_000)
+      loginAttempts.delete(loginAttempts.keys().next().value);
   }
 }
 
