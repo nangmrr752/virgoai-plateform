@@ -23,14 +23,14 @@ Use an HTTPS reverse proxy for remote access. Set ORIGIN to the exact external U
 
 ## Access
 
-- Members have Chat, shared Knowledge and Bots. Published instructions and documents are readable by their author and the selected audience. Existing content defaults to everyone in General. Never include credentials.
-- Builders add Studio, private sequential workflows and publishing. Developers also have Coder. Analysts add Security to member permissions.
+- Members have Chat, shared Knowledge, Bots and published Agents. Published instructions and documents are readable by their author and the selected audience. Existing content defaults to everyone in General. Never include credentials.
+- Builders add Studio, private sequential workflows, agent creation and publishing. Developers also have Coder. Analysts add Security to member permissions.
 - Admins have all modules and organization-wide activity counts. Other dashboards are personal. Conversations remain scoped to each user. Role changes revoke sessions. Disabled accounts cannot sign in.
 - For optional OIDC, set OIDC_ISSUER (HTTPS), OIDC_CLIENT and OIDC_SECRET. Register ORIGIN/api/callback and include a verified email claim in the ID token. Create the corresponding account without a password. The first login binds issuer and subject. LDAP/AD requires a separately managed identity broker such as Keycloak. Keep the local administrator for recovery.
 
 ## Feature boundaries
 
-Chat streams Markdown, saves threads and retrieves up to five passages from selected or accessible documents. Coder reviews submitted code. Security summarizes pasted redacted logs. Coder also provides a local JavaScript scratchpad. Studio chains up to five conditional prompts. Legacy workflows separated by a line containing three hyphens still run. Each stage receives the original input and previous output. Bots run a single shared instruction. The dashboard counts seven days of recorded actions including failures. The admin activity view is a recent change list.
+Chat streams Markdown, saves threads and retrieves up to five passages from selected or accessible documents. Coder reviews submitted code. Security summarizes pasted redacted logs. Coder also provides a local JavaScript scratchpad. Studio chains up to five conditional prompts. Legacy workflows separated by a line containing three hyphens still run. Each stage receives the original input and previous output. Bots run a single shared instruction. Agents provide workspace-scoped specialist instructions, bounded tool calls, private per-user memory, run history and optional one-level delegation. Tool permissions are checked again for each user at execution time. The dashboard counts seven days of recorded actions including failures. The admin activity view is a recent change list.
 
 Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, external audit forwarding and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. The audit table rejects normal application UPDATE and DELETE operations through a database trigger, but a database owner or superuser can still alter or remove it; forward audit events to a separately controlled system for tamper resistance. Startup applies additive schema changes. No shared tenancy or rollback migrations yet.
 
@@ -51,6 +51,21 @@ MODEL_USAGE_STREAM=false
 
 For Kubernetes, add the same variables to the `virgo-config` Secret when needed. If usage streaming is enabled, validate that your chosen model server actually returns a usage frame before relying on provider-reported totals.
 
+## AI agents
+
+Open **Agents** to run published workspace specialists. Members can run agents visible to their workspace and audience. Users with Studio access can create and manage agents. Agent definitions select an administrator-configured chat model, instructions, audience, a maximum of four tool rounds, and a bounded list of tools.
+
+The first tool set is read-only except for personal agent memory:
+- `knowledge.search` retrieves only documents visible to the requesting user in the same workspace.
+- `security.kubernetes_events` and `security.elasticsearch_logs` read the configured General-workspace feeds and require Security access.
+- `coder.repository_read` reads only paths configured for the requesting user's Coder project.
+- `memory.search` and `memory.remember` operate on personal memory for that agent and user. Passwords, tokens and common credential patterns are rejected. Users can inspect or clear their own memory.
+- `agents.delegate` may be enabled per agent. It can invoke one other active agent visible to the same user; the child run cannot delegate again.
+
+Each execution creates a persistent run record with status, model, input/output token counts, estimate flag and tool trace. Users can only view their own runs and personal memories, including when the agent is shared with the workspace. Agent tool outputs are treated as untrusted data. The platform does not give agents shell execution, arbitrary HTTP access, repository writes or Kubernetes mutation through this tool set.
+
+Agent instructions, prompts, answers, run traces and personal memories are stored in PostgreSQL in plaintext, just like other platform content. Restrict database access and backups, avoid secrets and sensitive personal information, and use synthetic data while evaluating. A tool failure is returned to the model as a bounded error result; verify important conclusions and actions independently.
+
 ## Tests
 
 With Node 22.23+ or 24, run `npm ci` and `npm run build`. Set TEST_DATABASE_URL to a dedicated disposable PostgreSQL database and run `npm test`. The suite creates and drops a random schema and uses a simulated streaming model. Without this variable the integration test is skipped.
@@ -60,7 +75,7 @@ For a fresh disposable Compose stack with Python Playwright and Chromium, export
 ## Remaining work
 
 - Separate workspaces, groups, granular resource policies, MFA, provisioning and audit export.
-- Durable model queue, token budgets, GPU metrics and local speech services.
+- Durable model/agent job queue, per-user quotas, GPU metrics and local speech services.
 - Indexed multilingual retrieval, citations, OCR and source synchronization.
 - Isolated repository runners, approvals, tests, screenshots and pull requests.
 - Visual workflows, versioning, scheduled triggers and bot channels.
@@ -82,7 +97,7 @@ This branch is a development preview covering parts of the v2.1–v3.0 plan. It 
 | Access | Role audience for documents and bots, optional OIDC group mapping and first-login provisioning | Multi-workspace membership, SCIM, direct LDAP |
 | Coder | Local JavaScript tests, scoped file edits, executor builds and static screenshots | Multi-file transactions, PRs and merge |
 | Security | Manual Kubernetes events and Elasticsearch message import | Continuous ingestion, incidents and reports |
-| Studio and Bots | Reorder up to five conditional prompt steps, publish scoped bots | Branching canvas, triggers, external channels |
+| Studio, Bots and Agents | Conditional prompt workflows, published assistants, specialist agent definitions, bounded tools, personal memory, run history and one-level delegation | Branching canvas, durable agent queues, approvals, external channels |
 | Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
 | Analytics | 7/30/90-day activity reports, module filters, monthly workspace token budgets, model usage and audit CSV export | Exact tokenization without provider usage metadata, external audit forwarding |
 | Operations | Helm templates, health checks and backup helper | Production rollout, upgrade and recovery exercises on target infrastructure |
