@@ -20,7 +20,7 @@ with sync_playwright() as pw:
     page.wait_for_selector('header')
     for width in (320, 390, 768, 1440):
         page.set_viewport_size({"width": width, "height": 800})
-        for module in ('Overview', 'Admin', 'Chat', 'Coder', 'Security', 'Studio', 'Bots', 'Knowledge'):
+        for module in ('Overview', 'Admin', 'Chat', 'Coder', 'Security', 'Studio', 'Bots', 'Agents', 'Knowledge'):
             if width <= 760:
                 page.click('[aria-label="Open menu"]')
             page.locator('aside').get_by_text(module, exact=True).click()

@@ -1,4 +1,5 @@
-import { project, integrations } from "./integrations.mjs";
+import { project, integrations, repository } from "./integrations.mjs";
+import { installAgentRoutes } from "./agents.mjs";
 import {
   semanticIndex,
   parseSteps,
@@ -6,7 +7,7 @@ import {
   provision,
   groupRules,
 } from "./capabilities.mjs";
-import { features, available, retrieve } from "./features.mjs";
+import { features, available, retrieve, readFeed } from "./features.mjs";
 import express from "express";
 import pg from "pg";
 import * as oidc from "openid-client";
@@ -49,7 +50,7 @@ const vectors = process.env.EMBEDDING_MODEL
 const app = express();
 if (process.env.TRUST_PROXY === "true") app.set("trust proxy", 1);
 const roles = {
-  member: ["Chat", "Knowledge", "Bots"],
+  member: ["Chat", "Knowledge", "Bots", "Agents"],
   developer: ["Coder", "Studio"],
   analyst: ["Security"],
   builder: ["Studio"],
@@ -387,6 +388,25 @@ const allow = (mod) => (req, res, next) => {
 };
 app.use("/api/admin", allow("Admin"));
 integrations(app, allow, event);
+installAgentRoutes({
+  app,
+  rows,
+  one,
+  pool,
+  check,
+  field,
+  allow,
+  event,
+  upstream,
+  reserveUsage,
+  releaseUsage,
+  estimateTokens,
+  maxResponseTokens: MAX_RESPONSE_TOKENS,
+  retrieve,
+  available,
+  readFeed,
+  repository,
+});
 app.get("/api/admin", async (req, res) =>
   res.json({
     people: await rows("select id,email,role,team from people order by id"),
