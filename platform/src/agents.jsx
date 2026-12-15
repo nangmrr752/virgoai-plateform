@@ -24,10 +24,6 @@ export function AgentWorkspace({ user, org, fail, api }) {
   async function reloadAgents() {
     const data = await api("agents");
     setAgents(data);
-    if (selectedId) {
-      const fresh = data.find((item) => String(item.id) === String(selectedId));
-      if (fresh) setSelected(fresh);
-    }
   }
 
   async function loadRuns(id) {
