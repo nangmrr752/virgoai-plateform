@@ -46,6 +46,32 @@ export function McpServers({ api, fail, teams }) {
     }
   }
 
+  async function review(tool, change) {
+    const next = {
+      approved: tool.approved,
+      effect: tool.effect,
+      allow_unreviewed_write: tool.allow_unreviewed_write,
+      ...change,
+    };
+    if (
+      next.approved &&
+      next.effect === "write" &&
+      next.allow_unreviewed_write &&
+      !confirm(
+        "Agents will be able to call " +
+          tool.name +
+          " and change data without a person reviewing each call. Continue?",
+      )
+    )
+      return;
+    try {
+      await api("admin/mcp/tools/" + tool.id, next);
+      await load();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
   async function remove(server) {
     if (!confirm("Remove " + server.name + " and its discovered tools?"))
       return;
@@ -73,8 +99,9 @@ export function McpServers({ api, fail, teams }) {
           )}
         </div>
         <p className="muted">
-          Connect remote Model Context Protocol servers and list their tools.
-          Discovered tools stay unapproved; agents cannot use them yet.
+          Connect remote Model Context Protocol servers and review their tools.
+          Agents can use a tool only after you approve it. A tool that changes
+          on the server loses its approval until you review it again.
         </p>
         {status && <span role="status">{status}</span>}
 
@@ -206,13 +233,11 @@ export function McpServers({ api, fail, teams }) {
           {server.tools.length ? (
             <ul className="mcp-tools">
               {server.tools.map((tool) => (
-                <li key={tool.id}>
-                  <code>{tool.name}</code>
-                  <span className="tag">
-                    {tool.approved ? "Approved" : "Not approved"}
-                  </span>
-                  {tool.description && <small>{tool.description}</small>}
-                </li>
+                <McpTool
+                  key={tool.id}
+                  tool={tool}
+                  save={(change) => review(tool, change)}
+                />
               ))}
             </ul>
           ) : (
@@ -223,5 +248,67 @@ export function McpServers({ api, fail, teams }) {
         </article>
       ))}
     </div>
+  );
+}
+
+function McpTool({ tool, save }) {
+  const readOnlyHint = tool.annotations?.readOnlyHint;
+  const usable =
+    tool.approved && (tool.effect === "read" || tool.allow_unreviewed_write);
+  return (
+    <li>
+      <code>{tool.name}</code>
+      <span className={"tag" + (usable ? " ok" : "")}>
+        {usable
+          ? "Available to agents"
+          : tool.approved
+            ? "Approved · writes blocked"
+            : "Not approved"}
+      </span>
+      {tool.description && <small>{tool.description}</small>}
+      <div className="row wrap mcp-review">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={tool.approved}
+            onChange={(e) => save({ approved: e.target.checked })}
+          />
+          Approved
+        </label>
+        <label className="check">
+          Effect
+          <select
+            value={tool.effect}
+            onChange={(e) =>
+              save({
+                effect: e.target.value,
+                allow_unreviewed_write: false,
+              })
+            }
+          >
+            <option value="read">Read only</option>
+            <option value="write">Can change data</option>
+          </select>
+        </label>
+        {tool.effect === "write" && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={tool.allow_unreviewed_write}
+              onChange={(e) =>
+                save({ allow_unreviewed_write: e.target.checked })
+              }
+            />
+            Allow without human review
+          </label>
+        )}
+        {readOnlyHint !== undefined && (
+          <small className="muted">
+            Server hint: {readOnlyHint ? "read only" : "may change data"} (not
+            trusted)
+          </small>
+        )}
+      </div>
+    </li>
   );
 }

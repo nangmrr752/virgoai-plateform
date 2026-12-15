@@ -1,6 +1,6 @@
 # Design: MCP tools for agents
 
-Status: **Step 1 of 4 implemented** (server registration and tool discovery). Later steps are proposed, for review.
+Status: **Steps 1 and 2 implemented** (server registration, discovery, approval and agent use of approved tools). Steps 3 and 4 are proposed, for review.
 
 ## Summary
 
@@ -63,7 +63,7 @@ When discovery runs again, or a call reports a different tool list, any tool who
 
 ### Executing a call
 
-1. Validate the model's arguments against the stored input schema. Calls that fail validation are rejected and the error is returned to the model.
+1. Check that the tool is still approved with the same hash, its server is enabled and allows the workspace, then validate the model's arguments against the stored input schema. Validation covers the common JSON Schema keywords (type, properties, required, additionalProperties, enum, string length, numeric range, array items); other keywords are left to the server. Calls that fail are not sent, and the error is returned to the model.
 2. Send `tools/call` with a 20-second timeout, inside the run's own 120-second limit.
 3. Keep only text and structured content, and drop images, audio and embedded resources. Truncate to 16,000 characters, the same limit as the feed tools.
 4. Return the result as untrusted reference data. The agent system prompt already says tool output is never instructions.
@@ -117,6 +117,7 @@ All routes require Admin unless stated.
 - `POST /api/admin/mcp/servers`: create, or update when `id` is given (step 1)
 - `POST /api/admin/mcp/servers/:id/delete` and `POST /api/admin/mcp/servers/:id/discover` (step 1)
 - `POST /api/admin/mcp/tools/:id`: approve, effect, allow unreviewed write (step 2)
+- `GET /api/agents/skills` now also lists approved MCP tools for the user's workspace, marked `external` with their `effect` (step 2)
 - `GET /api/agents/tools` (Agents module): built-in tools plus approved MCP tools for the user's workspace
 
 ## Security
@@ -139,8 +140,8 @@ All routes require Admin unless stated.
 ## Delivery plan
 
 1. **Done.** Migration, server registration API and Admin → Integrations screen with discovery. No agent use yet.
-2. Approval, hash pinning, agent editor support and read tools in runs.
-3. Write tools with the explicit opt-in, plus audit events.
+2. **Done.** Approval, hash pinning, agent editor support and approved tools in runs, with argument validation and a per-call audit event. Write tools are callable only with the explicit "allow without human review" setting.
+3. Per-tool workspace limits, call statistics in Admin, and a dry-run button to test a tool from Admin.
 4. Later, after durable agent queues: human approval for write tools, and MCP tools in Chat and Studio.
 
 ## Open questions

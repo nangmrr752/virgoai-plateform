@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+import { usableTools, callApprovedTool } from "./mcp.mjs";
+
+const MAX_MCP_TOOLS_PER_AGENT = 20;
+
 const TOOL_CATALOG = [
   {
     name: "knowledge.search",
@@ -88,7 +93,6 @@ const TOOL_CATALOG = [
   },
 ];
 
-const TOOL_BY_FUNCTION = new Map(TOOL_CATALOG.map((tool) => [tool.functionName, tool]));
 const VALID_TOOLS = new Set(TOOL_CATALOG.map((tool) => tool.name));
 const SECRET_PATTERN =
   /(?:password|passwd|secret|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|private[_ -]?key|client[_ -]?secret|authorization)\s*[:=]\s*\S+/i;
@@ -113,7 +117,7 @@ function publicAgent(row) {
   };
 }
 
-function validateDefinition(body, user, allowedModels, check, field) {
+function validateDefinition(body, user, allowedModels, check, field, mcpNames = new Set()) {
   const name = field(body.name, 80);
   const description = body.description == null ? "" : field(body.description, 500, 0);
   const instructions = field(body.instructions, 12000);
@@ -126,8 +130,9 @@ function validateDefinition(body, user, allowedModels, check, field) {
   const maxToolRounds = Number(body.max_tool_rounds ?? 3);
   check(Number.isInteger(maxToolRounds) && maxToolRounds >= 1 && maxToolRounds <= 4, "Tool rounds must be between 1 and 4", 400);
   const requestedTools = body.tools ?? [];
-  check(Array.isArray(requestedTools) && requestedTools.length <= TOOL_CATALOG.length, "Invalid agent tools", 400);
-  check(requestedTools.every((tool) => VALID_TOOLS.has(tool)), "Unknown agent tool", 400);
+  check(Array.isArray(requestedTools) && requestedTools.length <= TOOL_CATALOG.length + MAX_MCP_TOOLS_PER_AGENT, "Invalid agent tools", 400);
+  check(requestedTools.every((tool) => typeof tool === "string" && (VALID_TOOLS.has(tool) || mcpNames.has(tool))), "Unknown or unapproved agent tool", 400);
+  check(requestedTools.filter((tool) => tool.startsWith("mcp.")).length <= MAX_MCP_TOOLS_PER_AGENT, "Choose at most " + MAX_MCP_TOOLS_PER_AGENT + " MCP tools", 400);
   check(new Set(requestedTools).size === requestedTools.length, "Duplicate agent tools", 400);
   check(memoryEnabled || !requestedTools.some((tool) => tool.startsWith("memory.")), "Enable agent memory before selecting memory tools", 400);
   check(allowDelegation || !requestedTools.includes("agents.delegate"), "Enable delegation before selecting the delegation tool", 400);
@@ -234,10 +239,16 @@ export function installAgentRoutes({
   async function executeRun(agentRow, user, prompt, parentRunId = null, depth = 0) {
     const agent = publicAgent(agentRow);
     const availableFeeds = user.team === "General" ? available(user.modules) : [];
+    const mcpTools = agent.tools.some((name) => name.startsWith("mcp."))
+      ? (await usableTools(rows, user.team)).filter((tool) => agent.tools.includes(tool.name))
+      : [];
     const activeTools = agent.tools
       .filter((name) => toolAllowed(name, agent, user, depth, user.project, availableFeeds))
       .map((name) => TOOL_CATALOG.find((tool) => tool.name === name))
-      .filter(Boolean);
+      .filter(Boolean)
+      .concat(mcpTools);
+    const toolByFunction = new Map(activeTools.map((tool) => [tool.functionName, tool]));
+    const mcpClients = new Map();
 
     const memory = agent.memory_enabled
       ? await loadMemories(agent.id, user.id)
@@ -340,12 +351,15 @@ export function installAgentRoutes({
           toolCallCount += 1;
           check(toolCallCount <= 8, "Agent exceeded its tool-call limit", 502);
           const fn = call.function?.name;
-          const definition = TOOL_BY_FUNCTION.get(fn);
-          check(definition && activeTools.some((tool) => tool.functionName === fn), "Agent requested an unavailable tool", 403);
+          const definition = toolByFunction.get(fn);
+          check(definition, "Agent requested an unavailable tool", 403);
           const args = parseToolArgs(call.function.arguments, check);
           let result;
+          const callStarted = Date.now();
           try {
-            switch (definition.name) {
+            if (definition.mcp) {
+              result = await callApprovedTool(rows, user.team, definition, args, process.env, mcpClients);
+            } else switch (definition.name) {
               case "knowledge.search": {
                 const query = field(args.query, 500, 2);
                 const docs = await rows(
@@ -424,6 +438,15 @@ export function installAgentRoutes({
           } catch (error) {
             result = { error: error.public ? error.message : "Tool execution failed" };
           }
+          if (definition.mcp) {
+            const argumentHash = createHash("sha256").update(JSON.stringify(args)).digest("hex").slice(0, 16);
+            await event(
+              { user },
+              "Agents",
+              `MCP tool ${definition.mcp.server.name}.${definition.mcp.tool} ${result?.error ? "failed" : "succeeded"} (agent ${agent.id}, run ${runId}, ${definition.effect}, args ${argumentHash})`,
+              Date.now() - callStarted,
+            );
+          }
           trace.push({ tool: definition.name, arguments: args, result });
           messages.push({
             role: "tool",
@@ -473,6 +496,7 @@ export function installAgentRoutes({
       await event({ user }, "Agents", "Agent run failed: " + agent.name, elapsed);
       throw error;
     } finally {
+      await Promise.all([...mcpClients.values()].map((client) => client.close()));
       await releaseUsage(reservationId);
     }
   }
@@ -488,7 +512,17 @@ export function installAgentRoutes({
         if (tool.name.startsWith("memory.")) return true;
         if (tool.name === "agents.delegate") return true;
         return false;
-      }).map(({ name, description, parameters }) => ({ name, description, parameters })),
+      })
+        .map(({ name, description, parameters }) => ({ name, description, parameters }))
+        .concat(
+          (await usableTools(rows, req.user.team)).map(({ name, description, parameters, effect }) => ({
+            name,
+            description,
+            parameters,
+            effect,
+            external: true,
+          })),
+        ),
     );
   });
 
@@ -507,7 +541,8 @@ export function installAgentRoutes({
     check(req.user.modules.includes("Studio"), "Studio access is required to create agents", 403);
     const org = await one("select models from org");
     const allowedModels = [org.models.Chat, ...(org.models.choices || [])];
-    const definition = validateDefinition(req.body, req.user, allowedModels, check, field);
+    const mcpNames = new Set((await usableTools(rows, req.user.team)).map((tool) => tool.name));
+    const definition = validateDefinition(req.body, req.user, allowedModels, check, field, mcpNames);
     const created = await one(
       `insert into agents(team,owner,name,description,instructions,model,audience,tools,memory_enabled,allow_delegation,max_tool_rounds)
        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`,
@@ -532,7 +567,8 @@ export function installAgentRoutes({
     check(req.user.modules.includes("Studio") && (Number(agent.owner) === Number(req.user.id) || req.user.role === "admin"), "Only the owner or workspace administrator can update this agent", 403);
     const org = await one("select models from org");
     const allowedModels = [org.models.Chat, ...(org.models.choices || [])];
-    const definition = validateDefinition(req.body, req.user, allowedModels, check, field);
+    const mcpNames = new Set((await usableTools(rows, req.user.team)).map((tool) => tool.name));
+    const definition = validateDefinition(req.body, req.user, allowedModels, check, field, mcpNames);
     const updated = await one(
       `update agents set name=$1,description=$2,instructions=$3,model=$4,audience=$5,tools=$6,memory_enabled=$7,allow_delegation=$8,max_tool_rounds=$9,updated_at=now()
        where id=$10 and team=$11 returning *`,

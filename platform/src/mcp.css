@@ -22,6 +22,7 @@
   padding: 10px 14px;
 }
 .mcp label.check {
+  display: inline-flex;
   flex-direction: row;
   align-items: center;
   gap: 8px;
@@ -74,11 +75,27 @@
   height: 32px;
   color: var(--accent);
 }
-.mcp label.check input {
+.mcp label.check input[type="checkbox"] {
   width: auto;
   flex: none;
   margin: 0;
 }
 .mcp fieldset .row {
   gap: 8px 18px;
+}
+.mcp .tag.ok {
+  background: color-mix(in srgb, #15803d 14%, transparent);
+  color: #15803d;
+}
+.mcp-review {
+  flex-basis: 100%;
+  gap: 6px 18px;
+  align-items: center;
+}
+.mcp-review select {
+  width: auto;
+  padding: 4px 8px;
+}
+.mcp-review small {
+  flex-basis: auto !important;
 }
