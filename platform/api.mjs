@@ -886,16 +886,21 @@ app.post("/api/chat/:mod", async (req, res) => {
             prompt + context + (answer ? "\nPrevious step:\n" + answer : ""),
         },
       ];
+      const estimatedInput = estimateTokens(JSON.stringify(messages));
       answer = "";
-      const response = await upstream(
-        "/chat/completions",
-        { model, messages, stream: true },
-        signal,
-      );
+      const requestBody = {
+        model,
+        messages,
+        stream: true,
+        max_tokens: MAX_RESPONSE_TOKENS,
+        ...(INCLUDE_MODEL_USAGE ? { stream_options: { include_usage: true } } : {}),
+      };
+      const response = await upstream("/chat/completions", requestBody, signal);
       if (!res.headersSent) res.type("application/x-ndjson");
       res.write(JSON.stringify({ step: i + 1, model, sources }) + "\n");
       let pending = "",
-        done = false;
+        done = false,
+        reportedUsage = null;
       for await (const chunk of response.body.pipeThrough(
         new TextDecoderStream(),
       )) {
@@ -909,8 +914,10 @@ app.post("/api/chat/:mod", async (req, res) => {
             done = true;
             break;
           }
-          const choice = JSON.parse(data).choices?.[0];
-          if (choice?.finish_reason) done = true;
+          const payload = JSON.parse(data);
+          if (payload.usage && typeof payload.usage === "object")
+            reportedUsage = payload.usage;
+          const choice = payload.choices?.[0];
           const text = choice?.delta?.content;
           if (text) {
             answer += text;
@@ -922,6 +929,19 @@ app.post("/api/chat/:mod", async (req, res) => {
         if (done) break;
       }
       check(done && answer, "Incomplete model response", 502);
+      const providerInput = Number(reportedUsage?.prompt_tokens ?? reportedUsage?.input_tokens);
+      const providerOutput = Number(reportedUsage?.completion_tokens ?? reportedUsage?.output_tokens);
+      if (
+        Number.isSafeInteger(providerInput) && providerInput >= 0 &&
+        Number.isSafeInteger(providerOutput) && providerOutput >= 0
+      ) {
+        totalInputTokens += providerInput;
+        totalOutputTokens += providerOutput;
+      } else {
+        allStepsReportedUsage = false;
+        totalInputTokens += estimatedInput;
+        totalOutputTokens += estimateTokens(answer);
+      }
     }
     await rows(
       "insert into turns(person,module,thread,prompt,answer,model,sources) values($1,$2,$3,$4,$5,$6,$7)",
