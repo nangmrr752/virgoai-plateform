@@ -146,15 +146,19 @@ function Admin({ user, org, reload, fail }) {
   const [tab, switchTab] = useState("Models");
   const [data, set] = useState(),
     [models, list] = useState([]),
+    [usage, setUsage] = useState(null),
     [msg, notice] = useState("");
   const load = () => api("admin").then(set).catch(fail);
+  const loadUsage = () => api("admin/usage").then(setUsage).catch(fail);
   useEffect(() => {
     load();
+    loadUsage();
   }, []);
   async function save(path, data) {
     try {
       await api("admin/" + path, data);
       await load();
+      await loadUsage();
       await reload();
       notice("Changes saved");
     } catch (e) {
@@ -165,7 +169,7 @@ function Admin({ user, org, reload, fail }) {
     <section className="stack">
       <h1>Organization settings</h1>
       <nav className="tabs" aria-label="Settings sections">
-        {["Models", "People", "Audit"].map((name) => (
+        {["Models", "People", "Usage", "Audit"].map((name) => (
           <button
             key={name}
             aria-pressed={name === tab}
@@ -302,13 +306,78 @@ function Admin({ user, org, reload, fail }) {
               <button className="primary">Create account</button>
             </form>
           </div>
-          <div className="card stack" hidden={tab !== "Audit"}>
-            <h2>Recent administration</h2>
-            {data.events.map((e, i) => (
-              <small key={i}>
-                {new Date(e.created).toLocaleString()} · {e.email} · {e.action}
-              </small>
+          <div className="card stack" hidden={tab !== "Usage"}>
+            <div className="row wrap">
+              <h2>Monthly model usage</h2>
+              <small className="right">{usage?.month || "Loading…"}</small>
+            </div>
+            <p>Usage is tracked by workspace. A limit of zero means unlimited.</p>
+            {(usage?.teams || []).map((team) => {
+              const used = BigInt(team.used_tokens || 0);
+              const limit = BigInt(team.monthly_tokens || 0);
+              const percent = limit > 0n
+                ? Math.min(100, Number((used * 100n) / limit))
+                : 0;
+              return (
+                <div className="stack" key={team.team}>
+                  <div className="row wrap">
+                    <strong>{team.team}</strong>
+                    <small className="right">
+                      {Number(used).toLocaleString()} / {limit > 0n ? Number(limit).toLocaleString() : "Unlimited"} tokens
+                    </small>
+                  </div>
+                  {limit > 0n && (
+                    <progress value={percent} max="100" aria-label={team.team + " budget usage"} />
+                  )}
+                  <small>
+                    Input {Number(team.input_tokens || 0).toLocaleString()} · Output {Number(team.output_tokens || 0).toLocaleString()}
+                  </small>
+                </div>
+              );
+            })}
+            <h3>Usage by model</h3>
+            {(usage?.byModel || []).length === 0 && <small>No model usage recorded yet.</small>}
+            {(usage?.byModel || []).map((item) => (
+              <div className="row wrap" key={item.team + item.module + item.model}>
+                <small>{item.team} · {item.module} · {item.model}</small>
+                <small className="right">{Number(item.total_tokens).toLocaleString()} tokens · {item.requests} requests</small>
+              </div>
             ))}
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save("budget", form(e));
+              }}
+            >
+              <h3>Set workspace monthly token budget</h3>
+              <label>
+                Workspace
+                <select name="team" required>
+                  {data.teams.map((team) => <option key={team}>{team}</option>)}
+                </select>
+              </label>
+              <label>
+                Monthly token limit
+                <input name="monthly_tokens" type="number" min="0" max="1000000000000" step="1" defaultValue="0" required />
+              </label>
+              <small>Set 0 for unlimited. Admission uses a conservative estimate; usage records are marked estimated when your model server does not report token totals.</small>
+              <button className="primary">Save budget</button>
+            </form>
+          </div>
+          <div className="card stack" hidden={tab !== "Audit"}>
+            <div className="row wrap">
+              <h2>Audit history</h2>
+              <a className="right" href="/api/admin/audit.csv?days=30">Export CSV</a>
+            </div>
+            <p>Append-only application audit events. Prompts, responses and secret values are not copied into this log.</p>
+            {(data.audit || []).map((entry, i) => (
+              <div className="row wrap" key={i}>
+                <small>{new Date(entry.created).toLocaleString()} · {entry.email} · {entry.team} · {entry.module}</small>
+                <small className="right">{entry.action}</small>
+              </div>
+            ))}
+            {!(data.audit || []).length && <small>No audit events recorded yet.</small>}
           </div>
         </>
       )}
