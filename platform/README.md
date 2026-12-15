@@ -150,6 +150,29 @@ For Compose, run `./backup.sh /path/to/private-backups` from this directory. The
 
 For Kubernetes, the chart includes an opt-in PostgreSQL backup CronJob. Set `backup.enabled=true`, configure a persistent volume size and schedule, and ensure the `virgo-config` Secret contains `DATABASE_URL`. Backups remain on the configured PVC; configure encrypted snapshots or off-cluster replication separately. See the [production runbook](../docs/production-runbook.md).
 
+### Production runtime settings
+
+The production image includes the Chat API, Agents runtime, DevOps Security runtime and database migration runner. It runs as the non-root `node` user, uses a read-only root filesystem and has a readiness health check. Compose also enables a bounded ephemeral `/tmp`, drops Linux capabilities, disables privilege escalation, restarts unhealthy services and caps container log files. PostgreSQL connection pooling defaults to 20 clients; set `PG_POOL_MAX` in the private environment to tune it for the database's connection limit. `/health/ready` verifies PostgreSQL connectivity, not the external model server.
+
+The Helm chart supports image pull secrets, pod annotations, node selectors, tolerations and affinity. Optional ingress can be enabled with `ingress.enabled=true`, and configured with `ingress.className`, `ingress.hosts`, `ingress.annotations` and `ingress.tls`. The TLS Secret must already exist in the release namespace. Example values:
+
+```yaml
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: ai.example.org
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - hosts:
+        - ai.example.org
+      secretName: virgo-ai-tls
+```
+
+Keep `replicas: 1`. The Helm template rejects larger values because sign-in throttling and active inference admission remain process-local. A PodDisruptionBudget helps coordinate voluntary disruptions but does not provide high availability for one replica. The scheduled backup CronJob and restore procedure are described in [the production runbook](../docs/production-runbook.md).
+
 ## Optional capabilities
 
 ### Semantic retrieval
