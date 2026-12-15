@@ -1,0 +1,113 @@
+{{- if .Values.backup.enabled }}
+{{- if lt (int .Values.backup.retentionDays) 1 }}
+{{- fail "backup.retentionDays must be at least 1" }}
+{{- end }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-backups
+  labels:
+    app.kubernetes.io/name: virgo
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.backup.storage.size | quote }}
+  {{- with .Values.backup.storage.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-backup
+  labels:
+    app.kubernetes.io/name: virgo
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 900
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: virgo-backup
+            app.kubernetes.io/instance: {{ .Release.Name }}
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: pg-backup
+              image: {{ .Values.backup.image | quote }}
+              imagePullPolicy: IfNotPresent
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  set -eu
+                  umask 077
+                  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+                  final="/backups/virgo-$stamp.dump"
+                  tmp="$final.partial"
+                  trap 'rm -f "$tmp"' EXIT
+                  pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl \
+                    --exclude-table-data=public.sessions \
+                    --exclude-table-data=public.challenges \
+                    --file="$tmp"
+                  pg_restore --list "$tmp" >/dev/null
+                  mv "$tmp" "$final"
+                  find /backups -type f -name 'virgo-*.dump' \
+                    -mtime +"$RETENTION_DAYS" -delete
+                  echo "Verified backup: $final"
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.existingSecret }}
+                      key: DATABASE_URL
+                - name: RETENTION_DAYS
+                  value: {{ .Values.backup.retentionDays | quote }}
+                - name: PGCONNECT_TIMEOUT
+                  value: "10"
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 999
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: {{ .Release.Name }}-backups
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+{{- end }}

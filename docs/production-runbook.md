@@ -1,0 +1,129 @@
+# Virgo AI production operations runbook
+
+This runbook supplements the alpha installation guide. Complete the acceptance
+checks in a staging environment before using organizational data.
+
+## Pre-deployment gates
+
+- Pin the application image by immutable digest; do not deploy `latest`.
+- Use a dedicated namespace and a dedicated PostgreSQL database per organization.
+- Keep PostgreSQL, the inference API, the executor API and its Docker daemon off
+  public networks. Apply network policies and upstream firewall rules.
+- Store `virgo-config` in a secret manager or encrypted Kubernetes Secret. The
+  Secret must include `DATABASE_URL`, `SETUP_KEY`, `ORIGIN` and `MODEL_URL`.
+  Add optional integration credentials only when needed.
+- Use an application database role with privileges limited to its database and
+  schema. The role must be able to run the checked-in migrations at startup.
+- Configure an HTTPS ingress. Set `ORIGIN` to the exact external origin.
+  Set `TRUST_PROXY=true` only when traffic can reach the app exclusively via a
+  trusted proxy that overwrites forwarded headers.
+- Configure the model server to restrict access and avoid sending prompts,
+  retrieved documents or prior turns to an untrusted provider.
+- Keep `CODER_EXECUTOR_TOKEN` and Git credentials in the executor environment,
+  never in the platform container or client browser. Use an exact repository
+  allowlist and branch-prefix allowlist.
+- Keep at least one break-glass local administrator when OIDC is enabled.
+
+## Database upgrades
+
+The application runs migrations before opening its HTTP listener. It uses a
+PostgreSQL advisory lock so simultaneous starts cannot run the same migration.
+The initial schema is recorded as `0001_baseline`; later SQL files under
+`platform/migrations` are applied in lexical version order.
+
+Migration checksums are immutable. If an applied file has changed, startup
+stops instead of silently accepting schema drift. Add a new forward migration
+rather than editing an old file. Each migration and its history record are
+committed in one transaction. A migration failure leaves that migration
+unrecorded and prevents the application from starting.
+
+Before a rollout:
+
+1. Take a database backup and verify that `pg_restore --list` can read it.
+2. Restore the backup into a separate empty staging database.
+3. Deploy the candidate image against that staging database.
+4. Run login, chat, knowledge, agent, incident triage and role-boundary smoke
+   tests with synthetic data.
+5. Confirm migration history and review logs before promoting the image.
+
+Do not assume an older application image can run against a newer schema.
+Use a forward fix or restore a verified database snapshot for recovery.
+
+## Scheduled Kubernetes backups
+
+The Helm chart provides an opt-in PostgreSQL backup CronJob:
+
+```sh
+helm upgrade --install virgo platform/helm \
+  --set-string image="$IMAGE_DIGEST" \
+  --set backup.enabled=true \
+  --set backup.schedule="0 2 * * *" \
+  --set backup.retentionDays=14 \
+  --set backup.storage.size=50Gi \
+  --wait
+```
+
+The CronJob reads only the `DATABASE_URL` key from `virgo-config`, dumps a
+custom-format archive, excludes active session/challenge table data, verifies
+the archive index and rotates old files on its PVC. It does not back up
+Kubernetes Secrets or model weights.
+
+The PVC is not an off-site backup. Configure encrypted volume snapshots or a
+separate off-cluster replication/export process, and monitor CronJob failures
+and available volume capacity. Restrict access to backup archives: they contain
+application prompts, documents, conversations, agent memory, audit entries and
+incident records.
+
+## Compose backup and restore
+
+Run backups from `platform/`:
+
+```sh
+./backup.sh /path/to/private-backups
+```
+
+Store backups outside the repository, encrypt them and copy them off the host.
+Restore only into a newly created empty test database:
+
+```sh
+RESTORE_DATABASE_URL='postgresql://virgo:...@db-host/virgo_restore_test' \
+CONFIRM_EMPTY_DATABASE=YES \
+./restore.sh /path/to/private-backups/virgo-YYYYMMDDTHHMMSSZ.dump
+```
+
+The restore helper verifies the archive and uses a single transaction. It does
+not drop existing objects. Never point it at the live production database.
+Validate row counts, document access, model routing and OIDC login before
+considering a recovered database usable.
+
+## Health and operations
+
+- `/health/live` indicates that the HTTP process is serving.
+- `/health/ready` checks PostgreSQL connectivity. It intentionally does not
+  require model server availability; alert on model reachability separately.
+- Watch deployment restarts, migration failures, PostgreSQL storage, connection
+  saturation, executor queue/concurrency, backup job failures and feed-ingestion
+  health.
+- The application chart defaults to one replica because sign-in throttling is
+  process-local. Do not increase replicas until rate limiting and all admission
+  controls have a shared backing store and multi-replica acceptance tests pass.
+- Forward audit records to a separately administered, append-only destination
+  if privileged database administrators must not be able to alter audit history.
+- Set an explicit log/data retention policy. Export required audit and incident
+  evidence before deletion.
+
+## Recovery exercise
+
+At least quarterly, restore the latest backup to an isolated database and deploy
+the matching application image. Verify:
+
+- migration history and application startup;
+- user/team/role boundaries and agent private memory;
+- chat history and selected Knowledge documents;
+- usage budgets and audit records;
+- security events, incident links, triage and decisions;
+- OIDC login and break-glass administrator access.
+
+Record the backup timestamp, image digest, migration versions, restore duration,
+validation results and follow-up actions. A backup is not considered proven
+until a restore exercise succeeds.
