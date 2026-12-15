@@ -1,0 +1,17 @@
+*
+!package*.json
+!public/
+!public/**
+!src/
+!src/**
+!index.html
+!api.mjs
+!agents.mjs
+!security.mjs
+!features.mjs
+!capabilities.mjs
+!integrations.mjs
+!schema.sql
+!migrate.mjs
+!migrations/
+!migrations/**
