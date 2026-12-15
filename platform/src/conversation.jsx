@@ -165,11 +165,13 @@ export function Conversation({ send, fail, disabled, setTalking, language }) {
     <button
       type="button"
       disabled={disabled && !status}
+      className="speak"
+      aria-label={status ? status + " · Stop" : "Start voice chat"}
       onClick={toggle}
       title="Transcribe, send and read replies until stopped"
     >
       <AudioLines />
-      {status ? status + " · Stop" : "Start voice chat"}
+      {status ? status + " · Stop" : <span>Start voice chat</span>}
     </button>
   );
 }

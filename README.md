@@ -6,6 +6,10 @@ Self-hosted AI for teams, with a Khmer-inspired interface and support for local,
 
 **Alpha release.** Use test data while evaluating the platform. You supply the inference server and model weights.
 
+![Virgo dashboard with activity and workspace shortcuts](docs/overview.png)
+
+*Administrator view with sample activity. Available workspaces depend on the signed-in account.*
+
 | Workspace | What you can do |
 | --- | --- |
 | Chat | Stream Markdown responses, attach documents, choose models and use optional English or Khmer voice services |

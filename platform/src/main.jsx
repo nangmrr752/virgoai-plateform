@@ -1,13 +1,16 @@
+import { Overview } from "./overview.jsx";
+import {
+  SlidersHorizontal,
+  Search,
+  FileText,
+  PanelLeft,
+  ChevronRight,
+  AudioLines,
+} from "lucide-react";
 import { Runtime, Repository } from "./tools.jsx";
 import { Playground } from "./playground.jsx";
 import { Conversation } from "./conversation.jsx";
-import {
-  Activity,
-  Answer,
-  Archive,
-  LibraryEditor,
-  extract,
-} from "./extras.jsx";
+import { Answer, Archive, LibraryEditor, extract } from "./extras.jsx";
 import { Voice } from "./voice.jsx";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -27,13 +30,13 @@ import {
   Plus,
   Square,
   Paperclip,
-  ArrowUpRight,
   Sun,
   Moon,
   History,
   Trash2,
 } from "lucide-react";
 import "./style.css";
+import "./refresh.css";
 const icons = {
   Overview: LayoutDashboard,
   Chat: MessagesSquare,
@@ -139,54 +142,8 @@ function Login({ setup, sso, reload }) {
     </main>
   );
 }
-function Overview({ user, org, go, fail }) {
-  const [stats, set] = useState([]);
-  useEffect(() => {
-    api("metrics").then(set).catch(fail);
-  }, []);
-  return (
-    <section>
-      <div className="hero">
-        <img src="/logo.svg" alt="" />
-        <small>{org.name}</small>
-        <h1>What would you like to do?</h1>
-        <button onClick={() => go("Chat")}>
-          <Plus /> Start a conversation
-        </button>
-      </div>
-      <h2>
-        {user.role === "admin" ? "Workspace activity" : "My activity"} · Last 7
-        days
-      </h2>
-      <div className="grid">
-        {Object.entries(icons)
-          .filter(([k]) => user.modules.includes(k))
-          .map(([k, Icon]) => {
-            const s = stats.find((x) => x.module === k);
-            return (
-              <button className="card tile" key={k} onClick={() => go(k)}>
-                <span className="row">
-                  <Icon />
-                  {k}
-                  <ArrowUpRight className="right" />
-                </span>
-                <small>{tips[k] || "Manage access and models"}</small>
-                <span className="stat">
-                  {s?.total || 0}{" "}
-                  <small>
-                    events · {s?.failures || 0} failed{" "}
-                    {s?.latency != null && " · " + s.latency + " ms avg"}
-                  </small>
-                </span>
-              </button>
-            );
-          })}
-      </div>
-      <Activity api={api} fail={fail} />{" "}
-    </section>
-  );
-}
 function Admin({ user, org, reload, fail }) {
+  const [tab, switchTab] = useState("Models");
   const [data, set] = useState(),
     [models, list] = useState([]),
     [msg, notice] = useState("");
@@ -207,9 +164,29 @@ function Admin({ user, org, reload, fail }) {
   return (
     <section className="stack">
       <h1>Organization settings</h1>
-      <Runtime api={api} fail={fail} />
+      <nav className="tabs" aria-label="Settings sections">
+        {["Models", "People", "Audit"].map((name) => (
+          <button
+            key={name}
+            aria-pressed={name === tab}
+            onClick={() => {
+              switchTab(name);
+              notice("");
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </nav>
+      <div className="stack" hidden={tab !== "Models"}>
+        <Runtime api={api} fail={fail} />
+      </div>
       {msg && <span role="status">{msg}</span>}
-      <form className="stack card" onSubmit={(e) => save("models", form(e))}>
+      <form
+        hidden={tab !== "Models"}
+        className="stack card"
+        onSubmit={(e) => save("models", form(e))}
+      >
         <div className="row">
           <h2>Model routing</h2>
           <button
@@ -264,72 +241,76 @@ function Admin({ user, org, reload, fail }) {
         <button className="primary">Save routes</button>
       </form>
       {data && (
-        <div className="card stack">
-          <h2>People & access</h2>
-          <form className="row" onSubmit={(e) => save("team", form(e))}>
-            <input
-              required
-              maxLength={60}
-              name="name"
-              placeholder="New workspace"
-            />
-            <button>Create workspace</button>
-          </form>
-          {data.people.map((p) => (
-            <label className="row" key={p.id}>
-              {p.email} · {p.team}
-              <select
-                className="right"
-                disabled={p.id === user.id}
-                value={p.role}
-                onChange={(e) =>
-                  save("user", { id: p.id, role: e.target.value })
-                }
-              >
+        <>
+          <div className="card stack people" hidden={tab !== "People"}>
+            <h2>People & access</h2>
+            <form className="row" onSubmit={(e) => save("team", form(e))}>
+              <input
+                required
+                maxLength={60}
+                name="name"
+                placeholder="New workspace"
+              />
+              <button>Create workspace</button>
+            </form>
+            {data.people.map((p) => (
+              <label className="row" key={p.id}>
+                {p.email} · {p.team}
+                <select
+                  className="right"
+                  disabled={p.id === user.id}
+                  value={p.role}
+                  onChange={(e) =>
+                    save("user", { id: p.id, role: e.target.value })
+                  }
+                >
+                  {data.roles.map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                const f = e.currentTarget;
+                save("user", form(e));
+                f.reset();
+              }}
+            >
+              <h3>Add account</h3>
+              <input name="email" type="email" placeholder="Email" required />
+              <input
+                name="password"
+                type="password"
+                minLength="12"
+                placeholder="Password (leave blank for SSO)"
+              />
+              <label>
+                Workspace
+                <select name="team" defaultValue="General">
+                  {data.teams.map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
+              </label>
+              <select name="role">
                 {data.roles.map((r) => (
                   <option key={r}>{r}</option>
                 ))}
               </select>
-            </label>
-          ))}
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              const f = e.currentTarget;
-              save("user", form(e));
-              f.reset();
-            }}
-          >
-            <h3>Add account</h3>
-            <input name="email" type="email" placeholder="Email" required />
-            <input
-              name="password"
-              type="password"
-              minLength="12"
-              placeholder="Password (leave blank for SSO)"
-            />
-            <label>
-              Workspace
-              <select name="team" defaultValue="General">
-                {data.teams.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </label>
-            <select name="role">
-              {data.roles.map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
-            <button className="primary">Create account</button>
-          </form>
-          <h2>Recent administration</h2>
-          {data.events.map((e, i) => (
-            <small key={i}>
-              {new Date(e.created).toLocaleString()} · {e.email} · {e.action}
-            </small>
-          ))}
-        </div>
+              <button className="primary">Create account</button>
+            </form>
+          </div>
+          <div className="card stack" hidden={tab !== "Audit"}>
+            <h2>Recent administration</h2>
+            {data.events.map((e, i) => (
+              <small key={i}>
+                {new Date(e.created).toLocaleString()} · {e.email} · {e.action}
+              </small>
+            ))}
+          </div>
+        </>
       )}
     </section>
   );
@@ -345,6 +326,11 @@ function Workspace({ page, user, org, fail }) {
     [pending, update] = useState(""),
     [panel, open] = useState(""),
     [step, setStep] = useState(1);
+  const [view, changeView] = useState("Chat");
+  const [search, filter] = useState("");
+  const [create, creating] = useState(false);
+  const [config, settings] = useState(false);
+  const Icon = icons[page];
   const prompt = draft;
   const [talking, setTalking] = useState(false);
   const [indexStatus, indexed] = useState({});
@@ -367,7 +353,14 @@ function Workspace({ page, user, org, fail }) {
   useEffect(() => () => current.current?.abort(), []);
   useEffect(() => {
     const log = document.querySelector(".log");
-    if (log) log.scrollTop = log.scrollHeight;
+    if (!log) return;
+    const last = log.lastElementChild;
+    if (last && turns.length && !pending)
+      log.scrollTop = Math.min(
+        last.offsetTop,
+        log.scrollHeight - log.clientHeight,
+      );
+    else log.scrollTop = log.scrollHeight;
   }, [turns, pending]);
   function reset() {
     show([]);
@@ -416,6 +409,7 @@ function Workspace({ page, user, org, fail }) {
       if (!done) throw Error("Stream interrupted. Try again.");
       show([...turns, { prompt, answer, ...meta }]);
       edit("");
+      update("");
       recent();
       return answer;
     } catch (e) {
@@ -427,67 +421,106 @@ function Workspace({ page, user, org, fail }) {
   }
   const manager = (
     <div className="stack">
-      {items.map((x) => (
-        <details key={x.id}>
-          <summary>
-            {x.title} · {kind === "Studio" ? "Private" : x.audience}
-          </summary>
-          {kind === "Studio" && x.body.startsWith("virgo-flow:1\n") ? (
-            <ol>
-              {JSON.parse(x.body.slice(13)).map((s, i) => (
-                <li key={i}>
-                  {s.when.trim()
-                    ? "If contains “" +
-                      s.when +
-                      "” → " +
-                      s.prompt +
-                      " · Otherwise → " +
-                      s.otherwise
-                    : s.prompt}
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <pre>{x.body}</pre>
-          )}
-          {kind === "Knowledge" &&
-            org.semantic &&
-            canWrite &&
-            (x.author === user.id || user.role === "admin") && (
-              <button
-                onClick={() =>
-                  api("library/index", { id: x.id })
-                    .then((r) =>
-                      indexed((v) => ({
-                        ...v,
-                        [x.id]: r.count + " passages indexed",
-                      })),
-                    )
-                    .catch(fail)
-                }
-              >
-                {indexStatus[x.id] || "Index for semantic search"}
-              </button>
-            )}
-          {canWrite && (x.author === user.id || user.role === "admin") && (
-            <button
-              onClick={() =>
-                confirm("Remove " + x.title + "?") &&
-                api("library", { id: x.id, kind })
-                  .then(() => {
-                    choose("");
-                    load();
-                  })
-                  .catch(fail)
-              }
-            >
-              Remove
-            </button>
-          )}
-        </details>
-      ))}
-      {!items.length && <p>No {kind.toLowerCase()} entries yet.</p>}
-      {canWrite && (
+      <div className="row wrap">
+        <label className="filter">
+          <Search />
+          <input
+            aria-label="Search library"
+            type="search"
+            placeholder="Search titles"
+            value={search}
+            onChange={(e) => filter(e.target.value)}
+          />
+        </label>
+        {canWrite && (
+          <button className="primary" onClick={() => creating(!create)}>
+            {create ? <X /> : <Plus />}
+            {create
+              ? "Cancel"
+              : kind === "Studio"
+                ? "New workflow"
+                : kind === "Bots"
+                  ? "New bot"
+                  : "Add document"}
+          </button>
+        )}
+      </div>
+      {!create &&
+        items
+          .filter((x) => x.title.toLowerCase().includes(search.toLowerCase()))
+          .map((x) => (
+            <details className="entry" key={x.id}>
+              <summary>
+                <Icon />
+                <strong>{x.title}</strong>
+                <small className="right">
+                  {kind === "Studio"
+                    ? "Private"
+                    : x.audience === "all"
+                      ? "Workspace"
+                      : x.audience}
+                </small>
+                <ChevronRight />
+              </summary>
+              {kind === "Studio" && x.body.startsWith("virgo-flow:1\n") ? (
+                <ol>
+                  {JSON.parse(x.body.slice(13)).map((s, i) => (
+                    <li key={i}>
+                      {s.when.trim()
+                        ? "If contains “" +
+                          s.when +
+                          "” → " +
+                          s.prompt +
+                          " · Otherwise → " +
+                          s.otherwise
+                        : s.prompt}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <pre>{x.body}</pre>
+              )}
+              {kind === "Knowledge" &&
+                org.semantic &&
+                canWrite &&
+                (x.author === user.id || user.role === "admin") && (
+                  <button
+                    onClick={() =>
+                      api("library/index", { id: x.id })
+                        .then((r) =>
+                          indexed((v) => ({
+                            ...v,
+                            [x.id]: r.count + " passages indexed",
+                          })),
+                        )
+                        .catch(fail)
+                    }
+                  >
+                    {indexStatus[x.id] || "Index for semantic search"}
+                  </button>
+                )}
+              {canWrite && (x.author === user.id || user.role === "admin") && (
+                <button
+                  onClick={() =>
+                    confirm("Remove " + x.title + "?") &&
+                    api("library", { id: x.id, kind })
+                      .then(() => {
+                        choose("");
+                        load();
+                      })
+                      .catch(fail)
+                  }
+                >
+                  Remove
+                </button>
+              )}
+            </details>
+          ))}
+      {!create &&
+        !items.some((x) =>
+          x.title.toLowerCase().includes(search.toLowerCase()),
+        ) && <p>{items.length ? "No matching titles." : "No entries yet."}</p>}
+      {canWrite && create && (
         <form
           className="stack"
           onSubmit={(e) => {
@@ -495,6 +528,8 @@ function Workspace({ page, user, org, fail }) {
             api("library", { kind, ...form(e) })
               .then(() => {
                 f.reset();
+                creating(false);
+                filter("");
                 load();
               })
               .catch(fail);
@@ -520,312 +555,386 @@ function Workspace({ page, user, org, fail }) {
       </section>
     );
   return (
-    <section className="conversation">
-      <div className="row tools">
-        {page === "Chat" ? (
-          <select
-            aria-label="Chat model"
-            disabled={!!active || talking}
-            value={model}
-            onChange={(e) => pick(e.target.value)}
-          >
-            {[...new Set([org.models.Chat, ...(org.models.choices || [])])].map(
-              (m) => (
-                <option key={m}>{m}</option>
-              ),
+    <section
+      className={"conversation area-" + page + (panel ? " panel-open" : "")}
+    >
+      {page === "Coder" && (
+        <nav className="tabs coding" aria-label="Coder views">
+          {["Chat", "Code"].map((v) => (
+            <button
+              key={v}
+              aria-pressed={view === v}
+              onClick={() => changeView(v)}
+            >
+              {v}
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className={"desk " + (view === "Code" ? "coding-active" : "")}>
+        <div className="thread">
+          <div className="row tools">
+            {page === "Chat" ? (
+              <select
+                aria-label="Chat model"
+                disabled={!!active || talking}
+                value={model}
+                onChange={(e) => pick(e.target.value)}
+              >
+                {[
+                  ...new Set([org.models.Chat, ...(org.models.choices || [])]),
+                ].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            ) : (
+              <small>{org.models[page] || org.models.Chat}</small>
             )}
-          </select>
-        ) : (
-          <small>{org.models[page] || org.models.Chat}</small>
-        )}
-        <button
-          disabled={!!active || talking}
-          className="right"
-          aria-label="History"
-          onClick={() => open(panel === "history" ? "" : "history")}
-        >
-          <History />
-        </button>
-        <button disabled={!!active || talking} onClick={reset}>
-          <Plus />
-          New
-        </button>
-        {turns.length > 0 && (
-          <button
-            disabled={!!active || talking}
-            aria-label="Delete thread"
-            onClick={() =>
-              confirm("Delete this conversation?") &&
-              api(path + "/clear", { thread })
-                .then(() => {
-                  reset();
-                  recent();
-                })
-                .catch(fail)
-            }
-          >
-            <Trash2 />
-          </button>
-        )}
-      </div>
-      {library && (
-        <div className="row">
-          <select
-            aria-label={kind}
-            disabled={!!active || talking}
-            value={selected}
-            onChange={(e) => {
-              choose(e.target.value);
-              reset();
-            }}
-          >
-            <option value="">
-              {page === "Chat" ? "No document" : "Select " + kind}
-            </option>
             {page === "Chat" && (
-              <option value="auto">Search shared knowledge</option>
+              <button
+                aria-label="Chat settings"
+                aria-expanded={config}
+                onClick={() => settings(!config)}
+              >
+                <SlidersHorizontal />
+              </button>
             )}
-            {page === "Chat" && org.semantic && (
-              <option value="semantic">
-                Semantic search · indexed documents
-              </option>
-            )}
-            {items.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.title}
-              </option>
-            ))}
-          </select>
-          {page !== "Chat" && canWrite && (
             <button
               disabled={!!active || talking}
-              onClick={() => open(panel === "edit" ? "" : "edit")}
+              className="right"
+              aria-label="History"
+              onClick={() => open(panel === "history" ? "" : "history")}
             >
-              Manage
+              <History />
             </button>
-          )}
-        </div>
-      )}
-      {["Coder", "Security"].includes(page) && (
-        <div className="row wrap">
-          {user.feeds
-            .filter((k) =>
-              page === "Coder" ? k === "Repository" : k !== "Repository",
-            )
-            .map((k) => (
+            <button disabled={!!active || talking} onClick={reset}>
+              <Plus />
+              New
+            </button>
+            {turns.length > 0 && (
               <button
                 disabled={!!active || talking}
-                key={k}
-                onClick={() => {
-                  if (
-                    !prompt ||
-                    confirm("Replace your draft with imported text?")
-                  )
-                    api("feed/" + k)
-                      .then((x) => edit(x.text))
-                      .catch(fail);
+                aria-label="Delete thread"
+                onClick={() =>
+                  confirm("Delete this conversation?") &&
+                  api(path + "/clear", { thread })
+                    .then(() => {
+                      reset();
+                      recent();
+                    })
+                    .catch(fail)
+                }
+              >
+                <Trash2 />
+              </button>
+            )}
+          </div>
+          {library && (page !== "Chat" || config) && (
+            <div className="row">
+              <select
+                aria-label={kind}
+                disabled={!!active || talking}
+                value={selected}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  if (page !== "Chat") reset();
+                  else settings(false);
                 }}
               >
-                Import {k}
-              </button>
-            ))}
-        </div>
-      )}
-      {page === "Coder" && (
-        <Playground active={active} draft={draft} edit={edit} />
-      )}
-      {page === "Coder" && user.project && (
-        <Repository
-          info={user.project}
-          api={api}
-          edit={edit}
-          draft={draft}
-          fail={fail}
-        />
-      )}
-      {page === "Chat" && (org.stt || org.tts) && (
-        <div className="row">
-          <select
-            value={lang}
-            disabled={talking || !!active}
-            onChange={(e) => {
-              language(e.target.value);
-              localStorage.voiceLanguage = e.target.value;
-            }}
-            aria-label="Voice language"
-          >
-            <option value="default">Server voice</option>
-            <option value="auto">Auto</option>
-            <option value="km">ខ្មែរ</option>
-            <option value="en">English</option>
-          </select>
-          {org.stt && org.tts && (
-            <Conversation
-              language={lang}
-              key={thread}
-              send={send}
-              setTalking={setTalking}
-              disabled={!!active || !!prompt || !!panel}
-              fail={fail}
-            />
+                <option value="">
+                  {page === "Chat" ? "No document" : "Select " + kind}
+                </option>
+                {page === "Chat" && (
+                  <option value="auto">Search shared knowledge</option>
+                )}
+                {page === "Chat" && org.semantic && (
+                  <option value="semantic">
+                    Semantic search · indexed documents
+                  </option>
+                )}
+                {items.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.title}
+                  </option>
+                ))}
+              </select>
+              {page !== "Chat" && canWrite && (
+                <button
+                  disabled={!!active || talking}
+                  onClick={() => open(panel === "edit" ? "" : "edit")}
+                >
+                  Manage
+                </button>
+              )}
+            </div>
           )}
-        </div>
-      )}
-      {panel && (
-        <div className="card stack panel">
-          {panel === "edit" ? (
-            manager
-          ) : threads.length ? (
-            <Archive
-              threads={threads}
-              save={(data) =>
-                api(path + "/organize", data)
-                  .then(recent)
-                  .catch(fail)
-              }
-              select={(t) =>
-                api(path + "?thread=" + t.thread)
-                  .then((data) => {
-                    reset();
-                    id(t.thread);
-                    show(data);
-                    choose("");
-                    const prev = data.at(-1)?.model;
-                    if (
-                      [org.models.Chat, ...(org.models.choices || [])].includes(
-                        prev,
+          {["Coder", "Security"].includes(page) && (
+            <div className="row wrap">
+              {user.feeds
+                .filter((k) =>
+                  page === "Coder" ? k === "Repository" : k !== "Repository",
+                )
+                .map((k) => (
+                  <button
+                    disabled={!!active || talking}
+                    key={k}
+                    onClick={() => {
+                      if (
+                        !prompt ||
+                        confirm("Replace your draft with imported text?")
                       )
-                    )
-                      pick(prev);
-                  })
-                  .catch(fail)
-              }
-            />
-          ) : (
-            "No conversations yet"
+                        api("feed/" + k)
+                          .then((x) => edit(x.text))
+                          .catch(fail);
+                    }}
+                  >
+                    Import {k}
+                  </button>
+                ))}
+            </div>
           )}
-        </div>
-      )}
-      <div className="log">
-        {!turns.length && !active && !panel && (
-          <div className="welcome">
-            <img src="/logo.svg" alt="" />
-            <h1>{tips[page]}</h1>
-            <p>
-              {page === "Security"
-                ? "Remove credentials and personal data before sharing."
-                : page === "Coder"
-                  ? "Attach a source file for a text review."
-                  : "Conversations are saved to your account."}
-            </p>
+          {page === "Chat" && (org.stt || org.tts) && (
+            <div className="row voice-options">
+              <select
+                hidden={!config}
+                value={lang}
+                disabled={talking || !!active}
+                onChange={(e) => {
+                  language(e.target.value);
+                  localStorage.voiceLanguage = e.target.value;
+                }}
+                aria-label="Voice language"
+              >
+                <option value="default">Server voice</option>
+                <option value="auto">Auto</option>
+                <option value="km">ខ្មែរ</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+          )}
+          {page === "Chat" && selected && !config && (
+            <button className="context" onClick={() => settings(true)}>
+              <FileText />
+              {items.find((i) => String(i.id) === selected)?.title ||
+                "Knowledge search"}
+            </button>
+          )}
+          {panel && (
+            <div className="card stack panel">
+              <div className="row">
+                <strong>
+                  {panel === "history"
+                    ? "Conversation history"
+                    : kind === "Studio"
+                      ? "Workflow studio"
+                      : "Manage assistants"}
+                </strong>
+                <button
+                  className="right"
+                  aria-label="Close panel"
+                  onClick={() => open("")}
+                >
+                  <X />
+                </button>
+              </div>
+              {panel === "edit" ? (
+                manager
+              ) : threads.length ? (
+                <Archive
+                  threads={threads}
+                  save={(data) =>
+                    api(path + "/organize", data)
+                      .then(recent)
+                      .catch(fail)
+                  }
+                  select={(t) =>
+                    api(path + "?thread=" + t.thread)
+                      .then((data) => {
+                        reset();
+                        id(t.thread);
+                        show(data);
+                        choose("");
+                        const prev = data.at(-1)?.model;
+                        if (
+                          [
+                            org.models.Chat,
+                            ...(org.models.choices || []),
+                          ].includes(prev)
+                        )
+                          pick(prev);
+                      })
+                      .catch(fail)
+                  }
+                />
+              ) : (
+                "No conversations yet"
+              )}
+            </div>
+          )}
+          <div className="log">
+            {!turns.length && !active && !panel && (
+              <div className="welcome">
+                <Icon className="module-icon" />
+                <h1>{tips[page]}</h1>
+                <p>
+                  {page === "Security"
+                    ? "Remove credentials and personal data before sharing."
+                    : page === "Coder"
+                      ? "Attach a source file for a text review."
+                      : "Conversations are saved to your account."}
+                </p>
+              </div>
+            )}
+            {turns.map((t, i) => (
+              <article key={i}>
+                <pre className="bubble">{t.prompt}</pre>
+                <Answer
+                  preview={page === "Coder"}
+                  turn={t}
+                  edit={edit}
+                  fail={fail}
+                />
+                {page === "Chat" && org.tts && t.answer.length <= 4096 && (
+                  <Voice
+                    language={lang}
+                    key={thread + lang}
+                    text={t.answer}
+                    fail={fail}
+                  />
+                )}
+              </article>
+            ))}
+            {active && (
+              <article>
+                <pre className="bubble">{prompt}</pre>
+                <pre>{pending || "Working · Step " + step}</pre>
+              </article>
+            )}
           </div>
-        )}
-        {turns.map((t, i) => (
-          <article key={i}>
-            <pre className="bubble">{t.prompt}</pre>
-            <Answer
-              preview={page === "Coder"}
-              turn={t}
-              edit={edit}
-              fail={fail}
+          <form className="card composer" onSubmit={send}>
+            <textarea
+              disabled={!!active || talking}
+              rows="2"
+              aria-label="Message"
+              placeholder={"Message Virgo " + page}
+              value={prompt}
+              maxLength="32000"
+              onChange={(e) => edit(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing &&
+                  matchMedia("(pointer:fine)").matches
+                ) {
+                  e.preventDefault();
+                  e.currentTarget.form.requestSubmit();
+                }
+              }}
             />
-            {page === "Chat" && org.tts && t.answer.length <= 4096 && (
-              <Voice
-                language={lang}
-                key={thread + lang}
-                text={t.answer}
+            <div className="row">
+              <label className="attach">
+                <Paperclip />
+                Attach
+                <input
+                  type="file"
+                  disabled={!!active || talking}
+                  onChange={async (e) => {
+                    const f = e.target.files[0];
+                    if (!f) return;
+                    try {
+                      const text = await extract(f, 31999 - prompt.length);
+                      edit(prompt + "\n" + text);
+                    } catch (err) {
+                      fail(err);
+                    }
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {page === "Chat" && org.stt && !active && !talking && (
+                <Voice
+                  language={lang}
+                  key={thread + lang}
+                  edit={edit}
+                  fail={fail}
+                />
+              )}
+              {page === "Chat" && org.stt && org.tts && (
+                <Conversation
+                  language={lang}
+                  key={thread}
+                  send={send}
+                  setTalking={setTalking}
+                  disabled={!!active || !!prompt || !!panel}
+                  fail={fail}
+                />
+              )}
+              {active && !talking ? (
+                <button
+                  key="stop"
+                  type="button"
+                  aria-label="Stop"
+                  className="primary right"
+                  onClick={() => active.abort()}
+                >
+                  <Square />
+                </button>
+              ) : (
+                <button
+                  key="send"
+                  className="primary right"
+                  aria-label="Send"
+                  disabled={
+                    talking ||
+                    !prompt.trim() ||
+                    (["Bots", "Studio"].includes(page) && !selected)
+                  }
+                >
+                  <ArrowUp />
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+        {page === "Coder" && (
+          <div className="workbench">
+            <div className="row">
+              <CodeXml />
+              <h2>Developer tools</h2>
+            </div>{" "}
+            {page === "Coder" && (
+              <Playground
+                active={active}
+                draft={draft}
+                edit={(text) => {
+                  edit(text);
+                  changeView("Chat");
+                }}
+              />
+            )}
+            {page === "Coder" && user.project && (
+              <Repository
+                info={user.project}
+                api={api}
+                edit={(text) => {
+                  edit(text);
+                  changeView("Chat");
+                }}
+                draft={draft}
                 fail={fail}
               />
             )}
-          </article>
-        ))}
-        {active && (
-          <article>
-            <pre className="bubble">{prompt}</pre>
-            <pre>{pending || "Working · Step " + step}</pre>
-          </article>
+          </div>
         )}
       </div>
-      <form className="card composer" onSubmit={send}>
-        <textarea
-          disabled={!!active || talking}
-          rows="2"
-          placeholder={"Message Virgo " + page}
-          value={prompt}
-          maxLength="32000"
-          onChange={(e) => edit(e.target.value)}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              matchMedia("(pointer:fine)").matches
-            ) {
-              e.preventDefault();
-              e.currentTarget.form.requestSubmit();
-            }
-          }}
-        />
-        <div className="row">
-          <label className="attach">
-            <Paperclip />
-            Attach
-            <input
-              type="file"
-              disabled={!!active || talking}
-              onChange={async (e) => {
-                const f = e.target.files[0];
-                if (!f) return;
-                try {
-                  const text = await extract(f, 31999 - prompt.length);
-                  edit(prompt + "\n" + text);
-                } catch (err) {
-                  fail(err);
-                }
-                e.target.value = "";
-              }}
-            />
-          </label>
-          {page === "Chat" && org.stt && !active && !talking && (
-            <Voice
-              language={lang}
-              key={thread + lang}
-              edit={edit}
-              fail={fail}
-            />
-          )}
-          {active ? (
-            <button
-              key="stop"
-              type="button"
-              aria-label="Stop"
-              className="primary right"
-              onClick={() => active.abort()}
-            >
-              <Square />
-            </button>
-          ) : (
-            <button
-              key="send"
-              className="primary right"
-              aria-label="Send"
-              disabled={
-                talking ||
-                !prompt.trim() ||
-                (["Bots", "Studio"].includes(page) && !selected)
-              }
-            >
-              <ArrowUp />
-            </button>
-          )}
-        </div>
-      </form>
     </section>
   );
 }
 function App() {
   const [state, set] = useState(),
     [page, route] = useState("Overview"),
+    [collapsed, compact] = useState(false),
     [drawer, open] = useState(false),
     [error, warn] = useState(""),
     [dark, theme] = useState(localStorage.theme === "dark");
@@ -839,6 +948,7 @@ function App() {
     localStorage.theme = document.documentElement.dataset.theme;
   }, [dark]);
   function go(k) {
+    document.querySelector("main")?.scrollTo(0, 0);
     route(k);
     open(false);
     warn("");
@@ -847,7 +957,7 @@ function App() {
   if (!state.user) return <Login {...state} reload={reload} />;
   const props = { ...state, page, go, reload, fail };
   return (
-    <div className="shell">
+    <div className={collapsed ? "shell collapsed" : "shell"}>
       {drawer && (
         <button
           aria-label="Close menu"
@@ -865,11 +975,12 @@ function App() {
             (k === "Overview" || state.user.modules.includes(k)) && (
               <button
                 key={k}
+                title={k}
                 aria-current={page === k ? "page" : undefined}
                 onClick={() => go(k)}
               >
                 <Icon />
-                {k}
+                <span>{k}</span>
               </button>
             ),
         )}
@@ -877,13 +988,14 @@ function App() {
           {state.user.email} · {state.user.role}
         </small>
         <button
+          aria-label="Sign out"
           onClick={() =>
             api("logout", {})
               .then(() => location.reload())
               .catch(fail)
           }
         >
-          <LogOut /> Sign out
+          <LogOut /> <span>Sign out</span>
         </button>
       </aside>
       <main>
@@ -894,6 +1006,13 @@ function App() {
             onClick={() => open(true)}
           >
             <Menu />
+          </button>
+          <button
+            className="collapse"
+            aria-label="Toggle sidebar"
+            onClick={() => compact(!collapsed)}
+          >
+            <PanelLeft />
           </button>
           <strong>{page}</strong>
           <button
@@ -911,14 +1030,14 @@ function App() {
           </button>
         )}
         {page === "Overview" ? (
-          <Overview {...props} />
+          <Overview {...props} api={api} icons={icons} />
         ) : page === "Admin" ? (
           <Admin {...props} />
         ) : (
           <Workspace key={page} {...props} />
         )}
         <nav className="dock">
-          {["Overview", "Chat", "Coder", "Security"]
+          {["Overview", "Chat", "Coder", "Bots"]
             .filter((k) => k === "Overview" || state.user.modules.includes(k))
             .map((k) => {
               const Icon = icons[k];

@@ -1,5 +1,5 @@
 import clean from "dompurify";
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import { Star, ArrowUp, ArrowDown, X } from "lucide-react";
@@ -319,7 +319,7 @@ export function Archive({ threads, select, save }) {
               <Star fill={t.favorite ? "currentColor" : "none"} />
             </button>
             <button className="flex" onClick={() => select(t)}>
-              {t.title}
+              <span>{t.title}</span>
             </button>
             <button
               onClick={() => {
@@ -332,80 +332,5 @@ export function Archive({ threads, select, save }) {
           </div>
         ))}
     </>
-  );
-}
-
-export function Activity({ api, fail }) {
-  const [days, set] = useState(7),
-    [rows, load] = useState([]),
-    [mod, filter] = useState("");
-  useEffect(() => {
-    let live = true;
-    api("activity?days=" + days)
-      .then((x) => live && load(x))
-      .catch(fail);
-    return () => {
-      live = false;
-    };
-  }, [days]);
-  const view = rows.filter((x) => !mod || x.module === mod);
-  const total = view.reduce((n, x) => n + x.total, 0);
-  const peak = Math.max(1, ...view.map((x) => x.total));
-  const csv = [
-    "Date UTC,Module,Events,Failures,Mean ms",
-    ...view.map((x) =>
-      [x.day, x.module, x.total, x.failures, x.latency].join(","),
-    ),
-  ].join("\n");
-  return (
-    <div className="card stack activity">
-      <div className="row wrap">
-        <h2>Activity report</h2>
-        <a
-          className="right"
-          href={"data:text/csv;charset=utf-8," + encodeURIComponent(csv)}
-          download="virgo-activity.csv"
-        >
-          Export CSV
-        </a>
-      </div>
-      <div className="row">
-        <select
-          aria-label="Reporting period"
-          onChange={(e) => set(e.target.value)}
-        >
-          {[7, 30, 90].map((n) => (
-            <option key={n} value={n}>
-              {n} days
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Filter module"
-          value={mod}
-          onChange={(e) => filter(e.target.value)}
-        >
-          <option value="">All modules</option>
-          {[...new Set([...rows.map((x) => x.module), mod])]
-            .filter(Boolean)
-            .map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-        </select>
-      </div>
-      <strong>
-        {total} events · {view.reduce((n, x) => n + x.failures, 0)} failures
-      </strong>
-      <div className="report">
-        {view.map((x) => (
-          <div key={x.day + x.module}>
-            <small>
-              {x.day} UTC · {x.module} · {x.total} events · {x.failures} failed
-            </small>
-            <progress value={x.total} max={peak} />
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }

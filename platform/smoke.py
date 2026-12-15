@@ -25,11 +25,19 @@ with sync_playwright() as pw:
                 page.click('[aria-label="Open menu"]')
             page.locator('aside').get_by_text(module, exact=True).click()
             page.wait_for_selector('header strong:text-is("'+module+'")')
-            if module == 'Admin':
+            if module == "Admin":
+                page.get_by_role("button",name="People", exact=True).click()
                 page.wait_for_selector('input[name=email]')
             page.wait_for_timeout(250)
             assert not page.locator('[role=alert]').count(), module
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth && document.querySelector("main").scrollWidth <= document.querySelector("main").clientWidth'), (width, module)
+            if module == 'Coder' and width <= 760:
+                tabs = page.locator('.coding')
+                tabs.get_by_text('Code', exact=True).click()
+                expect(page.locator('.workbench')).to_be_visible()
+                expect(page.locator('.composer')).to_be_hidden()
+                tabs.get_by_text('Chat', exact=True).click()
+                expect(page.locator('.composer')).to_be_visible()
             if module == 'Overview':
                 page.screenshot(path=f'/tmp/virgo-{width}.png')
             if module == 'Chat':
