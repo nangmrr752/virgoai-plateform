@@ -107,14 +107,82 @@ async function session(res, id) {
   );
   res.cookie("virgo", token, cookie);
 }
-const event = (req, mod, action, ms = null) =>
-  rows(
+async function event(req, mod, action, ms = null) {
+  await rows(
     "insert into events(person,module,action,ms) values($1,$2,$3,$4)",
     req.user.id,
     mod,
     action,
     ms,
   );
+  await rows(
+    "insert into audit_log(person,team,module,action,ms) values($1,$2,$3,$4,$5)",
+    req.user.id,
+    req.user.team,
+    mod,
+    String(action).slice(0, 240),
+    ms,
+  );
+}
+
+const MAX_RESPONSE_TOKENS = Math.max(
+  128,
+  Math.min(16_384, Number.parseInt(process.env.MAX_RESPONSE_TOKENS || "2048", 10) || 2048),
+);
+const INCLUDE_MODEL_USAGE = process.env.MODEL_USAGE_STREAM === "true";
+
+function estimateTokens(value) {
+  // A byte-based approximation; exact tokenization varies by model and language.
+  return Math.max(1, Math.ceil(Buffer.byteLength(String(value ?? ""), "utf8") / 3));
+}
+
+async function reserveUsage(user, reservedTokens) {
+  const client = await pool.connect();
+  const reservationId = random();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext($1))", [user.team]);
+    await client.query("delete from usage_reservations where expires < now()");
+    const budgetResult = await client.query(
+      "select monthly_tokens from team_budgets where team=$1",
+      [user.team],
+    );
+    if (budgetResult.rows.length && BigInt(budgetResult.rows[0].monthly_tokens) > 0n) {
+      const usageResult = await client.query(
+        "select coalesce(sum(input_tokens + output_tokens),0)::text total from model_usage where team=$1 and created >= date_trunc('month',now())",
+        [user.team],
+      );
+      const pendingResult = await client.query(
+        "select coalesce(sum(reserved_tokens),0)::text total from usage_reservations where team=$1 and expires > now()",
+        [user.team],
+      );
+      const budget = BigInt(budgetResult.rows[0].monthly_tokens);
+      const used = BigInt(usageResult.rows[0].total);
+      const pending = BigInt(pendingResult.rows[0].total);
+      check(
+        used + pending + BigInt(reservedTokens) <= budget,
+        "Monthly team token budget reached. Contact an administrator.",
+        429,
+      );
+    }
+    await client.query(
+      "insert into usage_reservations(id,person,team,reserved_tokens,expires) values($1,$2,$3,$4,now()+interval '10 minutes')",
+      [reservationId, user.id, user.team, reservedTokens],
+    );
+    await client.query("commit");
+    return reservationId;
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function releaseUsage(reservationId) {
+  if (reservationId)
+    await rows("delete from usage_reservations where id=$1", reservationId);
+}
 app.use((req, res, next) => {
   res.set(
     "Content-Security-Policy",
