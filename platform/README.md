@@ -32,7 +32,7 @@ Use an HTTPS reverse proxy for remote access. Set ORIGIN to the exact external U
 
 Chat streams Markdown, saves threads and retrieves up to five passages from selected or accessible documents. Coder reviews submitted code. Security provides scheduled read-only Kubernetes and Elasticsearch ingestion, deduplicated events, severity-based incident grouping, evidence timelines, AI-generated triage and administrator approval records, alongside the original manual log-analysis workflow. Coder also provides a local JavaScript scratchpad. Studio chains up to five conditional prompts. Legacy workflows separated by a line containing three hyphens still run. Each stage receives the original input and previous output. Bots run a single shared instruction. Agents provide workspace-scoped specialist instructions, bounded tool calls, private per-user memory, run history and optional one-level delegation. Tool permissions are checked again for each user at execution time. The dashboard counts seven days of recorded actions including failures. The admin activity view is a recent change list.
 
-Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, external audit forwarding and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. The audit table rejects normal application UPDATE and DELETE operations through a database trigger, but a database owner or superuser can still alter or remove it; forward audit events to a separately controlled system for tamper resistance. Startup applies additive schema changes. No shared tenancy or rollback migrations yet.
+Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, external audit forwarding and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. The audit table rejects normal application UPDATE and DELETE operations through a database trigger, but a database owner or superuser can still alter or remove it; forward audit events to a separately controlled system for tamper resistance. Schema startup is managed by a checksummed, advisory-lock-protected migration ledger. Migrations are forward-only; there are no automatic down migrations or shared multi-organization tenancy.
 
 ## Usage budgets and audit
 
@@ -112,7 +112,7 @@ This branch is a development preview covering parts of the v2.1–v3.0 plan. It 
 | Studio, Bots and Agents | Conditional prompt workflows, published assistants, specialist agent definitions, bounded tools, personal memory, run history and one-level delegation | Branching canvas, durable agent queues, approvals, external channels |
 | Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
 | Analytics | 7/30/90-day activity reports, module filters, monthly workspace token budgets, model usage and audit CSV export | Exact tokenization without provider usage metadata, external audit forwarding |
-| Operations | Helm templates, health checks and backup helper | Production rollout, upgrade and recovery exercises on target infrastructure |
+| Operations | Checksummed forward-only migrations, graceful shutdown, Docker image health checks, hardened Compose/Helm defaults, TLS ingress option, disposable restore verification, Docker/browser/Helm CI checks | Shared-state admission control, multi-replica HA, automatic backup scheduling, external audit forwarding and restore exercises on target infrastructure |
 
 ### Data and access
 
@@ -136,7 +136,7 @@ The configured data is visible to all users of the corresponding module. Restric
 
 ### Kubernetes and recovery
 
-Build and publish the platform Dockerfile to your own registry. Provision an external PostgreSQL database and a Kubernetes Secret named virgo-config containing DATABASE_URL, SETUP_KEY, ORIGIN and MODEL_URL, plus optional environment variables above. Leave PORT unset. Use a dedicated namespace.
+Build and publish the platform image to a private registry. The Docker image includes the API, agent runtime, security runtime and migrations, runs as a non-root user, uses a read-only root filesystem and exposes a health check. Use an immutable tag or digest for deployment. Provision an external PostgreSQL database and a Kubernetes Secret named `virgo-config` containing `DATABASE_URL`, `SETUP_KEY`, `ORIGIN` and `MODEL_URL`, plus optional environment variables above. Leave `PORT` unset. Use a dedicated namespace and a database account with only the privileges required for schema migrations and application operation; do not use a database superuser for a production installation.
 
 ```sh
 helm lint helm
@@ -144,9 +144,11 @@ helm template virgo helm --set-string image="$IMAGE"
 helm upgrade --install virgo helm --set-string image="$IMAGE" --wait
 ```
 
-Set IMAGE to a pinned image reference. The chart exposes an internal Service on port 80. Provide HTTPS ingress and egress policy separately. It uses one replica and Recreate deployment because admission controls are process-local. Probes use /health/live and /health/ready. Readiness checks PostgreSQL, not model availability.
+The chart exposes an internal Service on port 80. Optional ingress can be enabled with `ingress.enabled=true`, an ingress class, host and pre-created TLS Secret. For example, set `ingress.enabled=true`, `ingress.className=nginx`, and configure `ingress.tls` for the hostname and Secret in your namespace. Configure network egress policy and external load balancing for your environment. The chart supports image pull secrets, resource limits, node selectors, tolerations, affinity and pod annotations. It deliberately rejects `replicaCount` values other than 1 because sign-in throttling and per-user in-flight inference guards are still process-local. Do not bypass this guard until those controls are moved to shared state. Startup, readiness and liveness probes use the health endpoints; readiness verifies PostgreSQL availability, not model availability.
 
-For Compose, run `./backup.sh /path/to/private-backups` from this directory. The helper excludes active sessions and login challenges. Encrypt and protect archives. Test restoration with `pg_restore --exit-on-error --no-owner --dbname="$EMPTY_TEST_DATABASE_URL" /path/to/archive.dump` on an empty isolated database. Keep environment secrets separately. Verify content and permissions before switching databases.
+The API applies the idempotent baseline once and records its checksum in `virgo_schema_migrations`. Future schema changes belong in new, immutable files under `platform/migrations/`, named `NNNN_description.sql`. The runner serializes migrations with a PostgreSQL advisory lock, applies each in a transaction and refuses to start if an applied migration file has changed. Migrations are forward-only; write a new migration to correct an earlier one.
+
+For Compose, run `./backup.sh /path/to/private-backups` from this directory. The helper writes a mode-restricted custom-format dump outside the source tree and excludes active sessions and login challenges. The archive is not encrypted by this script; encrypt it with your organization-approved key management before moving it off the host. Verify a backup with `sh ./restore-check.sh /path/to/archive.dump`; the helper restores to a temporary database, checks the migration ledger, then drops the temporary database. Keep environment secrets separately. Perform scheduled restore drills and verify content, permissions and retention before relying on a backup.
 
 ## Optional capabilities
 
