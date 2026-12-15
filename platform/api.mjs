@@ -889,6 +889,7 @@ app.post("/api/chat/:mod", async (req, res) => {
       res.write(JSON.stringify({ step: i + 1, model, sources }) + "\n");
       let pending = "",
         done = false,
+        finished = false,
         reportedUsage = null;
       for await (const chunk of response.body.pipeThrough(
         new TextDecoderStream(),
@@ -907,6 +908,7 @@ app.post("/api/chat/:mod", async (req, res) => {
           if (payload.usage && typeof payload.usage === "object")
             reportedUsage = payload.usage;
           const choice = payload.choices?.[0];
+          if (choice?.finish_reason) finished = true;
           const text = choice?.delta?.content;
           if (text) {
             answer += text;
@@ -917,7 +919,7 @@ app.post("/api/chat/:mod", async (req, res) => {
         }
         if (done) break;
       }
-      check(done && answer, "Incomplete model response", 502);
+      check((done || finished) && answer, "Incomplete model response", 502);
       const providerInput = Number(reportedUsage?.prompt_tokens ?? reportedUsage?.input_tokens);
       const providerOutput = Number(reportedUsage?.completion_tokens ?? reportedUsage?.output_tokens);
       if (
