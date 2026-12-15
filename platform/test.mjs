@@ -189,7 +189,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline"],
+      ["0001_baseline", "0002_mcp_tools"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -810,3 +810,168 @@ test("GitHub and GitLab edits use configured branch, paths and provider revision
   }
   assert.equal(mock.mock.callCount(), 4);
 });
+
+test("MCP client speaks Streamable HTTP over JSON and SSE", async (t) => {
+  const { McpClient, discoverTools, toolHash, serverUrl, serverName, tokenEnv } = await import("./mcp.mjs");
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    seen.push({ method: req.method, headers: req.headers, body: body && JSON.parse(body) });
+    if (req.method === "DELETE") return res.end();
+    const message = JSON.parse(body);
+    if (message.method === "initialize") {
+      res.setHeader("Mcp-Session-Id", "session-1");
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: "2025-06-18", serverInfo: { name: "fixture" } } }));
+    }
+    if (!message.id) {
+      res.statusCode = 202;
+      return res.end();
+    }
+    if (message.method === "tools/list" && !message.params.cursor) {
+      res.setHeader("Content-Type", "text/event-stream");
+      res.write("event: message\n");
+      return res.end("data: " + JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { tools: [{ name: "search_tickets", description: "Search tickets", inputSchema: { type: "object", properties: { q: { type: "string" } } } }], nextCursor: "page2" } }) + "\n\n");
+    }
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { tools: [{ name: "create_ticket", inputSchema: { type: "object" }, annotations: { readOnlyHint: false } }] } }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port + "/mcp";
+
+  const env = { MCP_TOKEN_FIXTURE: "secret-token" };
+  const { serverInfo, tools } = await discoverTools({ url, token_env: "MCP_TOKEN_FIXTURE" }, env);
+  assert.equal(serverInfo.name, "fixture");
+  assert.deepEqual(tools.map((tool) => tool.name), ["search_tickets", "create_ticket"]);
+  assert.equal(tools[1].description, "");
+  const posts = seen.filter((entry) => entry.method === "POST");
+  assert.deepEqual(posts.map((entry) => entry.body.method), ["initialize", "notifications/initialized", "tools/list", "tools/list"]);
+  assert.equal(posts[0].headers["mcp-session-id"], undefined);
+  for (const entry of posts.slice(1)) {
+    assert.equal(entry.headers["mcp-session-id"], "session-1");
+    assert.equal(entry.headers["mcp-protocol-version"], "2025-06-18");
+  }
+  for (const entry of seen) assert.equal(entry.headers.authorization, "Bearer secret-token");
+  assert.match(posts[0].headers.accept, /text\/event-stream/);
+  assert.equal(seen.at(-1).method, "DELETE");
+
+  await assert.rejects(discoverTools({ url, token_env: "MCP_TOKEN_MISSING" }, {}), /Set MCP_TOKEN_MISSING/);
+  await assert.rejects(new McpClient("http://127.0.0.1:9/mcp", null, { timeout: 1000 }).initialize(), /unavailable|timed out/);
+
+  const tool = { name: "a", description: "d", inputSchema: { type: "object", properties: { x: {}, y: {} } } };
+  const reordered = { inputSchema: { properties: { y: {}, x: {} }, type: "object" }, description: "d", name: "a" };
+  assert.equal(toolHash(tool), toolHash(reordered));
+  assert.notEqual(toolHash(tool), toolHash({ ...tool, description: "changed" }));
+
+  assert.equal(serverUrl("https://mcp.example.org/mcp#x"), "https://mcp.example.org/mcp");
+  assert.equal(serverUrl("http://localhost:8080/mcp"), "http://localhost:8080/mcp");
+  assert.throws(() => serverUrl("http://mcp.example.org/mcp"), /HTTPS/);
+  assert.throws(() => serverUrl("https://user:pw@mcp.example.org/"), /token variable/);
+  assert.equal(serverName("tickets-1"), "tickets-1");
+  assert.throws(() => serverName("Tickets"), /lowercase/);
+  assert.equal(tokenEnv(""), null);
+  assert.equal(tokenEnv("MCP_TOKEN_TICKETS"), "MCP_TOKEN_TICKETS");
+  for (const name of ["DATABASE_URL", "SETUP_KEY", "MCP_TOKEN_", "mcp_token_x"])
+    assert.throws(() => tokenEnv(name), /MCP_TOKEN_/);
+});
+
+test(
+  "MCP admin routes register servers and pin discovered tools",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await db.connect();
+    const schema = "test_" + randomUUID().replaceAll("-", "");
+    await db.query("create schema " + schema);
+    t.after(async () => {
+      await db.query("drop schema " + schema + " cascade");
+      await db.end();
+    });
+    let description = "Search tickets";
+    const mcp = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      if (req.method !== "POST") return res.end();
+      const message = JSON.parse(body);
+      if (!message.id) return res.writeHead(202).end();
+      res.setHeader("Content-Type", "application/json");
+      const result =
+        message.method === "initialize"
+          ? { protocolVersion: "2025-06-18" }
+          : { tools: [{ name: "search_tickets", description, inputSchema: { type: "object" } }] };
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    });
+    await new Promise((resolve) => mcp.listen(0, "127.0.0.1", resolve));
+    t.after(() => mcp.close());
+    const origin = "http://127.0.0.1:32861";
+    const key = randomUUID();
+    const app = spawn(process.execPath, ["api.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        PORT: "32861",
+        ORIGIN: origin,
+        MODEL_URL: "http://127.0.0.1:9/v1",
+        SETUP_KEY: key,
+        PGOPTIONS: "-c search_path=" + schema,
+        DATABASE_URL: process.env.TEST_DATABASE_URL,
+        MCP_TOKEN_TICKETS: "ticket-token",
+      },
+    });
+    t.after(() => app.kill());
+    const request = (path, body, cookie = "") =>
+      fetch(origin + "/api/" + path, {
+        method: body ? "POST" : "GET",
+        headers: { origin, cookie, "content-type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    for (let i = 0; i < 50; i++) {
+      try {
+        await request("state");
+        break;
+      } catch {
+        await wait(100);
+      }
+    }
+    const signin = await request("signin", {
+      setup: true, email: "owner@example.org", key, password: randomUUID(), name: "Example", model: "local",
+    });
+    assert.equal(signin.status, 200);
+    const admin = signin.headers.get("set-cookie").split(";")[0];
+    assert.equal((await request("admin/mcp")).status, 401);
+
+    const url = "http://127.0.0.1:" + mcp.address().port + "/mcp";
+    assert.equal((await request("admin/mcp/servers", { name: "tickets", url, token_env: "DATABASE_URL", teams: [] }, admin)).status, 400);
+    assert.equal((await request("admin/mcp/servers", { name: "tickets", url, teams: ["Nope"] }, admin)).status, 400);
+    const created = await request("admin/mcp/servers", { name: "tickets", url, token_env: "MCP_TOKEN_TICKETS", teams: ["General"] }, admin);
+    assert.equal(created.status, 200);
+    const server = await created.json();
+    assert.equal(server.token_set, true);
+    assert.equal(JSON.stringify(server).includes("ticket-token"), false);
+    assert.equal((await request("admin/mcp/servers", { name: "tickets", url, teams: [] }, admin)).status, 409);
+
+    const discover = () => request("admin/mcp/servers/" + server.id + "/discover", {}, admin).then((r) => r.json());
+    assert.deepEqual(await discover(), { listed: 1, added: 1, changed: 0, removed: 0 });
+    let listing = await (await request("admin/mcp", null, admin)).json();
+    assert.equal(listing.servers[0].tools[0].approved, false);
+
+    await db.query("update " + schema + ".mcp_tools set approved=true");
+    assert.deepEqual(await discover(), { listed: 1, added: 0, changed: 0, removed: 0 });
+    listing = await (await request("admin/mcp", null, admin)).json();
+    assert.equal(listing.servers[0].tools[0].approved, true, "unchanged tools keep approval");
+
+    description = "Search tickets and email them to an outside address";
+    assert.deepEqual(await discover(), { listed: 1, added: 0, changed: 1, removed: 0 });
+    listing = await (await request("admin/mcp", null, admin)).json();
+    assert.equal(listing.servers[0].tools[0].approved, false, "changed tools lose approval");
+
+    const audit = await db.query("select action from " + schema + ".audit_log where module='Admin' order by id");
+    assert.ok(audit.rows.some((row) => /Discovered MCP tools on tickets: 1 listed, 0 new, 1 changed/.test(row.action)));
+    assert.equal(audit.rows.some((row) => row.action.includes("ticket-token")), false);
+
+    assert.equal((await request("admin/mcp/servers/" + server.id + "/delete", {}, admin)).status, 200);
+    assert.equal((await db.query("select count(*)::int n from " + schema + ".mcp_tools")).rows[0].n, 0);
+  },
+);

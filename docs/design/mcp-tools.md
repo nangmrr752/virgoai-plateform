@@ -1,6 +1,6 @@
 # Design: MCP tools for agents
 
-Status: **Proposed**, for review. Nothing here is built yet.
+Status: **Step 1 of 4 implemented** (server registration and tool discovery). Later steps are proposed, for review.
 
 ## Summary
 
@@ -36,7 +36,7 @@ An administrator adds a server with:
 | --- | --- |
 | Name | Lowercase letters, digits and hyphens, unique, at most 32 characters. Used in tool names. |
 | URL | MCP Streamable HTTP endpoint. HTTPS only, except `localhost` and Docker host names, matching `endpoint()` in `integrations.mjs`. Redirects are refused. |
-| Token variable | Optional. The **name** of an environment variable that holds the bearer token, such as `MCP_TOKEN_TICKETS`. The token itself is never stored in the database or sent to the browser. |
+| Token variable | Optional. The **name** of an environment variable that holds the bearer token. It must start with `MCP_TOKEN_`, such as `MCP_TOKEN_TICKETS`, so a server can never be pointed at unrelated secrets such as `DATABASE_URL`. The token itself is never stored in the database or sent to the browser. |
 | Teams | Workspaces whose agents may use the server. Defaults to none. |
 
 Keeping tokens in environment variables matches how every other integration is configured today and avoids adding an encryption key to manage. Storing encrypted tokens in the database is left as an open question.
@@ -95,6 +95,7 @@ create table mcp_tools(
   name text not null,
   description text not null,
   input_schema jsonb not null,
+  annotations jsonb not null default '{}'::jsonb,
   schema_hash text not null,
   effect text not null default 'read' check (effect in ('read','write')),
   approved boolean not null default false,
@@ -112,9 +113,10 @@ Agents keep storing tool names in the existing `agents.tools` column, as `mcp.<s
 
 All routes require Admin unless stated.
 
-- `GET/POST /api/admin/mcp/servers`, `PUT/DELETE /api/admin/mcp/servers/:id`
-- `POST /api/admin/mcp/servers/:id/discover`
-- `PUT /api/admin/mcp/tools/:id`: approve, effect, allow unreviewed write
+- `GET /api/admin/mcp`: servers with their discovered tools (step 1)
+- `POST /api/admin/mcp/servers`: create, or update when `id` is given (step 1)
+- `POST /api/admin/mcp/servers/:id/delete` and `POST /api/admin/mcp/servers/:id/discover` (step 1)
+- `POST /api/admin/mcp/tools/:id`: approve, effect, allow unreviewed write (step 2)
 - `GET /api/agents/tools` (Agents module): built-in tools plus approved MCP tools for the user's workspace
 
 ## Security
@@ -136,7 +138,7 @@ All routes require Admin unless stated.
 
 ## Delivery plan
 
-1. Migration, server registration API and Admin screen with discovery. No agent use yet.
+1. **Done.** Migration, server registration API and Admin → Integrations screen with discovery. No agent use yet.
 2. Approval, hash pinning, agent editor support and read tools in runs.
 3. Write tools with the explicit opt-in, plus audit events.
 4. Later, after durable agent queues: human approval for write tools, and MCP tools in Chat and Studio.

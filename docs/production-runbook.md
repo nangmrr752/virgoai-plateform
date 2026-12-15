@@ -25,7 +25,7 @@ checks in a staging environment before using organizational data.
   never in the platform container or client browser. Use an exact repository
   allowlist and branch-prefix allowlist.
 - Keep at least one break-glass local administrator when OIDC is enabled.
-- Verify the application image contains `api.mjs`, `agents.mjs`, `security.mjs`, `migrate.mjs` and the numbered migrations directory before rollout. Use the image health check and a successful `/health/ready` response as deployment gates.
+- Verify the application image contains `api.mjs`, `agents.mjs`, `security.mjs`, `mcp.mjs`, `migrate.mjs` and the numbered migrations directory before rollout. Use the image health check and a successful `/health/ready` response as deployment gates.
 - The platform container runs as a non-root user with a read-only root filesystem and a bounded temporary filesystem. Do not add application features that require persistent local container writes; persist operational data in PostgreSQL or a separately managed service.
 - Provision the TLS Secret before enabling Helm ingress. Set `PG_POOL_MAX` according to the PostgreSQL connection budget across application instances and maintenance jobs.
 

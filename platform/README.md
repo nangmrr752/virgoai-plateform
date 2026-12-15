@@ -134,6 +134,10 @@ Set the following in the private Compose environment. Use a private HTTPS endpoi
 
 The configured data is visible to all users of the corresponding module. Restrict the upstream account to approved data. No custom client queries or redirects. Responses are limited to two million characters, then up to 100 log records and 30,000 draft characters. Simple credential masking is incomplete. Inspect and redact the imported draft before sending it to a model.
 
+### MCP servers (preview)
+
+In **Admin → Integrations**, administrators can register remote [Model Context Protocol](https://modelcontextprotocol.io) servers that use the Streamable HTTP transport, and list the tools each one offers. Use HTTPS, or HTTP only on `localhost`. For a bearer token, set a private environment variable whose name starts with `MCP_TOKEN_`, such as `MCP_TOKEN_TICKETS`, and enter only that name in Admin. Discovered tools are stored unapproved and pinned by hash; agents cannot use them yet. See the [design](../docs/design/mcp-tools.md).
+
 ### Kubernetes and recovery
 
 Build and publish the platform Dockerfile to your own registry. Provision an external PostgreSQL database and a Kubernetes Secret named virgo-config containing DATABASE_URL, SETUP_KEY, ORIGIN and MODEL_URL, plus optional environment variables above. Leave PORT unset. Use a dedicated namespace.
