@@ -943,6 +943,7 @@ app.post("/api/chat/:mod", async (req, res) => {
         totalOutputTokens += estimateTokens(answer);
       }
     }
+    const elapsed = Date.now() - start;
     await rows(
       "insert into turns(person,module,thread,prompt,answer,model,sources) values($1,$2,$3,$4,$5,$6,$7)",
       person,
@@ -953,13 +954,25 @@ app.post("/api/chat/:mod", async (req, res) => {
       model,
       JSON.stringify(sources),
     );
-    await event(req, mod, "completed", Date.now() - start);
+    await rows(
+      "insert into model_usage(person,team,module,model,input_tokens,output_tokens,estimated,ms) values($1,$2,$3,$4,$5,$6,$7,$8)",
+      person,
+      req.user.team,
+      mod,
+      model,
+      totalInputTokens,
+      totalOutputTokens,
+      !allStepsReportedUsage,
+      elapsed,
+    );
+    await event(req, mod, "completed", elapsed);
     res.end('{"done":true}\n');
   } catch (e) {
     await event(req, mod, "failed");
     throw e;
   } finally {
     running.delete(person);
+    await releaseUsage(reservationId);
   }
 });
 app.use((err, req, res, next) => {
