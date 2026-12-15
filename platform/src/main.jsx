@@ -1,0 +1,945 @@
+import { Runtime, Repository } from "./tools.jsx";
+import { Playground } from "./playground.jsx";
+import { Conversation } from "./conversation.jsx";
+import {
+  Activity,
+  Answer,
+  Archive,
+  LibraryEditor,
+  extract,
+} from "./extras.jsx";
+import { Voice } from "./voice.jsx";
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  LayoutDashboard,
+  MessagesSquare,
+  CodeXml,
+  ShieldCheck,
+  Workflow,
+  Bot,
+  BookOpen,
+  Settings,
+  LogOut,
+  Menu,
+  X,
+  ArrowUp,
+  Plus,
+  Square,
+  Paperclip,
+  ArrowUpRight,
+  Sun,
+  Moon,
+  History,
+  Trash2,
+} from "lucide-react";
+import "./style.css";
+const icons = {
+  Overview: LayoutDashboard,
+  Chat: MessagesSquare,
+  Coder: CodeXml,
+  Security: ShieldCheck,
+  Studio: Workflow,
+  Bots: Bot,
+  Knowledge: BookOpen,
+  Admin: Settings,
+};
+const tips = {
+  Chat: "Ask a question or bring a document",
+  Coder: "Review code and plan tests",
+  Security: "Explain redacted logs and incident evidence",
+  Studio: "Run a private prompt workflow",
+  Bots: "Talk with a published assistant",
+  Knowledge: "Browse shared documents",
+};
+async function api(path, data, signal) {
+  const r = await fetch(
+    "/api/" + path,
+    data
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+          signal,
+        }
+      : {},
+  );
+  if (!r.ok) throw Error((await r.json()).error);
+  return signal ? r.body.pipeThrough(new TextDecoderStream()) : r.json();
+}
+function form(e) {
+  e.preventDefault();
+  return Object.fromEntries(new FormData(e.currentTarget));
+}
+function Brand() {
+  return (
+    <strong className="brand">
+      <img src="/logo.svg" alt="" />
+      Virgo AI
+    </strong>
+  );
+}
+function Login({ setup, sso, reload }) {
+  const [error, set] = useState("");
+  return (
+    <main className="login">
+      <form
+        className="card stack"
+        onSubmit={async (e) => {
+          try {
+            await api("signin", { ...form(e), setup });
+            await reload();
+          } catch (e) {
+            set(e.message);
+          }
+        }}
+      >
+        <Brand />
+        <h1>{setup ? "Create your workspace" : "Welcome back"}</h1>
+        {setup && (
+          <>
+            <label>
+              Installation key
+              <input name="key" type="password" required />
+            </label>
+            <label>
+              Organization
+              <input name="name" required />
+            </label>
+            <label>
+              Default model ID
+              <input
+                name="model"
+                placeholder="Exact name from your local server"
+                required
+              />
+            </label>
+          </>
+        )}
+        <label>
+          {setup ? "Administrator email" : "Email"}
+          <input type="email" name="email" required />
+        </label>
+        <label>
+          Password
+          <input
+            name="password"
+            type="password"
+            minLength="12"
+            required
+            placeholder="At least 12 characters"
+          />
+        </label>
+        {error && <span role="alert">{error}</span>}
+        <button className="primary">
+          {setup ? "Create organization" : "Sign in"}
+        </button>
+        {sso && !setup && <a href="/api/sso">Sign in with your organization</a>}
+      </form>
+    </main>
+  );
+}
+function Overview({ user, org, go, fail }) {
+  const [stats, set] = useState([]);
+  useEffect(() => {
+    api("metrics").then(set).catch(fail);
+  }, []);
+  return (
+    <section>
+      <div className="hero">
+        <img src="/logo.svg" alt="" />
+        <small>{org.name}</small>
+        <h1>What would you like to do?</h1>
+        <button onClick={() => go("Chat")}>
+          <Plus /> Start a conversation
+        </button>
+      </div>
+      <h2>
+        {user.role === "admin" ? "Workspace activity" : "My activity"} · Last 7
+        days
+      </h2>
+      <div className="grid">
+        {Object.entries(icons)
+          .filter(([k]) => user.modules.includes(k))
+          .map(([k, Icon]) => {
+            const s = stats.find((x) => x.module === k);
+            return (
+              <button className="card tile" key={k} onClick={() => go(k)}>
+                <span className="row">
+                  <Icon />
+                  {k}
+                  <ArrowUpRight className="right" />
+                </span>
+                <small>{tips[k] || "Manage access and models"}</small>
+                <span className="stat">
+                  {s?.total || 0}{" "}
+                  <small>
+                    events · {s?.failures || 0} failed{" "}
+                    {s?.latency != null && " · " + s.latency + " ms avg"}
+                  </small>
+                </span>
+              </button>
+            );
+          })}
+      </div>
+      <Activity api={api} fail={fail} />{" "}
+    </section>
+  );
+}
+function Admin({ user, org, reload, fail }) {
+  const [data, set] = useState(),
+    [models, list] = useState([]),
+    [msg, notice] = useState("");
+  const load = () => api("admin").then(set).catch(fail);
+  useEffect(() => {
+    load();
+  }, []);
+  async function save(path, data) {
+    try {
+      await api("admin/" + path, data);
+      await load();
+      await reload();
+      notice("Changes saved");
+    } catch (e) {
+      fail(e);
+    }
+  }
+  return (
+    <section className="stack">
+      <h1>Organization settings</h1>
+      <Runtime api={api} fail={fail} />
+      {msg && <span role="status">{msg}</span>}
+      <form className="stack card" onSubmit={(e) => save("models", form(e))}>
+        <div className="row">
+          <h2>Model routing</h2>
+          <button
+            type="button"
+            onClick={() =>
+              api("admin/models")
+                .then((m) => {
+                  list(m);
+                  notice(m.length + " models available");
+                })
+                .catch(fail)
+            }
+          >
+            Discover models
+          </button>
+        </div>
+        <datalist id="models">
+          {models.map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </datalist>
+        <div className="grid">
+          {["Chat", "Coder", "Security", "Studio", "Bots"].map((k) => (
+            <label key={k}>
+              {k}
+              <input
+                list="models"
+                name={k}
+                required={k === "Chat"}
+                defaultValue={org.models[k]}
+                placeholder="Use Chat model"
+              />
+            </label>
+          ))}
+        </div>
+        <label>
+          Additional Chat models (comma separated)
+          <input name="choices" defaultValue={org.models.choices?.join(", ")} />
+        </label>
+        <button
+          type="button"
+          onClick={(e) => {
+            const model = e.target.form.elements.Chat.value;
+            notice("Testing…");
+            api("admin/probe", { model })
+              .then((r) => notice(model + " responded in " + r.ms + " ms"))
+              .catch((e) => notice(e.message));
+          }}
+        >
+          Test Chat model
+        </button>
+        <button className="primary">Save routes</button>
+      </form>
+      {data && (
+        <div className="card stack">
+          <h2>People & access</h2>
+          <form className="row" onSubmit={(e) => save("team", form(e))}>
+            <input
+              required
+              maxLength={60}
+              name="name"
+              placeholder="New workspace"
+            />
+            <button>Create workspace</button>
+          </form>
+          {data.people.map((p) => (
+            <label className="row" key={p.id}>
+              {p.email} · {p.team}
+              <select
+                className="right"
+                disabled={p.id === user.id}
+                value={p.role}
+                onChange={(e) =>
+                  save("user", { id: p.id, role: e.target.value })
+                }
+              >
+                {data.roles.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              const f = e.currentTarget;
+              save("user", form(e));
+              f.reset();
+            }}
+          >
+            <h3>Add account</h3>
+            <input name="email" type="email" placeholder="Email" required />
+            <input
+              name="password"
+              type="password"
+              minLength="12"
+              placeholder="Password (leave blank for SSO)"
+            />
+            <label>
+              Workspace
+              <select name="team" defaultValue="General">
+                {data.teams.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+            <select name="role">
+              {data.roles.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+            <button className="primary">Create account</button>
+          </form>
+          <h2>Recent administration</h2>
+          {data.events.map((e, i) => (
+            <small key={i}>
+              {new Date(e.created).toLocaleString()} · {e.email} · {e.action}
+            </small>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+function Workspace({ page, user, org, fail }) {
+  const [items, list] = useState([]),
+    [selected, choose] = useState(""),
+    [threads, history] = useState([]),
+    [thread, id] = useState(() => crypto.randomUUID()),
+    [turns, show] = useState([]),
+    [draft, edit] = useState(""),
+    [active, run] = useState(null),
+    [pending, update] = useState(""),
+    [panel, open] = useState(""),
+    [step, setStep] = useState(1);
+  const prompt = draft;
+  const [talking, setTalking] = useState(false);
+  const [indexStatus, indexed] = useState({});
+  const [lang, language] = useState(localStorage.voiceLanguage || "default");
+  const [model, pick] = useState(org.models.Chat);
+  const path = "chat/" + page,
+    kind = page === "Chat" ? "Knowledge" : page,
+    library = kind === "Knowledge" || kind === "Studio" || kind === "Bots",
+    canWrite = user.modules.includes("Studio");
+  const load = () =>
+    api("library")
+      .then((data) => list(data.filter((x) => x.kind === kind)))
+      .catch(fail);
+  const recent = () => api(path).then(history).catch(fail);
+  useEffect(() => {
+    if (library) load();
+    if (page !== "Knowledge") recent();
+  }, []);
+  const current = React.useRef(null);
+  useEffect(() => () => current.current?.abort(), []);
+  useEffect(() => {
+    const log = document.querySelector(".log");
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [turns, pending]);
+  function reset() {
+    show([]);
+    id(crypto.randomUUID());
+    open("");
+    edit("");
+  }
+  async function send(e, spoken, controller, onText) {
+    e?.preventDefault();
+    const prompt = spoken || draft;
+    if (!prompt.trim() || active) return;
+    const ctrl = controller || new AbortController();
+    current.current = ctrl;
+    run(ctrl);
+    update("");
+    setStep(1);
+    open("");
+    try {
+      const stream = await api(
+        path,
+        { prompt, thread, model, resource: selected || null },
+        ctrl.signal,
+      );
+      let meta = {},
+        answer = "",
+        buffer = "",
+        done = false;
+      for await (const chunk of stream) {
+        const lines = (buffer + chunk).split("\n");
+        buffer = lines.pop();
+        for (const line of lines) {
+          const packet = JSON.parse(line);
+          if (packet.error) throw Error(packet.error);
+          if (packet.step) {
+            setStep(packet.step);
+            meta = { model: packet.model, sources: packet.sources };
+          }
+          if (packet.text) {
+            answer += packet.text;
+            update(answer);
+            onText?.(packet.text);
+          }
+          if (packet.done) done = true;
+        }
+      }
+      if (!done) throw Error("Stream interrupted. Try again.");
+      show([...turns, { prompt, answer, ...meta }]);
+      edit("");
+      recent();
+      return answer;
+    } catch (e) {
+      if (!ctrl.signal.aborted) fail(e);
+    } finally {
+      current.current = null;
+      run(null);
+    }
+  }
+  const manager = (
+    <div className="stack">
+      {items.map((x) => (
+        <details key={x.id}>
+          <summary>
+            {x.title} · {kind === "Studio" ? "Private" : x.audience}
+          </summary>
+          {kind === "Studio" && x.body.startsWith("virgo-flow:1\n") ? (
+            <ol>
+              {JSON.parse(x.body.slice(13)).map((s, i) => (
+                <li key={i}>
+                  {s.when.trim()
+                    ? "If contains “" +
+                      s.when +
+                      "” → " +
+                      s.prompt +
+                      " · Otherwise → " +
+                      s.otherwise
+                    : s.prompt}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <pre>{x.body}</pre>
+          )}
+          {kind === "Knowledge" &&
+            org.semantic &&
+            canWrite &&
+            (x.author === user.id || user.role === "admin") && (
+              <button
+                onClick={() =>
+                  api("library/index", { id: x.id })
+                    .then((r) =>
+                      indexed((v) => ({
+                        ...v,
+                        [x.id]: r.count + " passages indexed",
+                      })),
+                    )
+                    .catch(fail)
+                }
+              >
+                {indexStatus[x.id] || "Index for semantic search"}
+              </button>
+            )}
+          {canWrite && (x.author === user.id || user.role === "admin") && (
+            <button
+              onClick={() =>
+                confirm("Remove " + x.title + "?") &&
+                api("library", { id: x.id, kind })
+                  .then(() => {
+                    choose("");
+                    load();
+                  })
+                  .catch(fail)
+              }
+            >
+              Remove
+            </button>
+          )}
+        </details>
+      ))}
+      {!items.length && <p>No {kind.toLowerCase()} entries yet.</p>}
+      {canWrite && (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            const f = e.currentTarget;
+            api("library", { kind, ...form(e) })
+              .then(() => {
+                f.reset();
+                load();
+              })
+              .catch(fail);
+          }}
+        >
+          <input required name="title" placeholder="Title" />
+          <LibraryEditor kind={kind} fail={fail} />{" "}
+          <button className="primary">
+            {kind === "Studio"
+              ? "Save private workflow"
+              : "Publish to audience"}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+  if (page === "Knowledge")
+    return (
+      <section className="stack">
+        <h1>Shared knowledge</h1>
+        <p>Select a document or search accessible passages in Chat.</p>
+        <div className="card">{manager}</div>
+      </section>
+    );
+  return (
+    <section className="conversation">
+      <div className="row tools">
+        {page === "Chat" ? (
+          <select
+            aria-label="Chat model"
+            disabled={!!active || talking}
+            value={model}
+            onChange={(e) => pick(e.target.value)}
+          >
+            {[...new Set([org.models.Chat, ...(org.models.choices || [])])].map(
+              (m) => (
+                <option key={m}>{m}</option>
+              ),
+            )}
+          </select>
+        ) : (
+          <small>{org.models[page] || org.models.Chat}</small>
+        )}
+        <button
+          disabled={!!active || talking}
+          className="right"
+          aria-label="History"
+          onClick={() => open(panel === "history" ? "" : "history")}
+        >
+          <History />
+        </button>
+        <button disabled={!!active || talking} onClick={reset}>
+          <Plus />
+          New
+        </button>
+        {turns.length > 0 && (
+          <button
+            disabled={!!active || talking}
+            aria-label="Delete thread"
+            onClick={() =>
+              confirm("Delete this conversation?") &&
+              api(path + "/clear", { thread })
+                .then(() => {
+                  reset();
+                  recent();
+                })
+                .catch(fail)
+            }
+          >
+            <Trash2 />
+          </button>
+        )}
+      </div>
+      {library && (
+        <div className="row">
+          <select
+            aria-label={kind}
+            disabled={!!active || talking}
+            value={selected}
+            onChange={(e) => {
+              choose(e.target.value);
+              reset();
+            }}
+          >
+            <option value="">
+              {page === "Chat" ? "No document" : "Select " + kind}
+            </option>
+            {page === "Chat" && (
+              <option value="auto">Search shared knowledge</option>
+            )}
+            {page === "Chat" && org.semantic && (
+              <option value="semantic">
+                Semantic search · indexed documents
+              </option>
+            )}
+            {items.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.title}
+              </option>
+            ))}
+          </select>
+          {page !== "Chat" && canWrite && (
+            <button
+              disabled={!!active || talking}
+              onClick={() => open(panel === "edit" ? "" : "edit")}
+            >
+              Manage
+            </button>
+          )}
+        </div>
+      )}
+      {["Coder", "Security"].includes(page) && (
+        <div className="row wrap">
+          {user.feeds
+            .filter((k) =>
+              page === "Coder" ? k === "Repository" : k !== "Repository",
+            )
+            .map((k) => (
+              <button
+                disabled={!!active || talking}
+                key={k}
+                onClick={() => {
+                  if (
+                    !prompt ||
+                    confirm("Replace your draft with imported text?")
+                  )
+                    api("feed/" + k)
+                      .then((x) => edit(x.text))
+                      .catch(fail);
+                }}
+              >
+                Import {k}
+              </button>
+            ))}
+        </div>
+      )}
+      {page === "Coder" && (
+        <Playground active={active} draft={draft} edit={edit} />
+      )}
+      {page === "Coder" && user.project && (
+        <Repository
+          info={user.project}
+          api={api}
+          edit={edit}
+          draft={draft}
+          fail={fail}
+        />
+      )}
+      {page === "Chat" && (org.stt || org.tts) && (
+        <div className="row">
+          <select
+            value={lang}
+            disabled={talking || !!active}
+            onChange={(e) => {
+              language(e.target.value);
+              localStorage.voiceLanguage = e.target.value;
+            }}
+            aria-label="Voice language"
+          >
+            <option value="default">Server voice</option>
+            <option value="auto">Auto</option>
+            <option value="km">ខ្មែរ</option>
+            <option value="en">English</option>
+          </select>
+          {org.stt && org.tts && (
+            <Conversation
+              language={lang}
+              key={thread}
+              send={send}
+              setTalking={setTalking}
+              disabled={!!active || !!prompt || !!panel}
+              fail={fail}
+            />
+          )}
+        </div>
+      )}
+      {panel && (
+        <div className="card stack panel">
+          {panel === "edit" ? (
+            manager
+          ) : threads.length ? (
+            <Archive
+              threads={threads}
+              save={(data) =>
+                api(path + "/organize", data)
+                  .then(recent)
+                  .catch(fail)
+              }
+              select={(t) =>
+                api(path + "?thread=" + t.thread)
+                  .then((data) => {
+                    reset();
+                    id(t.thread);
+                    show(data);
+                    choose("");
+                    const prev = data.at(-1)?.model;
+                    if (
+                      [org.models.Chat, ...(org.models.choices || [])].includes(
+                        prev,
+                      )
+                    )
+                      pick(prev);
+                  })
+                  .catch(fail)
+              }
+            />
+          ) : (
+            "No conversations yet"
+          )}
+        </div>
+      )}
+      <div className="log">
+        {!turns.length && !active && !panel && (
+          <div className="welcome">
+            <img src="/logo.svg" alt="" />
+            <h1>{tips[page]}</h1>
+            <p>
+              {page === "Security"
+                ? "Remove credentials and personal data before sharing."
+                : page === "Coder"
+                  ? "Attach a source file for a text review."
+                  : "Conversations are saved to your account."}
+            </p>
+          </div>
+        )}
+        {turns.map((t, i) => (
+          <article key={i}>
+            <pre className="bubble">{t.prompt}</pre>
+            <Answer
+              preview={page === "Coder"}
+              turn={t}
+              edit={edit}
+              fail={fail}
+            />
+            {page === "Chat" && org.tts && t.answer.length <= 4096 && (
+              <Voice
+                language={lang}
+                key={thread + lang}
+                text={t.answer}
+                fail={fail}
+              />
+            )}
+          </article>
+        ))}
+        {active && (
+          <article>
+            <pre className="bubble">{prompt}</pre>
+            <pre>{pending || "Working · Step " + step}</pre>
+          </article>
+        )}
+      </div>
+      <form className="card composer" onSubmit={send}>
+        <textarea
+          disabled={!!active || talking}
+          rows="2"
+          placeholder={"Message Virgo " + page}
+          value={prompt}
+          maxLength="32000"
+          onChange={(e) => edit(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              matchMedia("(pointer:fine)").matches
+            ) {
+              e.preventDefault();
+              e.currentTarget.form.requestSubmit();
+            }
+          }}
+        />
+        <div className="row">
+          <label className="attach">
+            <Paperclip />
+            Attach
+            <input
+              type="file"
+              disabled={!!active || talking}
+              onChange={async (e) => {
+                const f = e.target.files[0];
+                if (!f) return;
+                try {
+                  const text = await extract(f, 31999 - prompt.length);
+                  edit(prompt + "\n" + text);
+                } catch (err) {
+                  fail(err);
+                }
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {page === "Chat" && org.stt && !active && !talking && (
+            <Voice
+              language={lang}
+              key={thread + lang}
+              edit={edit}
+              fail={fail}
+            />
+          )}
+          {active ? (
+            <button
+              key="stop"
+              type="button"
+              aria-label="Stop"
+              className="primary right"
+              onClick={() => active.abort()}
+            >
+              <Square />
+            </button>
+          ) : (
+            <button
+              key="send"
+              className="primary right"
+              aria-label="Send"
+              disabled={
+                talking ||
+                !prompt.trim() ||
+                (["Bots", "Studio"].includes(page) && !selected)
+              }
+            >
+              <ArrowUp />
+            </button>
+          )}
+        </div>
+      </form>
+    </section>
+  );
+}
+function App() {
+  const [state, set] = useState(),
+    [page, route] = useState("Overview"),
+    [drawer, open] = useState(false),
+    [error, warn] = useState(""),
+    [dark, theme] = useState(localStorage.theme === "dark");
+  const fail = (e) => warn(e.message);
+  const reload = () => api("state").then(set);
+  useEffect(() => {
+    reload().catch(fail);
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    localStorage.theme = document.documentElement.dataset.theme;
+  }, [dark]);
+  function go(k) {
+    route(k);
+    open(false);
+    warn("");
+  }
+  if (!state) return <p>{error || "Opening Virgo…"}</p>;
+  if (!state.user) return <Login {...state} reload={reload} />;
+  const props = { ...state, page, go, reload, fail };
+  return (
+    <div className="shell">
+      {drawer && (
+        <button
+          aria-label="Close menu"
+          className="veil"
+          onClick={() => open(false)}
+        />
+      )}
+      <aside className={drawer ? "visible" : ""}>
+        <Brand />
+        <small>
+          {state.org.name} · {state.user.team}
+        </small>
+        {Object.entries(icons).map(
+          ([k, Icon]) =>
+            (k === "Overview" || state.user.modules.includes(k)) && (
+              <button
+                key={k}
+                aria-current={page === k ? "page" : undefined}
+                onClick={() => go(k)}
+              >
+                <Icon />
+                {k}
+              </button>
+            ),
+        )}
+        <small className="account">
+          {state.user.email} · {state.user.role}
+        </small>
+        <button
+          onClick={() =>
+            api("logout", {})
+              .then(() => location.reload())
+              .catch(fail)
+          }
+        >
+          <LogOut /> Sign out
+        </button>
+      </aside>
+      <main>
+        <header className="row">
+          <button
+            className="mobile"
+            aria-label="Open menu"
+            onClick={() => open(true)}
+          >
+            <Menu />
+          </button>
+          <strong>{page}</strong>
+          <button
+            className="right"
+            aria-label="Toggle theme"
+            onClick={() => theme(!dark)}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+        </header>
+        {error && (
+          <button role="alert" onClick={() => warn("")}>
+            {error}
+            <X />
+          </button>
+        )}
+        {page === "Overview" ? (
+          <Overview {...props} />
+        ) : page === "Admin" ? (
+          <Admin {...props} />
+        ) : (
+          <Workspace key={page} {...props} />
+        )}
+        <nav className="dock">
+          {["Overview", "Chat", "Coder", "Security"]
+            .filter((k) => k === "Overview" || state.user.modules.includes(k))
+            .map((k) => {
+              const Icon = icons[k];
+              return (
+                <button
+                  key={k}
+                  aria-current={page === k ? "page" : undefined}
+                  onClick={() => go(k)}
+                >
+                  <Icon />
+                  {k === "Overview" ? "Home" : k}
+                </button>
+              );
+            })}
+          <button onClick={() => open(true)}>
+            <Menu />
+            More
+          </button>
+        </nav>
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

@@ -1,0 +1,10 @@
+*
+!package*.json
+!public/**
+!src/**
+!index.html
+!api.mjs
+!schema.sql
+!features.mjs
+!capabilities.mjs
+!integrations.mjs

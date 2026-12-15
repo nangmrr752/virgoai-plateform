@@ -1,0 +1,176 @@
+# Virgo AI v2 · Self-hosted alpha
+
+Each installation serves one organization per PostgreSQL database. Use a fresh database and test data for evaluation.
+
+## Start with Docker Compose
+
+Run from this directory with Docker Compose v2+, OpenSSL and an existing OpenAI-compatible inference server. Ollama and vLLM expose compatible endpoints when configured appropriately. Install a chat model there first.
+
+```sh
+umask 077
+test -e .env || printf 'DB_PASSWORD=%s\nSETUP_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
+docker compose up -d --build
+```
+
+1. Open http://localhost:3080 on the Docker host. Use the exact origin, including port.
+2. Enter SETUP_KEY from your private .env, organization name, exact model ID and owner credentials. Only the first setup succeeds.
+3. Under Admin, discover models and assign optional module overrides. Empty overrides use the Chat route. Add a separate member account to verify permissions.
+4. Stop with `docker compose down`. The PostgreSQL volume persists. Back up the database before updates.
+
+The app calls MODEL_URL (default http://host.docker.internal:11434/v1) from **inside** the container. Host loopback may be unreachable on Linux. Use a private inference endpoint reachable from the Docker network. Set MODEL_KEY if required. Only use a trusted endpoint. Prompts, selected documents and six prior turns can be sent there. No automatic provider fallback. Enforce offline operation with network egress policies. The initial image build needs network access.
+
+Use an HTTPS reverse proxy for remote access. Set ORIGIN to the exact external URL without a trailing slash and forward the Origin header. PORT changes the host port only. Recreate containers after configuration changes. Never expose PostgreSQL or the model API publicly.
+
+## Access
+
+- Members have Chat, shared Knowledge and Bots. Published instructions and documents are readable by their author and the selected audience. Existing content defaults to everyone in General. Never include credentials.
+- Builders add Studio, private sequential workflows and publishing. Developers also have Coder. Analysts add Security to member permissions.
+- Admins have all modules and organization-wide activity counts. Other dashboards are personal. Conversations remain scoped to each user. Role changes revoke sessions. Disabled accounts cannot sign in.
+- For optional OIDC, set OIDC_ISSUER (HTTPS), OIDC_CLIENT and OIDC_SECRET. Register ORIGIN/api/callback and include a verified email claim in the ID token. Create the corresponding account without a password. The first login binds issuer and subject. LDAP/AD requires a separately managed identity broker such as Keycloak. Keep the local administrator for recovery.
+
+## Feature boundaries
+
+Chat streams Markdown, saves threads and retrieves up to five passages from selected or accessible documents. Coder reviews submitted code. Security summarizes pasted redacted logs. Coder also provides a local JavaScript scratchpad. Studio chains up to five conditional prompts. Legacy workflows separated by a line containing three hyphens still run. Each stage receives the original input and previous output. Bots run a single shared instruction. The dashboard counts seven days of recorded actions including failures. The admin activity view is a recent change list.
+
+Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, immutable audit and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. Startup applies additive schema changes. No shared tenancy or rollback migrations yet.
+
+## Tests
+
+With Node 22.23+ or 24, run `npm ci` and `npm run build`. Set TEST_DATABASE_URL to a dedicated disposable PostgreSQL database and run `npm test`. The suite creates and drops a random schema and uses a simulated streaming model. Without this variable the integration test is skipped.
+
+For a fresh disposable Compose stack with Python Playwright and Chromium, export ORIGIN and SETUP_KEY and run `python3 smoke.py`. Optionally set CHROME to the Chromium executable. This creates a test administrator using the setup key as its password. Never run on a real installation.
+
+## Remaining work
+
+- Separate workspaces, groups, granular resource policies, MFA, provisioning and audit export.
+- Durable model queue, token budgets, GPU metrics and local speech services.
+- Indexed multilingual retrieval, citations, OCR and source synchronization.
+- Isolated repository runners, approvals, tests, screenshots and pull requests.
+- Visual workflows, versioning, scheduled triggers and bot channels.
+- Continuous log ingestion, incident tracking and reports.
+- Cluster acceptance tests, migration tooling, scheduled backups, full accessibility and device testing.
+
+## Optional speech
+
+Configure VOICE_URL with a private OpenAI-compatible base URL ending in /v1. Set VOICE_KEY separately if required. STT_MODEL enables microphone dictation via /audio/transcriptions. TTS_MODEL enables /audio/speech for responses up to 4,096 characters. TTS_VOICE defaults to alloy. Use a supported voice ID for your service. The browser needs HTTPS or localhost, microphone permission and a supported MediaRecorder audio type (WebM, MP4 or Ogg). Recordings stop after 30 seconds. The app sends audio to the configured service and places the transcript in the draft for review. Audio is not written to PostgreSQL. Set STT_LANGUAGE=km when your transcription server supports Khmer. With both speech models enabled, Start voice chat records and sends each spoken turn automatically after a pause, then queues speech in segments as text arrives, up to 4,096 response characters. Stop ends the session. The microphone is muted during responses. Test on the intended browser before use.
+
+## Roadmap preview
+
+This branch is a development preview covering parts of the v2.1–v3.0 plan. It has no stable v3 release tag.
+
+| Area | Available in this build | Still outstanding |
+| --- | --- | --- |
+| Chat and models | Recent title search, rename, favorites, prompt reuse, Markdown, model selector, admin probe | Comparison, folders, queue, GPU management |
+| Knowledge | Browser extraction for text PDFs and DOCX, lexical ranking, optional pgvector search, source section labels | OCR, synchronization |
+| Access | Role audience for documents and bots, optional OIDC group mapping and first-login provisioning | Multi-workspace membership, SCIM, direct LDAP |
+| Coder | Local JavaScript tests, scoped file edits, executor builds and static screenshots | Multi-file transactions, PRs and merge |
+| Security | Manual Kubernetes events and Elasticsearch message import | Continuous ingestion, incidents and reports |
+| Studio and Bots | Reorder up to five conditional prompt steps, publish scoped bots | Branching canvas, triggers, external channels |
+| Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
+| Analytics | 7/30/90-day UTC activity reports, module filters and CSV export | GPU, cost and token accounting |
+| Operations | Helm templates, health checks and backup helper | Production rollout, upgrade and recovery exercises on target infrastructure |
+
+### Data and access
+
+- In Admin, test the default chat model and configure additional comma-separated IDs. Model selection applies to the next turn. The history panel lists the most recent 250 threads with favorites first.
+- Select **Search shared knowledge** in Chat for keyword-based retrieval from the latest 100 visible documents. A specific selection restricts retrieval to one document. Labels identify supplied excerpts, not verified model claims. Restrict access before publishing. Removing access cannot remove information already quoted in saved conversations.
+- File extraction runs in the browser. Attachments become editable text and are stored with submitted messages. Only process trusted files up to 5 MB and 100 PDF pages. Review before sending or publishing.
+- The role audience is an exact match plus the author. Administrator status does not implicitly grant access to another role's documents. Use OIDC_GROUP to require an exact value in the ID token's groups array at sign-in. OIDC_SCOPE can add a broker-specific group scope to openid email. Configure LDAP at the identity broker. The group check does not revoke already active sessions.
+- Static Coder previews strip unsupported markup, scripts and network resources. They are approximations of layout and do not execute applications.
+
+### Optional fixed integrations
+
+Set the following in the private Compose environment. Use a private HTTPS endpoint and optional read-only bearer token for each. Redeploy after changes.
+
+| URL variable | Token variable | Expected GET response |
+| --- | --- | --- |
+| REPO_FILE_URL | REPO_FILE_TOKEN | Raw source text for a single approved file |
+| KUBE_EVENTS_URL | KUBE_EVENTS_TOKEN | Namespaced event list with an items array |
+| ELASTIC_LOGS_URL | ELASTIC_LOGS_TOKEN | Limited search results with hits.hits containing _source.message |
+
+The configured data is visible to all users of the corresponding module. Restrict the upstream account to approved data. No custom client queries or redirects. Responses are limited to two million characters, then up to 100 log records and 30,000 draft characters. Simple credential masking is incomplete. Inspect and redact the imported draft before sending it to a model.
+
+### Kubernetes and recovery
+
+Build and publish the platform Dockerfile to your own registry. Provision an external PostgreSQL database and a Kubernetes Secret named virgo-config containing DATABASE_URL, SETUP_KEY, ORIGIN and MODEL_URL, plus optional environment variables above. Leave PORT unset. Use a dedicated namespace.
+
+```sh
+helm lint helm
+helm template virgo helm --set-string image="$IMAGE"
+helm upgrade --install virgo helm --set-string image="$IMAGE" --wait
+```
+
+Set IMAGE to a pinned image reference. The chart exposes an internal Service on port 80. Provide HTTPS ingress and egress policy separately. It uses one replica and Recreate deployment because admission controls are process-local. Probes use /health/live and /health/ready. Readiness checks PostgreSQL, not model availability.
+
+For Compose, run `./backup.sh /path/to/private-backups` from this directory. The helper excludes active sessions and login challenges. Encrypt and protect archives. Test restoration with `pg_restore --exit-on-error --no-owner --dbname="$EMPTY_TEST_DATABASE_URL" /path/to/archive.dump` on an empty isolated database. Keep environment secrets separately. Verify content and permissions before switching databases.
+
+## Optional capabilities
+
+### Semantic retrieval
+
+The default deployment continues to use keyword search. For a **fresh** PostgreSQL 17 installation with pgvector, add EMBEDDING_MODEL to the private .env file. Use the exact embedding model ID available at MODEL_URL. The service calls its OpenAI-compatible /embeddings endpoint with MODEL_KEY. Both the document passages and search query go to this configured endpoint. Use a trusted local endpoint for private content.
+
+```sh
+docker compose -f compose.yaml -f compose.vector.yaml up -d --build
+```
+
+Keep using both files for that installation, including for backups via COMPOSE_FILE. For an existing database, back up first and enable the vector extension on a compatible server before setting EMBEDDING_MODEL. Avoid switching a running database between Alpine and Debian images on an existing volume. Use a tested logical restore into a fresh volume. The database must have the vector extension or permission to create it.
+
+1. Publish a document in Knowledge and expand it. The author with Studio access or an administrator with access to the document can choose **Index for semantic search**.
+2. In Chat select **Semantic search · indexed documents**. Only indexed passages for the configured model and the current account's audience qualify. The top five cosine matches with similarity above 0.2 are supplied. Empty results do not fall back to unrelated text.
+3. Reindex after changing the embedding model. Use unique model IDs for distinct versions. Deleting a document cascades to its vectors. The current implementation uses exact cosine search, suitable for smaller collections.
+
+Run the integration suite against a disposable pgvector database using TEST_DATABASE_URL and TEST_VECTOR=1. The suite uses deterministic embedding fixtures to check plumbing and authorization, not retrieval quality.
+
+### Directory-managed roles
+
+Leave OIDC_ROLE_RULES empty to keep manual SSO provisioning. For a trusted issuer returning a verified email and a groups array in the ID token, configure ordered rules in .env. Configure the identity broker to send only administrator-controlled groups.
+
+```dotenv
+OIDC_ROLE_RULES='[{"group":"Engineering","role":"developer"},{"group":"Staff","role":"member"}]'
+OIDC_JIT=false
+```
+
+At sign-in the first exact group match sets the role of an eligible passwordless account. Valid mapped roles are member, analyst, builder and developer. Unmatched users cannot sign in when rules are configured. Any existing OIDC_GROUP requirement also applies. Local and disabled accounts cannot be claimed. Administrators cannot be assigned through mapping and passwordless administrators cannot sign in through mapped mode. Keep a local administrator. Set OIDC_JIT=true only when mapped users should be created automatically after organization setup. Removing group membership does not terminate existing sessions. Disable an account in Admin for immediate session revocation.
+
+### Conditional prompts
+
+In Studio open Manage and add steps. A blank condition always uses the primary instruction. A condition compares text case-insensitively against the user input for step one and the previous model response for later steps. Fill in both the matching and Otherwise instructions. Each step executes one instruction. Only the final response is saved.
+
+### Coder scratchpad
+
+Open JavaScript test runner. Enter synchronous JavaScript and assertions such as `test("sum", add(2,3) === 5)`. Run tests starts a fresh QuickJS WebAssembly context inside a dedicated browser worker. There are no browser APIs, imports or filesystem bindings in that context. The engine limits its heap to 16 MiB and interrupts long-running code after roughly 1.5 seconds. A separate eight-second watchdog covers initialization. Prepare review copies a bounded draft into the composer for inspection before sending. Scratchpad edits are temporary. These results are intended for interactive debugging, not as trusted CI evidence.
+
+## Workspace and project configuration
+
+### Team boundaries
+
+Admin → People & access can create named workspaces and choose one when creating an account. Each account belongs to one team. Existing accounts and automatically provisioned OIDC accounts join General. Pre-create passwordless SSO accounts for other teams. Team membership is fixed to preserve the ownership boundary for existing documents. Documents, search results, bots and dashboard activity are scoped to the team. Role audiences further narrow visibility. Personal threads and Studio workflows remain private.
+
+Account administration, admin change history, model routing, the inference server and voice settings remain organization-wide. Only grant admin to trusted organization administrators. Legacy raw file and log feeds are limited to General. Deploy separate installations for mutually untrusted organizations.
+
+### Coder project
+
+Set these optional variables in the private environment file. Configure an existing feature branch, the team allowed to use it and a comma-separated list of existing text files.
+
+```dotenv
+PROJECT_TEAM=Engineering
+PROJECT_PROVIDER=github
+PROJECT_NAME=example/project
+PROJECT_BRANCH=virgo/review
+PROJECT_FILES=src/app.js,index.html
+PROJECT_WRITE=false
+```
+
+Set PROJECT_TOKEN privately, with minimal repository access. GitLab uses PROJECT_PROVIDER=gitlab. Default API roots are GitHub and GitLab cloud. PROJECT_API can point to a trusted HTTPS API root. The separate executor must clone the same project from the same provider. Its GitHub backend uses github.com. For self-hosted GitLab, configure CODER_GITLAB_URL on the executor.
+
+Developers and administrators in the assigned team can open one configured UTF-8 file at a time, edit up to 100 KB and prepare a review draft. Edits are temporary. Commit requires PROJECT_WRITE=true and a message. The server accepts only configured paths on a fixed virgo/ branch and includes the provider's original revision with the update. Changes can trigger provider CI. Enforce branch protections and CI policy at the provider. Tests and previews are optional and do not gate writes.
+
+For test, build and screenshot actions, set CODER_EXECUTOR_URL and CODER_EXECUTOR_TOKEN to the private executor service and its shared secret. See [executor setup](../coder-executor/README.md). Never mount the Docker socket in the platform service. Builds use the repository Dockerfile with the proposed file overlaid and do not push images. Only enable for trusted teams and projects on dedicated workers. Static screenshots use the selected HTML text alone, without adjacent assets or application JavaScript.
+
+### Runtime and voice
+
+- OLLAMA_URL is the native server root without /v1. OLLAMA_KEY is optional. Admin → Local inference → Refresh runtime lists installed models, loaded state and reported GPU memory. Loading requests ten minutes of residency. Unloading may affect other users.
+- GPU_METRICS_URL accepts a private HTTPS DCGM exporter metrics endpoint. The dashboard shows GPU utilization, framebuffer usage and temperature when exported. Refresh manually.
+- Chat voice language supports the configured server default, automatic detection, English and Khmer. Set TTS_VOICE_EN and TTS_VOICE_KM to valid IDs on your speech service. Both fall back to TTS_VOICE. Khmer quality depends on your speech models. Playback starts when enough text has arrived. Recording pauses during replies.
+- In Studio drag a step by its header to reorder it, or use the up and down controls for touch or keyboard input. Conditions still execute in the displayed order.

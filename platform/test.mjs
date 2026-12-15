@@ -1,0 +1,504 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { setTimeout as wait } from "node:timers/promises";
+test(
+  "local organization and streaming",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const db = new pg.Client({
+      connectionString: process.env.TEST_DATABASE_URL,
+    });
+    await db.connect();
+    const schema = "test_" + randomUUID().replaceAll("-", "");
+    await db.query("create schema " + schema);
+    t.after(async () => {
+      await db.query("drop schema " + schema + " cascade");
+      await db.end();
+    });
+    const calls = [],
+      voices = [];
+    const model = createServer(async (req, res) => {
+      if (req.url === "/api/tags" || req.url === "/api/ps")
+        return res.end('{"models":[{"name":"local","size_vram":242}]}');
+      if (req.url === "/api/generate") return res.end("{}");
+      if (req.url === "/metrics")
+        return res.end('DCGM_FI_DEV_GPU_UTIL{gpu="0"} 34');
+      if (req.method === "GET") return res.end('{"data":[{"id":"local"}]}');
+      let body = "";
+      for await (const c of req) body += c;
+      if (req.url.endsWith("/transcriptions"))
+        return res.end('{"text":"test voice"}');
+      if (req.url.endsWith("/speech")) {
+        voices.push(JSON.parse(body).voice);
+        return res.end("audio");
+      }
+      const request = JSON.parse(body);
+      if (req.url.endsWith("/embeddings"))
+        return res.end(
+          JSON.stringify({
+            data: request.input.map((x, index) => ({
+              index,
+              embedding: [1, 0],
+            })),
+          }),
+        );
+      if (request.stream === false)
+        return res.end('{"choices":[{"message":{"content":"OK"}}]}');
+      calls.push(request);
+      if (request.messages.at(-1).content === "busy") {
+        res.writeHead(429);
+        return res.end();
+      }
+      res.write('data: {"choices":[{"delta":{"content":"Hello');
+      res.end(' Virgo"}}]}\n\ndata: [DONE]\n\n');
+    });
+    await new Promise((r) => model.listen(0, "127.0.0.1", r));
+    t.after(() => model.close());
+    const origin = "http://127.0.0.1:32859",
+      key = randomUUID();
+    const app = spawn(process.execPath, ["api.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        PORT: "32859",
+        ORIGIN: origin,
+        MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
+        MODEL_KEY: "",
+        TTS_VOICE_KM: "khmer",
+        OLLAMA_URL: "http://127.0.0.1:" + model.address().port,
+        GPU_METRICS_URL:
+          "http://127.0.0.1:" + model.address().port + "/metrics",
+        EMBEDDING_MODEL: process.env.TEST_VECTOR ? "test" : "",
+        VOICE_URL: "http://127.0.0.1:" + model.address().port + "/v1",
+        VOICE_KEY: "",
+        STT_MODEL: "asr",
+        TTS_MODEL: "tts",
+        SETUP_KEY: key,
+        PGOPTIONS: "-c search_path=" + schema,
+        DATABASE_URL: process.env.TEST_DATABASE_URL,
+      },
+    });
+    t.after(() => app.kill());
+    const request = (path, body, cookie = "") =>
+      fetch(origin + "/api/" + path, {
+        method: body ? "POST" : "GET",
+        headers: { origin, cookie, "content-type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    for (let i = 0; i < 50; i++) {
+      try {
+        await request("state");
+        break;
+      } catch {
+        await wait(100);
+      }
+    }
+    assert.equal((await request("admin")).status, 401);
+    const login = {
+      setup: true,
+      email: "owner@example.org",
+      key,
+      password: randomUUID(),
+      name: "Example",
+      model: "local",
+    };
+    const session = async (body) => {
+      const r = await request("signin", body);
+      assert.equal(r.status, 200);
+      return r.headers.get("set-cookie").split(";")[0];
+    };
+    const admin = await session(login);
+    assert.equal((await request("signin", login)).status, 409);
+    assert.deepEqual(
+      await (await request("admin/models", null, admin)).json(),
+      ["local"],
+    );
+    const member = {
+      email: "user@example.org",
+      password: randomUUID(),
+      role: "member",
+    };
+    assert.equal((await request("admin/user", member, admin)).status, 200);
+    const user = await session(member);
+    assert.equal(
+      await (await request("voice/speech", { text: "hello" }, user)).text(),
+      "audio",
+    );
+    await request("voice/speech", { text: "សួស្តី", language: "km" }, user);
+    assert.equal(voices.at(-1), "khmer");
+    const runtime = await (await request("admin/runtime", null, admin)).json();
+    assert.equal(runtime.models[0].vram, 242);
+    assert.equal(runtime.gpu[0].value, 34);
+    assert.equal(
+      (await request("admin/runtime", { model: "local", load: true }, user))
+        .status,
+      403,
+    );
+    assert.equal(
+      (await request("admin/runtime", { model: "local", load: true }, admin))
+        .status,
+      200,
+    );
+    const transcript = await fetch(origin + "/api/voice/transcribe", {
+      method: "POST",
+      headers: { origin, cookie: user, "Content-Type": "audio/webm" },
+      body: "recording",
+    });
+    assert.deepEqual(await transcript.json(), { text: "test voice" });
+    assert.equal((await request("admin", null, user)).status, 403);
+    assert.equal((await request("chat/Coder", {}, user)).status, 403);
+    assert.equal(
+      (await request("library", { kind: "Bots" }, user)).status,
+      403,
+    );
+    for (const kind of ["Knowledge", "Studio", "Bots"])
+      assert.equal(
+        (
+          await request(
+            "library",
+            { kind, title: "Demo", body: "first\n---\nsecond" },
+            admin,
+          )
+        ).status,
+        200,
+      );
+    const items = await (await request("library", null, user)).json();
+    assert.deepEqual(
+      items.map((x) => x.kind),
+      ["Bots", "Knowledge"],
+    );
+    const thread = randomUUID();
+    const talk = async (mod, cookie, resource) =>
+      assert.match(
+        await (
+          await request(
+            "chat/" + mod,
+            { thread, resource, prompt: "help" },
+            cookie,
+          )
+        ).text(),
+        /Hello Virgo/,
+      );
+    await talk("Chat", user, items[1].id);
+    assert.match(calls.at(-1).messages.at(-1).content, /Reference document/);
+    assert.deepEqual(
+      await (await request("chat/Chat?thread=" + thread, null, admin)).json(),
+      [],
+    );
+    await talk("Bots", user, items[0].id);
+    await talk(
+      "Studio",
+      admin,
+      (await (await request("library", null, admin)).json()).find(
+        (x) => x.kind === "Studio",
+      ).id,
+    );
+    assert.equal(calls.length, 4);
+    assert.match(calls.at(-1).messages.at(-1).content, /Previous step/);
+    assert.equal(
+      (await request("chat/Chat", { thread, prompt: "busy" }, user)).status,
+      429,
+    );
+    assert.equal(
+      (await (await request("metrics", null, user)).json()).find(
+        (m) => m.module === "Chat",
+      ).failures,
+      1,
+    );
+    const report = await (await request("activity?days=30", null, user)).json();
+    assert.ok(report.some((x) => x.module === "Chat" && x.failures === 1));
+    assert.equal(
+      (await request("admin/probe", { model: "local" }, admin)).status,
+      200,
+    );
+    assert.equal(
+      (await request("admin/probe", { model: "local" }, user)).status,
+      403,
+    );
+    assert.equal(
+      (
+        await request(
+          "chat/Chat/organize",
+          { thread, title: "My project", favorite: true },
+          user,
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await request(
+          "chat/Chat/organize",
+          { thread, title: "My project", favorite: true },
+          admin,
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (await (await request("chat/Chat", null, user)).json())[0].favorite,
+      true,
+    );
+    await request(
+      "library",
+      {
+        kind: "Knowledge",
+        audience: "analyst",
+        title: "Internal",
+        body: "first secret",
+      },
+      admin,
+    );
+    const secret = (await (await request("library", null, admin)).json())[0];
+    assert.equal(secret.title, "Internal");
+    assert.equal(
+      (
+        await request(
+          "chat/Chat",
+          { thread, resource: secret.id, prompt: "first" },
+          user,
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await request(
+          "chat/Chat",
+          { thread, model: "other", prompt: "first" },
+          user,
+        )
+      ).status,
+      403,
+    );
+    await request("admin/models", { Chat: "local", choices: "other" }, admin);
+    const answer = await (
+      await request(
+        "chat/Chat",
+        { thread, model: "other", resource: "auto", prompt: "first" },
+        user,
+      )
+    ).text();
+    assert.match(answer, /Demo/);
+    assert.doesNotMatch(answer, /Internal/);
+    assert.equal(calls.at(-1).model, "other");
+    assert.doesNotMatch(calls.at(-1).messages.at(-1).content, /secret/);
+    assert.equal((await request("feed/Elasticsearch", null, user)).status, 403);
+    if (process.env.TEST_VECTOR) {
+      for (const id of [secret.id, items[1].id]) {
+        assert.equal(
+          (await request("library/index", { id }, user)).status,
+          403,
+        );
+        assert.equal(
+          (await request("library/index", { id }, admin)).status,
+          200,
+        );
+      }
+      const found = await (
+        await request(
+          "chat/Chat",
+          { thread, resource: "semantic", prompt: "semantic query" },
+          user,
+        )
+      ).text();
+      assert.match(found, /Demo/);
+      assert.doesNotMatch(found, /Internal/);
+    }
+    const body =
+      "virgo-flow:1\n" +
+      JSON.stringify([
+        { prompt: "match", when: "HELP", otherwise: "miss" },
+        { prompt: "wrong", when: "absent", otherwise: "correct" },
+      ]);
+    assert.equal(
+      (
+        await request(
+          "library",
+          { kind: "Studio", title: "conditional", body },
+          admin,
+        )
+      ).status,
+      200,
+    );
+    const flow = (await (await request("library", null, admin)).json())[0];
+    await talk("Studio", admin, flow.id);
+    assert.match(calls.at(-2).messages[0].content, /match$/);
+    assert.match(calls.at(-1).messages[0].content, /correct$/);
+    const { provision, groupRules } = await import("./capabilities.mjs");
+    const one = async (sql, ...params) => (await db.query(sql, params)).rows[0];
+    await db.query("set search_path=" + schema);
+    const claims = { iss: "https://example.org", sub: "one", groups: ["dev"] };
+    const rules = groupRules('[{"group":"dev","role":"developer"}]');
+    assert.throws(() => groupRules('[{"group":"dev","role":"admin"}]'));
+    assert.ok(!(await provision(one, claims, login.email, rules, true)));
+    const mail = "new@example.org";
+    assert.ok(!(await provision(one, claims, mail, rules, false)));
+    const provisioned = await provision(one, claims, mail, rules, true);
+    assert.ok(provisioned.id);
+    assert.ok(
+      !(await provision(one, { ...claims, sub: "two" }, mail, rules, true)),
+    );
+    assert.ok(
+      !(await provision(one, { ...claims, groups: [] }, mail, rules, true)),
+    );
+    await one("update people set role='disabled' where id=$1", provisioned.id);
+    assert.ok(!(await provision(one, claims, mail, rules, true)));
+    const other = {
+      ...member,
+      email: "department@example.org",
+      team: "Engineering",
+      role: "developer",
+    };
+    assert.equal(
+      (await request("admin/team", { name: other.team }, user)).status,
+      403,
+    );
+    assert.equal(
+      (await request("admin/team", { name: other.team }, admin)).status,
+      200,
+    );
+    assert.equal((await request("admin/user", other, admin)).status, 200);
+    const foreign = await session(other);
+    assert.deepEqual(
+      await (await request("library", null, foreign)).json(),
+      [],
+    );
+    assert.equal(
+      (
+        await request(
+          "chat/Bots",
+          { resource: items[0].id, prompt: "hi", thread },
+          foreign,
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await request(
+          "chat/Chat",
+          { resource: items[1].id, prompt: "hi", thread },
+          foreign,
+        )
+      ).status,
+      403,
+    );
+    if (process.env.TEST_VECTOR) {
+      const r = await (
+        await request(
+          "chat/Chat",
+          { resource: "semantic", prompt: "hi", thread },
+          foreign,
+        )
+      ).text();
+      assert.match(r, /"sources":\[\]/);
+    }
+    assert.equal(
+      (
+        await request(
+          "library",
+          { kind: "Knowledge", title: "Team notes", body: "Restricted" },
+          foreign,
+        )
+      ).status,
+      200,
+    );
+    const teamDoc = (await (await request("library", null, foreign)).json())[0];
+    assert.equal(
+      (await request("library", { id: teamDoc.id, kind: "Knowledge" }, admin))
+        .status,
+      403,
+    );
+    assert.equal(
+      (await request("library/index", { id: teamDoc.id }, admin)).status,
+      403,
+    );
+    assert.equal(
+      (await request("project/open", { path: "app.js" }, foreign)).status,
+      403,
+    );
+    await request("logout", {}, user);
+    assert.equal((await request("metrics", null, user)).status, 401);
+  },
+);
+
+test("fixed read-only sources limit output and redact common credentials", async (t) => {
+  const { readFeed, available } = await import("./features.mjs");
+  const env = {
+    KUBE_EVENTS_URL: "https://logs.example.org/events",
+    ELASTIC_LOGS_URL: "https://logs.example.org/logs",
+    REPO_FILE_URL: "https://git.example.org/source",
+  };
+  assert.deepEqual(available(["Security"], env), [
+    "Kubernetes",
+    "Elasticsearch",
+  ]);
+  assert.deepEqual(available(["Chat"], env), []);
+  const fetchMock = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.redirect, "error");
+    if (url.pathname === "/source") return new Response("source code");
+    const row = { message: "restart token=private", reason: "example" };
+    return Response.json(
+      url.pathname === "/logs"
+        ? { hits: { hits: [{ _source: row }] } }
+        : { items: [row] },
+    );
+  });
+  for (const name of ["Kubernetes", "Elasticsearch"]) {
+    const result = await readFeed(name, env);
+    assert.match(result, /restart token=\[redacted\]/);
+    assert.doesNotMatch(result, /private/);
+  }
+  assert.equal(await readFeed("Repository", env), "source code");
+  await assert.rejects(
+    readFeed("Repository", { REPO_FILE_URL: "http://localhost" }),
+  );
+  assert.equal(fetchMock.mock.callCount(), 3);
+});
+
+test("GitHub and GitLab edits use configured branch, paths and provider revision", async (t) => {
+  const { project, repository } = await import("./integrations.mjs");
+  const revision = "a".repeat(40);
+  const mock = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.redirect, "error");
+    if (options.method === "PUT") {
+      const payload = JSON.parse(options.body);
+      assert.equal(payload.branch, "virgo/demo");
+      assert.equal(payload.sha || payload.last_commit_id, revision);
+      return Response.json({});
+    }
+    return Response.json({
+      sha: revision,
+      last_commit_id: revision,
+      size: 2,
+      encoding: "base64",
+      content: "aGk=",
+    });
+  });
+  for (const source of ["github", "gitlab"]) {
+    const env = {
+      PROJECT_PROVIDER: source,
+      PROJECT_NAME: "example/demo",
+      PROJECT_FILES: "app.js",
+      PROJECT_BRANCH: "virgo/demo",
+      PROJECT_WRITE: "true",
+    };
+    const user = { modules: ["Coder"], team: "General" };
+    assert.equal(project({ ...user, team: "External" }, env), undefined);
+    assert.equal(project(user, { ...env, PROJECT_BRANCH: "main" }), undefined);
+    const info = project(user, env);
+    assert.equal((await repository(info, "app.js", null, env)).content, "hi");
+    await assert.rejects(repository(info, "other.js", null, env));
+    const change = { content: "updated", revision, message: "Edit" };
+    await assert.rejects(
+      repository({ ...info, write: false }, "app.js", change, env),
+    );
+    await repository(info, "app.js", change, env);
+  }
+  assert.equal(mock.mock.callCount(), 4);
+});

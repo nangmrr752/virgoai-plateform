@@ -1,0 +1,18 @@
+CREATE TABLE IF NOT EXISTS org(id int primary key check(id=1), name text not null, models jsonb not null);
+CREATE TABLE IF NOT EXISTS people(id serial primary key, email text unique not null, hash text, role text not null, identity text unique);
+CREATE TABLE IF NOT EXISTS sessions(token text primary key, person int references people, expires timestamptz not null);
+CREATE TABLE IF NOT EXISTS resources(id serial primary key, kind text not null, title text not null, body text not null, author int references people);
+CREATE TABLE IF NOT EXISTS events(id serial primary key, person int references people, module text, action text, ms integer, created timestamptz default now());
+CREATE TABLE IF NOT EXISTS turns(id serial primary key, person int references people, module text, thread uuid, prompt text, answer text, created timestamptz default now());
+CREATE INDEX IF NOT EXISTS personal_threads ON turns(person,module,thread,id);
+CREATE INDEX IF NOT EXISTS event_dates ON events(created);
+CREATE TABLE IF NOT EXISTS challenges(token text primary key, verifier text, expires timestamptz);
+ALTER TABLE turns ADD COLUMN IF NOT EXISTS title text;
+ALTER TABLE turns ADD COLUMN IF NOT EXISTS favorite boolean NOT NULL DEFAULT false;
+ALTER TABLE turns ADD COLUMN IF NOT EXISTS model text;
+ALTER TABLE turns ADD COLUMN IF NOT EXISTS sources jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS audience text NOT NULL DEFAULT 'all';
+CREATE TABLE IF NOT EXISTS teams(name text PRIMARY KEY);
+INSERT INTO teams VALUES ('General') ON CONFLICT DO NOTHING;
+ALTER TABLE people ADD COLUMN IF NOT EXISTS team text NOT NULL DEFAULT 'General' REFERENCES teams(name);
+CREATE INDEX IF NOT EXISTS people_by_team ON people(team,id);

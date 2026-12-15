@@ -1,0 +1,66 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-3080}:3080"
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${DB_PASSWORD}
+      SETUP_KEY: ${SETUP_KEY:?Set SETUP_KEY}
+      ORIGIN: ${ORIGIN:-http://localhost:3080}
+      MODEL_URL: ${MODEL_URL:-http://host.docker.internal:11434/v1}
+      PROJECT_TEAM: ${PROJECT_TEAM:-}
+      PROJECT_NAME: ${PROJECT_NAME:-}
+      PROJECT_PROVIDER: ${PROJECT_PROVIDER:-}
+      PROJECT_API: ${PROJECT_API:-}
+      PROJECT_BRANCH: ${PROJECT_BRANCH:-}
+      PROJECT_FILES: ${PROJECT_FILES:-}
+      PROJECT_TOKEN: ${PROJECT_TOKEN:-}
+      PROJECT_WRITE: ${PROJECT_WRITE:-}
+      CODER_EXECUTOR_URL: ${CODER_EXECUTOR_URL:-}
+      CODER_EXECUTOR_TOKEN: ${CODER_EXECUTOR_TOKEN:-}
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      OLLAMA_KEY: ${OLLAMA_KEY:-}
+      GPU_METRICS_URL: ${GPU_METRICS_URL:-}
+      TTS_VOICE_EN: ${TTS_VOICE_EN:-}
+      TTS_VOICE_KM: ${TTS_VOICE_KM:-}
+      MODEL_KEY: ${MODEL_KEY:-}
+      VOICE_URL: ${VOICE_URL:-}
+      VOICE_KEY: ${VOICE_KEY:-}
+      STT_MODEL: ${STT_MODEL:-}
+      TTS_MODEL: ${TTS_MODEL:-}
+      TTS_VOICE: ${TTS_VOICE:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT: ${OIDC_CLIENT:-}
+      OIDC_SECRET: ${OIDC_SECRET:-}
+      OIDC_GROUP: ${OIDC_GROUP:-}
+      OIDC_ROLE_RULES: ${OIDC_ROLE_RULES:-[]}
+      OIDC_JIT: ${OIDC_JIT:-false}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      OIDC_SCOPE: ${OIDC_SCOPE:-openid email}
+      STT_LANGUAGE: ${STT_LANGUAGE:-}
+      REPO_FILE_URL: ${REPO_FILE_URL:-}
+      REPO_FILE_TOKEN: ${REPO_FILE_TOKEN:-}
+      KUBE_EVENTS_URL: ${KUBE_EVENTS_URL:-}
+      KUBE_EVENTS_TOKEN: ${KUBE_EVENTS_TOKEN:-}
+      ELASTIC_LOGS_URL: ${ELASTIC_LOGS_URL:-}
+      ELASTIC_LOGS_TOKEN: ${ELASTIC_LOGS_TOKEN:-}
+volumes:
+  data:
