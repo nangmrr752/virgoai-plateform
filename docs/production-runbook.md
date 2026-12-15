@@ -23,6 +23,8 @@ checks in a staging environment before using organizational data.
   never in the platform container or client browser. Use an exact repository
   allowlist and branch-prefix allowlist.
 - Keep at least one break-glass local administrator when OIDC is enabled.
+- Verify the application image contains `api.mjs`, `agents.mjs`, `security.mjs`, `migrate.mjs` and the numbered migrations directory before rollout. Use the image health check and a successful `/health/ready` response as deployment gates.
+- The platform container runs as a non-root user with a read-only root filesystem and a bounded temporary filesystem. Do not add application features that require persistent local container writes; persist operational data in PostgreSQL or a separately managed service.
 
 ## Database upgrades
 
@@ -48,6 +50,31 @@ Before a rollout:
 
 Do not assume an older application image can run against a newer schema.
 Use a forward fix or restore a verified database snapshot for recovery.
+
+## Helm ingress and runtime configuration
+
+The chart supports optional ingress, an ingress class, annotations, host/path rules and TLS Secret references. Create the TLS Secret in the release namespace before enabling ingress. For example, set the following values in a reviewed deployment values file:
+
+```yaml
+imagePullSecrets: []
+replicas: 1
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: ai.example.org
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - hosts:
+        - ai.example.org
+      secretName: virgo-ai-tls
+```
+
+The deployment includes startup, readiness and liveness probes. Readiness checks PostgreSQL connectivity; model server availability must be monitored separately. The root filesystem is read-only and `/tmp` is a bounded ephemeral volume. Pod scheduling controls, pull secrets and resource limits should be set explicitly for the target cluster. The chart rejects replicas other than one because authentication throttling and in-flight inference admission still contain process-local state. Do not override that guard or manually scale the Deployment.
+
+The API database pool defaults to 20 connections per replica. Tune `PG_POOL_MAX` together with the database's maximum connection budget; include all application, backup and migration clients when calculating capacity.
 
 ## Scheduled Kubernetes backups
 
@@ -104,9 +131,10 @@ considering a recovered database usable.
 - Watch deployment restarts, migration failures, PostgreSQL storage, connection
   saturation, executor queue/concurrency, backup job failures and feed-ingestion
   health.
-- The application chart defaults to one replica because sign-in throttling is
-  process-local. Do not increase replicas until rate limiting and all admission
-  controls have a shared backing store and multi-replica acceptance tests pass.
+- The application chart enforces one replica because sign-in throttling and
+  in-flight inference admission contain process-local state. Do not bypass the
+  Helm guard until all admission controls use shared state and multi-replica
+  acceptance tests pass.
 - Forward audit records to a separately administered, append-only destination
   if privileged database administrators must not be able to alter audit history.
 - Set an explicit log/data retention policy. Export required audit and incident

@@ -32,7 +32,21 @@ const {
 } = process.env;
 if (!SETUP_KEY || SETUP_KEY.length < 16)
   throw Error("Use a random setup key of at least 16 characters");
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const poolMax = Math.max(
+  4,
+  Math.min(50, Number.parseInt(process.env.PG_POOL_MAX || "20", 10) || 20),
+);
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: poolMax,
+  connectionTimeoutMillis: 5000,
+  idleTimeoutMillis: 30000,
+  keepAlive: true,
+  application_name: "virgo-ai-platform",
+});
+pool.on("error", (error) => {
+  console.error("PostgreSQL idle client error:", error.message);
+});
 const rows = async (sql, ...args) => (await pool.query(sql, args)).rows;
 const one = async (...args) => (await rows(...args))[0];
 await migrate(pool);
@@ -200,8 +214,12 @@ app.use((req, res, next) => {
 });
 app.get("/health/live", (_, res) => res.json({ ok: true }));
 app.get("/health/ready", async (_, res) => {
-  await one("select 1");
-  res.json({ ok: true });
+  try {
+    await one("select 1");
+    res.json({ ok: true, database: "ready" });
+  } catch {
+    res.status(503).json({ ok: false, database: "unavailable" });
+  }
 });
 app.use(express.static("dist"));
 app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
@@ -1016,4 +1034,38 @@ app.use((err, req, res, next) => {
   res.status(err.status || 502).json({ error });
 });
 const server = app.listen(process.env.PORT || 3080);
-process.once("SIGTERM", () => server.close(() => pool.end()));
+server.keepAliveTimeout = 5000;
+server.headersTimeout = 10000;
+server.requestTimeout = 190000;
+server.maxRequestsPerSocket = 1000;
+
+let shuttingDown = false;
+let poolShutdown;
+function endPool() {
+  if (!poolShutdown) poolShutdown = pool.end();
+  return poolShutdown;
+}
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.info("Virgo API shutting down:", signal);
+  const forceTimer = setTimeout(() => {
+    console.error("Graceful shutdown deadline reached; closing remaining connections.");
+    server.closeAllConnections();
+    endPool().finally(() => {
+      process.exitCode = 1;
+    });
+  }, 185000);
+  forceTimer.unref();
+  server.close(async (error) => {
+    clearTimeout(forceTimer);
+    await endPool();
+    if (error) {
+      console.error("HTTP server shutdown error:", error.message);
+      process.exitCode = 1;
+    }
+  });
+  server.closeIdleConnections();
+}
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));

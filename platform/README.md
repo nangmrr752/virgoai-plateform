@@ -112,7 +112,7 @@ This branch is a development preview covering parts of the v2.1–v3.0 plan. It 
 | Studio, Bots and Agents | Conditional prompt workflows, published assistants, specialist agent definitions, bounded tools, personal memory, run history and one-level delegation | Branching canvas, durable agent queues, approvals, external channels |
 | Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
 | Analytics | 7/30/90-day activity reports, module filters, monthly workspace token budgets, model usage and audit CSV export | Exact tokenization without provider usage metadata, external audit forwarding |
-| Operations | Checksum migrations, optional Kubernetes backup CronJob, restore helper, health checks and Helm hardening | Environment-specific rollout validation, off-site backup export, recovery drills and external audit forwarding |
+| Operations | Checksummed migrations, scheduled Kubernetes backups, restore helper, hardened Docker/Compose runtime, configurable Helm probes and TLS ingress, desktop/mobile browser CI | Shared-state admission control, multi-replica HA, off-site backup export automation, recovery drills and external audit forwarding |
 
 ### Data and access
 
@@ -149,6 +149,29 @@ Set IMAGE to a pinned image reference. The chart exposes an internal Service on 
 For Compose, run `./backup.sh /path/to/private-backups` from this directory. The helper excludes active sessions and login challenges. Encrypt and protect archives, copy them off-host, and test restoration with `RESTORE_DATABASE_URL` and `CONFIRM_EMPTY_DATABASE=YES ./restore.sh /path/to/archive.dump` against a newly created empty test database. The restore helper uses a single transaction and does not drop existing objects.
 
 For Kubernetes, the chart includes an opt-in PostgreSQL backup CronJob. Set `backup.enabled=true`, configure a persistent volume size and schedule, and ensure the `virgo-config` Secret contains `DATABASE_URL`. Backups remain on the configured PVC; configure encrypted snapshots or off-cluster replication separately. See the [production runbook](../docs/production-runbook.md).
+
+### Production runtime settings
+
+The application image includes the Chat API, agent runtime, DevOps Security runtime and checksummed database migration runner. It runs as the non-root `node` user, has a read-only root filesystem, and exposes Docker health checks. The Compose application also uses a read-only filesystem, dropped Linux capabilities, no-new-privileges, a bounded `/tmp` filesystem, bounded logs and a 190-second stop grace period. PostgreSQL connection pooling defaults to 20 clients; set `PG_POOL_MAX` in the private environment to tune it for the database connection limit. The API exposes `/health/live` and `/health/ready`; readiness checks PostgreSQL but intentionally does not depend on model server availability.
+
+The Helm chart supports `imagePullSecrets`, pod annotations, node selectors, tolerations and affinity. Optional ingress can be enabled with `ingress.enabled=true`, and configured with `ingress.className`, `ingress.hosts`, `ingress.annotations` and `ingress.tls`. The TLS Secret must already exist in the release namespace. For example:
+
+```yaml
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: ai.example.org
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - hosts:
+        - ai.example.org
+      secretName: virgo-ai-tls
+```
+
+Keep `replicas: 1`. The Helm template rejects larger values because sign-in throttling and active inference admission are process-local. A PodDisruptionBudget can be enabled for voluntary disruption planning, but it does not provide high availability with a single replica. Use the scheduled backup CronJob, off-cluster encrypted backup replication and the restore steps in [the production runbook](../docs/production-runbook.md).
 
 ## Optional capabilities
 
