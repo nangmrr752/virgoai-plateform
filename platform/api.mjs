@@ -1,6 +1,7 @@
 import { project, integrations, repository } from "./integrations.mjs";
 import { installAgentRoutes } from "./agents.mjs";
 import { installSecurityRoutes } from "./security.mjs";
+import { installMcpRoutes } from "./mcp.mjs";
 import {
   semanticIndex,
   parseSteps,
@@ -405,6 +406,7 @@ const allow = (mod) => (req, res, next) => {
 };
 app.use("/api/admin", allow("Admin"));
 integrations(app, allow, event);
+installMcpRoutes({ app, rows, one, check, event });
 installAgentRoutes({
   app,
   rows,

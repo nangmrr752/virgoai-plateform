@@ -10,6 +10,7 @@ import {
   AudioLines,
 } from "lucide-react";
 import { Runtime, Repository } from "./tools.jsx";
+import { McpServers } from "./mcp.jsx";
 import { Playground } from "./playground.jsx";
 import { Conversation } from "./conversation.jsx";
 import { Answer, Archive, LibraryEditor, extract } from "./extras.jsx";
@@ -174,7 +175,7 @@ function Admin({ user, org, reload, fail }) {
     <section className="stack">
       <h1>Organization settings</h1>
       <nav className="tabs" aria-label="Settings sections">
-        {["Models", "People", "Usage", "Audit"].map((name) => (
+        {["Models", "People", "Integrations", "Usage", "Audit"].map((name) => (
           <button
             key={name}
             aria-pressed={name === tab}
@@ -190,6 +191,9 @@ function Admin({ user, org, reload, fail }) {
       <div className="stack" hidden={tab !== "Models"}>
         <Runtime api={api} fail={fail} />
       </div>
+      {tab === "Integrations" && (
+        <McpServers api={api} fail={fail} teams={data?.teams || []} />
+      )}
       {msg && <span role="status">{msg}</span>}
       <form
         hidden={tab !== "Models"}

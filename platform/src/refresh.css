@@ -221,6 +221,9 @@ section {
 .tabs {
   display: flex;
   gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: var(--soft);
   padding: 4px;
   align-self: start;

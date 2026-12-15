@@ -1,0 +1,84 @@
+.mcp {
+  gap: 16px;
+}
+.mcp .muted {
+  color: var(--muted);
+  margin: 0;
+}
+.mcp .right {
+  margin-left: auto;
+}
+.mcp-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mcp-form small {
+  color: var(--muted);
+}
+.mcp-form fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.mcp label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.mcp .tag {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.mcp-server h3 {
+  margin: 0;
+}
+.mcp-url {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.mcp-tools {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.mcp-tools li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.mcp-tools small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.mcp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px;
+  color: var(--muted);
+}
+.mcp-empty svg {
+  width: 32px;
+  height: 32px;
+  color: var(--accent);
+}
+.mcp label.check input {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.mcp fieldset .row {
+  gap: 8px 18px;
+}

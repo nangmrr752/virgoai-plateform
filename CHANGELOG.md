@@ -5,6 +5,7 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- Admin → Integrations: register remote MCP servers and discover their tools. Discovered tools are pinned by hash and stay unapproved; agents cannot use them yet.
 - Chat, Knowledge, Coder, Security, Studio, Bots, Agents and Administration workspaces.
 - Checksummed database migrations, scheduled Kubernetes backups and a restore helper.
 - Hardened Docker and Compose runtime, Helm chart with configurable probes and optional TLS ingress.

@@ -1,0 +1,227 @@
+import React, { useEffect, useState } from "react";
+import { Plus, RefreshCw, Trash2, Pencil, Plug } from "lucide-react";
+import "./mcp.css";
+
+const blank = { name: "", url: "", token_env: "", teams: [], enabled: true };
+
+export function McpServers({ api, fail, teams }) {
+  const [servers, setServers] = useState(null);
+  const [editing, edit] = useState(null);
+  const [busy, setBusy] = useState(0);
+  const [status, say] = useState("");
+
+  const load = () =>
+    api("admin/mcp")
+      .then((data) => setServers(data.servers))
+      .catch(fail);
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function save(e) {
+    e.preventDefault();
+    try {
+      await api("admin/mcp/servers", editing);
+      say("Saved " + editing.name);
+      edit(null);
+      await load();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  async function discover(server) {
+    setBusy(server.id);
+    say("");
+    try {
+      const r = await api("admin/mcp/servers/" + server.id + "/discover", {});
+      say(
+        `${server.name}: ${r.listed} tools listed · ${r.added} new · ${r.changed} changed · ${r.removed} removed`,
+      );
+      await load();
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(0);
+    }
+  }
+
+  async function remove(server) {
+    if (!confirm("Remove " + server.name + " and its discovered tools?"))
+      return;
+    try {
+      await api("admin/mcp/servers/" + server.id + "/delete", {});
+      say("Removed " + server.name);
+      await load();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  return (
+    <div className="stack mcp">
+      <div className="card stack">
+        <div className="row wrap">
+          <h2>MCP servers</h2>
+          {!editing && (
+            <button
+              className="primary right"
+              onClick={() => edit({ ...blank })}
+            >
+              <Plus /> Add server
+            </button>
+          )}
+        </div>
+        <p className="muted">
+          Connect remote Model Context Protocol servers and list their tools.
+          Discovered tools stay unapproved; agents cannot use them yet.
+        </p>
+        {status && <span role="status">{status}</span>}
+
+        {editing && (
+          <form className="stack mcp-form" onSubmit={save}>
+            <label>
+              Name
+              <input
+                required
+                value={editing.name}
+                pattern="[a-z0-9](?:[a-z0-9\-]{0,30}[a-z0-9])?"
+                placeholder="tickets"
+                onChange={(e) => edit({ ...editing, name: e.target.value })}
+              />
+            </label>
+            <label>
+              Server URL
+              <input
+                required
+                type="url"
+                value={editing.url}
+                placeholder="https://mcp.example.internal/mcp"
+                onChange={(e) => edit({ ...editing, url: e.target.value })}
+              />
+            </label>
+            <label>
+              Token variable (optional)
+              <input
+                value={editing.token_env || ""}
+                pattern="MCP_TOKEN_[A-Z0-9_]{1,40}"
+                placeholder="MCP_TOKEN_TICKETS"
+                onChange={(e) =>
+                  edit({ ...editing, token_env: e.target.value.toUpperCase() })
+                }
+              />
+              <small>
+                Name of a private environment variable holding the bearer token.
+                The token itself is never entered here.
+              </small>
+            </label>
+            <fieldset>
+              <legend>Workspaces allowed to use this server</legend>
+              <div className="row wrap">
+                {teams.map((team) => (
+                  <label key={team} className="check">
+                    <input
+                      type="checkbox"
+                      checked={editing.teams.includes(team)}
+                      onChange={(e) =>
+                        edit({
+                          ...editing,
+                          teams: e.target.checked
+                            ? [...editing.teams, team]
+                            : editing.teams.filter((t) => t !== team),
+                        })
+                      }
+                    />
+                    {team}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={editing.enabled}
+                onChange={(e) =>
+                  edit({ ...editing, enabled: e.target.checked })
+                }
+              />
+              Enabled
+            </label>
+            <div className="row">
+              <button className="primary">Save server</button>
+              <button type="button" onClick={() => edit(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {servers && !servers.length && !editing && (
+          <div className="mcp-empty">
+            <Plug />
+            <strong>No MCP servers yet</strong>
+            <small>Add a server to discover the tools it offers.</small>
+          </div>
+        )}
+      </div>
+
+      {(servers || []).map((server) => (
+        <article key={server.id} className="card stack mcp-server">
+          <div className="row wrap">
+            <h3>{server.name}</h3>
+            {!server.enabled && <span className="tag">Disabled</span>}
+            <div className="row right">
+              <button
+                disabled={busy === server.id}
+                onClick={() => discover(server)}
+              >
+                <RefreshCw />{" "}
+                {busy === server.id ? "Discovering…" : "Discover tools"}
+              </button>
+              <button
+                aria-label={"Edit " + server.name}
+                onClick={() => edit({ ...server })}
+              >
+                <Pencil />
+              </button>
+              <button
+                aria-label={"Remove " + server.name}
+                onClick={() => remove(server)}
+              >
+                <Trash2 />
+              </button>
+            </div>
+          </div>
+          <small className="mcp-url">{server.url}</small>
+          <small>
+            {server.token_env
+              ? server.token_env +
+                (server.token_set ? " · set" : " · not set in the environment")
+              : "No token"}
+            {" · "}
+            {server.teams.length
+              ? server.teams.join(", ")
+              : "No workspaces allowed"}
+          </small>
+          {server.tools.length ? (
+            <ul className="mcp-tools">
+              {server.tools.map((tool) => (
+                <li key={tool.id}>
+                  <code>{tool.name}</code>
+                  <span className="tag">
+                    {tool.approved ? "Approved" : "Not approved"}
+                  </span>
+                  {tool.description && <small>{tool.description}</small>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <small className="muted">
+              No tools discovered. Select Discover tools to list them.
+            </small>
+          )}
+        </article>
+      ))}
+    </div>
+  );
+}
