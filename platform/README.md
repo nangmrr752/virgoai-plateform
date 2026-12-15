@@ -19,7 +19,7 @@ docker compose up -d --build
 
 The app calls MODEL_URL (default http://host.docker.internal:11434/v1) from **inside** the container. Host loopback may be unreachable on Linux. Use a private inference endpoint reachable from the Docker network. Set MODEL_KEY if required. Only use a trusted endpoint. Prompts, selected documents and six prior turns can be sent there. No automatic provider fallback. Enforce offline operation with network egress policies. The initial image build needs network access.
 
-Use an HTTPS reverse proxy for remote access. Set ORIGIN to the exact external URL without a trailing slash and forward the Origin header. PORT changes the host port only. Recreate containers after configuration changes. Never expose PostgreSQL or the model API publicly.
+Use an HTTPS reverse proxy for remote access. Set ORIGIN to the exact external URL without a trailing slash and forward the Origin header. Set TRUST_PROXY=true only when the app is reachable exclusively through a trusted reverse proxy that sanitizes forwarded headers; otherwise leave it false. Sign-in requests are rate-limited independently by source IP and account. PORT changes the host port only. Recreate containers after configuration changes. Never expose PostgreSQL or the model API publicly.
 
 ## Access
 
@@ -162,7 +162,7 @@ PROJECT_FILES=src/app.js,index.html
 PROJECT_WRITE=false
 ```
 
-Set PROJECT_TOKEN privately, with minimal repository access. GitLab uses PROJECT_PROVIDER=gitlab. Default API roots are GitHub and GitLab cloud. PROJECT_API can point to a trusted HTTPS API root. The separate executor must clone the same project from the same provider. Its GitHub backend uses github.com. For self-hosted GitLab, configure CODER_GITLAB_URL on the executor.
+Set PROJECT_TOKEN privately, with minimal repository access. The executor additionally requires a provider-qualified exact allowlist entry such as `github:example/project` in `CODER_ALLOWED_REPOS`, plus the branch prefix `virgo/` by default. GitLab uses PROJECT_PROVIDER=gitlab. Default API roots are GitHub and GitLab cloud. PROJECT_API can point to a trusted HTTPS API root. The separate executor must clone the same project from the same provider. Its GitHub backend uses github.com. For self-hosted GitLab, configure CODER_GITLAB_URL on the executor.
 
 Developers and administrators in the assigned team can open one configured UTF-8 file at a time, edit up to 100 KB and prepare a review draft. Edits are temporary. Commit requires PROJECT_WRITE=true and a message. The server accepts only configured paths on a fixed virgo/ branch and includes the provider's original revision with the update. Changes can trigger provider CI. Enforce branch protections and CI policy at the provider. Tests and previews are optional and do not gate writes.
 
