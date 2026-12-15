@@ -107,14 +107,82 @@ async function session(res, id) {
   );
   res.cookie("virgo", token, cookie);
 }
-const event = (req, mod, action, ms = null) =>
-  rows(
+async function event(req, mod, action, ms = null) {
+  await rows(
     "insert into events(person,module,action,ms) values($1,$2,$3,$4)",
     req.user.id,
     mod,
     action,
     ms,
   );
+  await rows(
+    "insert into audit_log(person,team,module,action,ms) values($1,$2,$3,$4,$5)",
+    req.user.id,
+    req.user.team,
+    mod,
+    String(action).slice(0, 240),
+    ms,
+  );
+}
+
+const MAX_RESPONSE_TOKENS = Math.max(
+  128,
+  Math.min(16_384, Number.parseInt(process.env.MAX_RESPONSE_TOKENS || "2048", 10) || 2048),
+);
+const INCLUDE_MODEL_USAGE = process.env.MODEL_USAGE_STREAM === "true";
+
+function estimateTokens(value) {
+  // A byte-based approximation; exact tokenization varies by model and language.
+  return Math.max(1, Math.ceil(Buffer.byteLength(String(value ?? ""), "utf8") / 3));
+}
+
+async function reserveUsage(user, reservedTokens) {
+  const client = await pool.connect();
+  const reservationId = random();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext($1))", [user.team]);
+    await client.query("delete from usage_reservations where expires < now()");
+    const budgetResult = await client.query(
+      "select monthly_tokens from team_budgets where team=$1",
+      [user.team],
+    );
+    if (budgetResult.rows.length && BigInt(budgetResult.rows[0].monthly_tokens) > 0n) {
+      const usageResult = await client.query(
+        "select coalesce(sum(input_tokens + output_tokens),0)::text total from model_usage where team=$1 and created >= date_trunc('month',now())",
+        [user.team],
+      );
+      const pendingResult = await client.query(
+        "select coalesce(sum(reserved_tokens),0)::text total from usage_reservations where team=$1 and expires > now()",
+        [user.team],
+      );
+      const budget = BigInt(budgetResult.rows[0].monthly_tokens);
+      const used = BigInt(usageResult.rows[0].total);
+      const pending = BigInt(pendingResult.rows[0].total);
+      check(
+        used + pending + BigInt(reservedTokens) <= budget,
+        "Monthly team token budget reached. Contact an administrator.",
+        429,
+      );
+    }
+    await client.query(
+      "insert into usage_reservations(id,person,team,reserved_tokens,expires) values($1,$2,$3,$4,now()+interval '10 minutes')",
+      [reservationId, user.id, user.team, reservedTokens],
+    );
+    await client.query("commit");
+    return reservationId;
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function releaseUsage(reservationId) {
+  if (reservationId)
+    await rows("delete from usage_reservations where id=$1", reservationId);
+}
 app.use((req, res, next) => {
   res.set(
     "Content-Security-Policy",
@@ -329,8 +397,102 @@ app.get("/api/admin", async (req, res) =>
     events: await rows(
       "select email,action,created from events join people on people.id=person where module='Admin' order by events.id desc limit 20",
     ),
+    audit: await rows(
+      "select coalesce(people.email,'deleted account') email,audit_log.team,audit_log.module,audit_log.action,audit_log.ms,audit_log.created from audit_log left join people on people.id=audit_log.person order by audit_log.id desc limit 50",
+    ),
   }),
 );
+
+app.get("/api/admin/usage", async (req, res) => {
+  const teams = await rows(
+    `select t.name team,
+      coalesce(b.monthly_tokens,0)::text monthly_tokens,
+      coalesce(u.input_tokens,0)::text input_tokens,
+      coalesce(u.output_tokens,0)::text output_tokens,
+      coalesce(u.used_tokens,0)::text used_tokens
+     from teams t
+     left join team_budgets b on b.team=t.name
+     left join (
+       select team,
+         sum(input_tokens)::bigint input_tokens,
+         sum(output_tokens)::bigint output_tokens,
+         sum(input_tokens+output_tokens)::bigint used_tokens
+       from model_usage
+       where created >= date_trunc('month',now())
+       group by team
+     ) u on u.team=t.name
+     order by t.name`,
+  );
+  const byModel = await rows(
+    `select team,module,model,sum(input_tokens)::text input_tokens,
+      sum(output_tokens)::text output_tokens,
+      sum(input_tokens+output_tokens)::text total_tokens,
+      count(*)::int requests
+     from model_usage
+     where created >= date_trunc('month',now())
+     group by team,module,model
+     order by team,module,model`,
+  );
+  res.json({
+    teams,
+    byModel,
+    month: (await one("select to_char(date_trunc('month',now()),'YYYY-MM') as month_label")).month_label,
+  });
+});
+
+app.post("/api/admin/budget", async (req, res) => {
+  const team = field(req.body.team, 60);
+  const monthlyTokens = Number(req.body.monthly_tokens);
+  check(
+    Number.isSafeInteger(monthlyTokens) && monthlyTokens >= 0 && monthlyTokens <= 1_000_000_000_000,
+    "Monthly token budget must be an integer between 0 and 1,000,000,000,000",
+    400,
+  );
+  check(await one("select name from teams where name=$1", team), "Unknown workspace", 404);
+  await rows(
+    `insert into team_budgets(team,monthly_tokens,updated_by,updated_at)
+     values($1,$2,$3,now())
+     on conflict(team) do update set monthly_tokens=excluded.monthly_tokens,
+       updated_by=excluded.updated_by,updated_at=now()`,
+    team,
+    monthlyTokens,
+    req.user.id,
+  );
+  await event(req, "Admin", "Updated monthly token budget for " + team);
+  res.json({ ok: true });
+});
+
+app.get("/api/admin/audit", async (req, res) => {
+  const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit || "100", 10) || 100));
+  res.json(await rows(
+    `select coalesce(people.email,'deleted account') email,audit_log.team,
+      audit_log.module,audit_log.action,audit_log.ms,audit_log.created
+     from audit_log left join people on people.id=audit_log.person
+     order by audit_log.id desc limit $1`,
+    limit,
+  ));
+});
+
+app.get("/api/admin/audit.csv", async (req, res) => {
+  const days = Number(req.query.days || 30);
+  check([7, 30, 90].includes(days), "Choose 7, 30 or 90 days", 400);
+  const records = await rows(
+    `select coalesce(people.email,'deleted account') email,audit_log.team,
+      audit_log.module,audit_log.action,audit_log.ms,
+      to_char(audit_log.created at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') created
+     from audit_log left join people on people.id=audit_log.person
+     where audit_log.created >= now()-($1::int * interval '1 day')
+     order by audit_log.id desc limit 5000`,
+    days,
+  );
+  const cell = (value) =>
+    '"' + String(value ?? "").replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
+  const csv = [
+    ["created_utc","email","team","module","action","duration_ms"].map(cell).join(","),
+    ...records.map((row) => [row.created,row.email,row.team,row.module,row.action,row.ms].map(cell).join(",")),
+  ].join("\n");
+  res.type("text/csv").attachment("virgo-audit.csv").send(csv);
+});
 app.post("/api/admin/team", async (req, res) => {
   const name = field(req.body.name, 60);
   check(
@@ -676,10 +838,21 @@ app.post("/api/chat/:mod", async (req, res) => {
     "Inference capacity reached. Try again shortly.",
     429,
   );
+  const reservedTokens = Math.max(
+    1,
+    Math.ceil(
+      estimateTokens(JSON.stringify({ prompt, context, history, instruction: instructions[mod], steps })) *
+        1.5 * steps.length,
+    ) + MAX_RESPONSE_TOKENS * steps.length,
+  );
+  const reservationId = await reserveUsage(req.user, reservedTokens);
   running.add(person);
   const start = Date.now(),
     abort = new AbortController(),
     signal = AbortSignal.any([abort.signal, AbortSignal.timeout(180000)]);
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let allStepsReportedUsage = true;
   res.on("close", () => abort.abort());
   try {
     let answer = "";
@@ -702,16 +875,22 @@ app.post("/api/chat/:mod", async (req, res) => {
             prompt + context + (answer ? "\nPrevious step:\n" + answer : ""),
         },
       ];
+      const estimatedInput = estimateTokens(JSON.stringify(messages));
       answer = "";
-      const response = await upstream(
-        "/chat/completions",
-        { model, messages, stream: true },
-        signal,
-      );
+      const requestBody = {
+        model,
+        messages,
+        stream: true,
+        max_tokens: MAX_RESPONSE_TOKENS,
+        ...(INCLUDE_MODEL_USAGE ? { stream_options: { include_usage: true } } : {}),
+      };
+      const response = await upstream("/chat/completions", requestBody, signal);
       if (!res.headersSent) res.type("application/x-ndjson");
       res.write(JSON.stringify({ step: i + 1, model, sources }) + "\n");
       let pending = "",
-        done = false;
+        done = false,
+        finished = false,
+        reportedUsage = null;
       for await (const chunk of response.body.pipeThrough(
         new TextDecoderStream(),
       )) {
@@ -725,8 +904,11 @@ app.post("/api/chat/:mod", async (req, res) => {
             done = true;
             break;
           }
-          const choice = JSON.parse(data).choices?.[0];
-          if (choice?.finish_reason) done = true;
+          const payload = JSON.parse(data);
+          if (payload.usage && typeof payload.usage === "object")
+            reportedUsage = payload.usage;
+          const choice = payload.choices?.[0];
+          if (choice?.finish_reason) finished = true;
           const text = choice?.delta?.content;
           if (text) {
             answer += text;
@@ -737,8 +919,22 @@ app.post("/api/chat/:mod", async (req, res) => {
         }
         if (done) break;
       }
-      check(done && answer, "Incomplete model response", 502);
+      check((done || finished) && answer, "Incomplete model response", 502);
+      const providerInput = Number(reportedUsage?.prompt_tokens ?? reportedUsage?.input_tokens);
+      const providerOutput = Number(reportedUsage?.completion_tokens ?? reportedUsage?.output_tokens);
+      if (
+        Number.isSafeInteger(providerInput) && providerInput >= 0 &&
+        Number.isSafeInteger(providerOutput) && providerOutput >= 0
+      ) {
+        totalInputTokens += providerInput;
+        totalOutputTokens += providerOutput;
+      } else {
+        allStepsReportedUsage = false;
+        totalInputTokens += estimatedInput;
+        totalOutputTokens += estimateTokens(answer);
+      }
     }
+    const elapsed = Date.now() - start;
     await rows(
       "insert into turns(person,module,thread,prompt,answer,model,sources) values($1,$2,$3,$4,$5,$6,$7)",
       person,
@@ -749,13 +945,25 @@ app.post("/api/chat/:mod", async (req, res) => {
       model,
       JSON.stringify(sources),
     );
-    await event(req, mod, "completed", Date.now() - start);
+    await rows(
+      "insert into model_usage(person,team,module,model,input_tokens,output_tokens,estimated,ms) values($1,$2,$3,$4,$5,$6,$7,$8)",
+      person,
+      req.user.team,
+      mod,
+      model,
+      totalInputTokens,
+      totalOutputTokens,
+      !allStepsReportedUsage,
+      elapsed,
+    );
+    await event(req, mod, "completed", elapsed);
     res.end('{"done":true}\n');
   } catch (e) {
     await event(req, mod, "failed");
     throw e;
   } finally {
     running.delete(person);
+    await releaseUsage(reservationId);
   }
 });
 app.use((err, req, res, next) => {
