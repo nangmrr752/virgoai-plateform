@@ -397,8 +397,113 @@ app.get("/api/admin", async (req, res) =>
     events: await rows(
       "select email,action,created from events join people on people.id=person where module='Admin' order by events.id desc limit 20",
     ),
+    audit: await rows(
+      "select coalesce(people.email,'deleted account') email,audit_log.team,audit_log.module,audit_log.action,audit_log.ms,audit_log.created from audit_log left join people on people.id=audit_log.person order by audit_log.id desc limit 50",
+    ),
   }),
 );
+
+app.get("/api/admin/usage", async (req, res) => {
+  const teams = await rows(
+    `select t.name team,
+      coalesce(b.monthly_tokens,0)::text monthly_tokens,
+      coalesce(u.input_tokens,0)::text input_tokens,
+      coalesce(u.output_tokens,0)::text output_tokens,
+      coalesce(u.used_tokens,0)::text used_tokens
+     from teams t
+     left join team_budgets b on b.team=t.name
+     left join (
+       select team,
+         sum(input_tokens)::bigint input_tokens,
+         sum(output_tokens)::bigint output_tokens,
+         sum(input_tokens+output_tokens)::bigint used_tokens
+       from model_usage
+       where created >= date_trunc('month',now())
+       group by team
+     ) u on u.team=t.name
+     order by t.name`,
+  );
+  const byModel = await rows(
+    `select team,module,model,sum(input_tokens)::text input_tokens,
+      sum(output_tokens)::text output_tokens,
+      sum(input_tokens+output_tokens)::text total_tokens,
+      count(*)::int requests
+     from model_usage
+     where created >= date_trunc('month',now())
+     group by team,module,model
+     order by team,module,model`,
+  );
+  res.json({
+    teams,
+    byModel,
+    month: (await one("select to_char(date_trunc('month',now()),'YYYY-MM') month")).month,
+  });
+});
+
+app.post("/api/admin/budget", async (req, res) => {
+  const team = field(req.body.team, 60);
+  const monthlyTokens = Number(req.body.monthly_tokens);
+  check(
+    Number.isSafeInteger(monthlyTokens) && monthlyTokens >= 0 && monthlyTokens <= 1_000_000_000_000,
+    "Monthly token budget must be an integer between 0 and 1,000,000,000,000",
+    400,
+  );
+  check(await one("select name from teams where name=$1", team), "Unknown workspace", 404);
+  await rows(
+    `insert into team_budgets(team,monthly_tokens,updated_by,updated_at)
+     values($1,$2,$3,now())
+     on conflict(team) do update set monthly_tokens=excluded.monthly_tokens,
+       updated_by=excluded.updated_by,updated_at=now()`,
+    team,
+    monthlyTokens,
+    req.user.id,
+  );
+  await event(req, "Admin", "Updated monthly token budget for " + team);
+  res.json({ ok: true });
+});
+
+app.get("/api/admin/audit", async (req, res) => {
+  const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit || "100", 10) || 100));
+  res.json(await rows(
+    `select coalesce(people.email,'deleted account') email,audit_log.team,
+      audit_log.module,audit_log.action,audit_log.ms,audit_log.created
+     from audit_log left join people on people.id=audit_log.person
+     order by audit_log.id desc limit $1`,
+    limit,
+  ));
+});
+
+app.get("/api/admin/audit.csv", async (req, res) => {
+  const days = Number(req.query.days || 30);
+  check([7, 30, 90].includes(days), "Choose 7, 30 or 90 days", 400);
+  const records = await rows(
+    `select coalesce(people.email,'deleted account') email,audit_log.team,
+      audit_log.module,audit_log.action,audit_log.ms,
+      to_char(audit_log.created at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') created
+     from audit_log left join people on people.id=audit_log.person
+     where audit_log.created >= now()-($1::int * interval '1 day')
+     order by audit_log.id desc limit 5000`,
+    days,
+  );
+  const cell = (value) =>
+    '"' + String(value ?? "").replace(/^[=+\\-@]/, "'app.get("/api/admin", async (req, res) =>
+  res.json({
+    people: await rows("select id,email,role,team from people order by id"),
+    roles: Object.keys(roles),
+    teams: (await rows("select name from teams order by name")).map(
+      (t) => t.name,
+    ),
+    events: await rows(
+      "select email,action,created from events join people on people.id=person where module='Admin' order by events.id desc limit 20",
+    ),
+  }),
+);").replace(/"/g, '""') + '"';
+  const csv = [
+    ["created_utc","email","team","module","action","duration_ms"].map(cell).join(","),
+    ...records.map((row) => [row.created,row.email,row.team,row.module,row.action,row.ms].map(cell).join(",")),
+  ].join("\n");
+  res.type("text/csv").attachment("virgo-audit.csv").send(csv);
+});
 app.post("/api/admin/team", async (req, res) => {
   const name = field(req.body.name, 60);
   check(
