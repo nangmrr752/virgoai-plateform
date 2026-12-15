@@ -486,7 +486,7 @@ app.get("/api/admin/audit.csv", async (req, res) => {
     days,
   );
   const cell = (value) =>
-    '"' + String(value ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
+    '"' + String(value ?? "").replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
   const csv = [
     ["created_utc","email","team","module","action","duration_ms"].map(cell).join(","),
     ...records.map((row) => [row.created,row.email,row.team,row.module,row.action,row.ms].map(cell).join(",")),
