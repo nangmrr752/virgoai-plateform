@@ -222,7 +222,7 @@ test(
     assert.ok(audit.some((entry) => entry.action === "completed" && entry.module === "Chat"));
     const auditCsv = await request("admin/audit.csv?days=30", null, admin);
     assert.equal(auditCsv.status, 200);
-    assert.match(auditCsv.headers.get("content-type"), /text\\/csv/);
+    assert.ok(auditCsv.headers.get("content-type").includes("text/csv"));
     assert.match(await auditCsv.text(), /created_utc,email,team,module,action,duration_ms/);
     assert.deepEqual(
       await (await request("chat/Chat?thread=" + thread, null, admin)).json(),
