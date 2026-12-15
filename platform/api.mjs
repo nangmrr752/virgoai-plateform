@@ -1052,7 +1052,7 @@ function shutdown(signal) {
   const forceTimer = setTimeout(() => {
     console.error("Graceful shutdown deadline reached; closing remaining connections.");
     server.closeAllConnections();
-    pool.end().finally(() => {
+    endPool().finally(() => {
       process.exitCode = 1;
     });
   }, 185000);
