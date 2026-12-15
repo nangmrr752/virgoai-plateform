@@ -9,7 +9,7 @@ This optional service runs separately from the platform API. Repository validati
 - Branch access is restricted to the `virgo/` prefix by default. Set `CODER_ALLOWED_BRANCH_PREFIXES` to a comma-separated list of exact prefixes only when additional naming schemes are needed.
 - `CODER_EXECUTOR_MAX_JOBS` limits concurrent test, preview and image-build jobs (default 2, maximum 8). Size this for the dedicated worker's real CPU, memory and disk capacity.
 - Store Git provider tokens only in the executor environment: `CODER_GITHUB_TOKEN` and optionally `CODER_GITLAB_TOKEN`. Never send them from the Worker.
-- Docker must be available to the executor host. Repository code runs in ephemeral containers with memory, CPU, and process limits. Dependency installation can access the network but receives no provider credentials; npm lifecycle scripts are disabled during install. The test container has no network and no Docker socket.
+- Docker must be available to the executor host. Repository code runs in ephemeral containers with memory, CPU, process and temporary-filesystem limits, a non-root UID, dropped Linux capabilities and no-new-privileges. Dependency installation can access the network but receives no provider credentials; npm lifecycle scripts are disabled during install. The test container has no network and no Docker socket.
 - Do not expose the Docker socket or this API publicly without TLS, token authentication, firewalling, and monitoring.
 - This is an initial Node/npm runner, not a general-purpose CI system. Repositories without a test script are reported as unvalidated, not successful.
 
