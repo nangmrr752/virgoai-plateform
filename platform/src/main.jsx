@@ -1,5 +1,6 @@
 import { Overview } from "./overview.jsx";
 import { AgentWorkspace } from "./agents.jsx";
+import { SecurityDashboard } from "./security.jsx";
 import {
   SlidersHorizontal,
   Search,
@@ -1107,6 +1108,11 @@ function App() {
           <Admin {...props} />
         ) : page === "Agents" ? (
           <AgentWorkspace {...props} api={api} />
+        ) : page === "Security" ? (
+          <>
+            <SecurityDashboard {...props} api={api} />
+            <Workspace key={page} {...props} />
+          </>
         ) : (
           <Workspace key={page} {...props} />
         )}

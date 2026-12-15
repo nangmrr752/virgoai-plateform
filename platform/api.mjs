@@ -1,5 +1,6 @@
 import { project, integrations, repository } from "./integrations.mjs";
 import { installAgentRoutes } from "./agents.mjs";
+import { installSecurityRoutes } from "./security.mjs";
 import {
   semanticIndex,
   parseSteps,
@@ -7,7 +8,7 @@ import {
   provision,
   groupRules,
 } from "./capabilities.mjs";
-import { features, available, retrieve, readFeed } from "./features.mjs";
+import { features, available, retrieve, readFeed, readFeedRecords } from "./features.mjs";
 import express from "express";
 import pg from "pg";
 import * as oidc from "openid-client";
@@ -406,6 +407,23 @@ installAgentRoutes({
   available,
   readFeed,
   repository,
+});
+installSecurityRoutes({
+  app,
+  rows,
+  one,
+  pool,
+  check,
+  field,
+  allow,
+  event,
+  upstream,
+  reserveUsage,
+  releaseUsage,
+  estimateTokens,
+  maxResponseTokens: MAX_RESPONSE_TOKENS,
+  available,
+  readFeedRecords,
 });
 app.get("/api/admin", async (req, res) =>
   res.json({
