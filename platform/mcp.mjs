@@ -460,8 +460,35 @@ export async function callApprovedTool(
     team,
   );
   if (!current.length) fail("This MCP tool is no longer approved", 403);
+  const limit = await rows(
+    `select t.daily_limit,
+            (select count(*)::int from mcp_calls c
+              where c.tool_id=t.id and c.team=$2 and c.source='agent'
+                and c.created_at > now() - interval '1 day') used
+       from mcp_tools t where t.id=$1`,
+    tool.mcp.id,
+    team,
+  );
+  if (limit[0]?.daily_limit != null && limit[0].used >= limit[0].daily_limit)
+    fail("This MCP tool reached its daily limit for your workspace", 429);
   validateArguments(tool.parameters, args);
-  const server = tool.mcp.server;
+  return invokeTool(rows, tool.mcp, args, { team, source: "agent" }, env, clients);
+}
+
+/** Record one call to an MCP tool for limits and statistics. */
+async function recordCall(rows, toolId, team, source, ok, ms) {
+  await rows(
+    "insert into mcp_calls(tool_id,team,source,ok,ms) values($1,$2,$3,$4,$5)",
+    toolId,
+    team,
+    source,
+    ok,
+    Math.max(0, Math.round(ms)),
+  );
+}
+
+async function invokeTool(rows, mcp, args, { team, source }, env, clients) {
+  const server = mcp.server;
   if (server.token_env && !env[server.token_env])
     fail("MCP server token is not configured", 503);
   let client = clients.get(server.id);
@@ -473,7 +500,25 @@ export async function callApprovedTool(
     await client.initialize();
     clients.set(server.id, client);
   }
-  return toolResult(await client.callTool(tool.mcp.tool, args));
+  const started = Date.now();
+  let result;
+  try {
+    result = toolResult(await client.callTool(mcp.tool, args));
+  } catch (error) {
+    await recordCall(rows, mcp.id, team, source, false, Date.now() - started);
+    throw error;
+  }
+  await recordCall(rows, mcp.id, team, source, !result?.error, Date.now() - started);
+  return result;
+}
+
+/** Parse an administrator-set daily limit: null for no limit. */
+export function dailyLimit(value) {
+  if (value === null || value === "" || value === undefined) return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 100000)
+    fail("Daily limit must be a whole number from 1 to 100000, or empty", 400);
+  return n;
 }
 
 function publicServer(row, env) {
@@ -520,7 +565,17 @@ export function installMcpRoutes({
       "select s.*,(select max(discovered_at) from mcp_tools where server_id=s.id) discovered_at from mcp_servers s order by name",
     );
     const tools = await rows(
-      "select id,server_id,name,description,annotations,effect,approved,allow_unreviewed_write,schema_hash,discovered_at from mcp_tools order by server_id,name",
+      `select t.id,t.server_id,t.name,t.description,t.input_schema,t.annotations,t.effect,t.approved,
+              t.allow_unreviewed_write,t.daily_limit,t.schema_hash,t.discovered_at,
+              count(c.id) filter (where c.created_at > now() - interval '1 day' and c.source='agent')::int calls_24h,
+              count(c.id) filter (where c.created_at > now() - interval '1 day' and c.source='agent' and not c.ok)::int failures_24h,
+              round(avg(c.ms) filter (where c.created_at > now() - interval '1 day' and c.source='agent'))::int avg_ms_24h,
+              count(c.id) filter (where c.source='agent')::int calls_7d,
+              max(c.created_at) filter (where c.source='agent') last_call_at
+         from mcp_tools t
+         left join mcp_calls c on c.tool_id=t.id and c.created_at > now() - interval '7 days'
+        group by t.id
+        order by t.server_id,t.name`,
     );
     res.json({
       servers: servers.map((row) => ({
@@ -666,25 +721,85 @@ export function installMcpRoutes({
     const approved = body.approved === true;
     const unreviewed =
       body.effect === "write" && body.allow_unreviewed_write === true;
+    const setLimit = Object.hasOwn(body, "daily_limit");
+    const limit = setLimit ? dailyLimit(body.daily_limit) : null;
     const row = await one(
       `update mcp_tools t set approved=$2,effect=$3,allow_unreviewed_write=$4,
+              daily_limit=case when $6 then $7::integer else t.daily_limit end,
               approved_by=case when $2 then $5::integer else null end,
               approved_at=case when $2 then now() else null end
          from mcp_servers s
         where t.id=$1 and s.id=t.server_id
-        returning t.name,s.name server`,
+        returning t.name,s.name server,t.daily_limit`,
       id,
       approved,
       body.effect,
       unreviewed,
       req.user.id,
+      setLimit,
+      limit,
     );
     check(row, "MCP tool not found", 404);
     await event(
       req,
       "Admin",
-      `${approved ? "Approved" : "Unapproved"} MCP tool ${row.server}.${row.name} (${body.effect}${unreviewed ? ", unreviewed writes allowed" : ""})`,
+      `${approved ? "Approved" : "Unapproved"} MCP tool ${row.server}.${row.name} (${body.effect}${unreviewed ? ", unreviewed writes allowed" : ""}, daily limit ${row.daily_limit ?? "none"})`,
     );
     res.json({ ok: true });
+  });
+
+  // A real call made by an administrator to check a tool works. It runs even
+  // for unapproved tools, does not count toward workspace limits, and is audited.
+  app.post("/api/admin/mcp/tools/:id/test", async (req, res) => {
+    const id = Number(req.params.id);
+    check(Number.isSafeInteger(id) && id > 0, "Invalid tool", 400);
+    const row = await one(
+      `select t.id,t.name,t.input_schema,t.effect,s.id server_id,s.name server,s.url,s.token_env
+         from mcp_tools t join mcp_servers s on s.id=t.server_id where t.id=$1`,
+      id,
+    );
+    check(row, "MCP tool not found", 404);
+    const args = req.body?.arguments ?? {};
+    check(
+      args && typeof args === "object" && !Array.isArray(args),
+      "Arguments must be a JSON object",
+      400,
+    );
+    check(JSON.stringify(args).length <= 20000, "Arguments are too large", 400);
+    validateArguments(row.input_schema, args);
+    const started = Date.now();
+    const clients = new Map();
+    let result;
+    try {
+      result = await invokeTool(
+        rows,
+        {
+          id: Number(row.id),
+          tool: row.name,
+          server: {
+            id: Number(row.server_id),
+            name: row.server,
+            url: row.url,
+            token_env: row.token_env,
+          },
+        },
+        args,
+        { team: null, source: "admin_test" },
+        env,
+        clients,
+      );
+    } catch (error) {
+      result = { error: error.public ? error.message : "Tool call failed" };
+    } finally {
+      await Promise.all([...clients.values()].map((client) => client.close()));
+    }
+    const ms = Date.now() - started;
+    await event(
+      req,
+      "Admin",
+      `Test call of MCP tool ${row.server}.${row.name} ${result?.error ? "failed" : "succeeded"} (${row.effect})`,
+      ms,
+    );
+    res.json({ result, ms });
   });
 }

@@ -99,3 +99,34 @@
 .mcp-review small {
   flex-basis: auto !important;
 }
+.mcp-review input.mcp-limit {
+  width: 7em;
+  padding: 4px 8px;
+}
+.mcp-stats {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.mcp-test {
+  flex-basis: 100%;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line, #d0d5dd);
+  border-radius: 8px;
+}
+.mcp-test textarea {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+.mcp-output {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+}
+.mcp-output.bad {
+  color: #b42318;
+}

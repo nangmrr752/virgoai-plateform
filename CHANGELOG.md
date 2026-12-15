@@ -5,6 +5,7 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- MCP tools: an optional daily call limit per workspace, call statistics in Admin, and a test call from Admin to check a tool works.
 - Agents can use approved MCP tools. Administrators approve each tool and mark it read only or able to change data; arguments are validated before each call and every call is audited.
 - Admin → Integrations: register remote MCP servers and discover their tools. Discovered tools are pinned by hash and stay unapproved; agents cannot use them yet.
 - Chat, Knowledge, Coder, Security, Studio, Bots, Agents and Administration workspaces.

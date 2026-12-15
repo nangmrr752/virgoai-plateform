@@ -118,6 +118,8 @@ All routes require Admin unless stated.
 - `POST /api/admin/mcp/servers/:id/delete` and `POST /api/admin/mcp/servers/:id/discover` (step 1)
 - `POST /api/admin/mcp/tools/:id`: approve, effect, allow unreviewed write (step 2)
 - `GET /api/agents/skills` now also lists approved MCP tools for the user's workspace, marked `external` with their `effect` (step 2)
+- `POST /api/admin/mcp/tools/:id` also takes `daily_limit` (1 to 100000, or null for none) (step 3)
+- `POST /api/admin/mcp/tools/:id/test` with `{arguments}`: a real, audited call from Admin (step 3)
 - `GET /api/agents/tools` (Agents module): built-in tools plus approved MCP tools for the user's workspace
 
 ## Security
@@ -141,7 +143,7 @@ All routes require Admin unless stated.
 
 1. **Done.** Migration, server registration API and Admin → Integrations screen with discovery. No agent use yet.
 2. **Done.** Approval, hash pinning, agent editor support and approved tools in runs, with argument validation and a per-call audit event. Write tools are callable only with the explicit "allow without human review" setting.
-3. Per-tool workspace limits, call statistics in Admin, and a dry-run button to test a tool from Admin.
+3. **Done.** Per-tool daily limits for each workspace, call statistics in Admin (last 24 hours and 7 days), and a test call from Admin. The test call is a real call: it is audited, asks for confirmation on write tools, and does not count toward workspace limits.
 4. Later, after durable agent queues: human approval for write tools, and MCP tools in Chat and Studio.
 
 ## Open questions
