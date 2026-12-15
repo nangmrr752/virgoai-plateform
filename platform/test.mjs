@@ -97,6 +97,9 @@ test(
         await wait(100);
       }
     }
+    const securityHeaders = await request("state");
+    assert.equal(securityHeaders.headers.get("x-frame-options"), "DENY");
+    assert.equal(securityHeaders.headers.get("referrer-policy"), "no-referrer");
     assert.equal((await request("admin")).status, 401);
     const login = {
       setup: true,
@@ -124,6 +127,12 @@ test(
     };
     assert.equal((await request("admin/user", member, admin)).status, 200);
     const user = await session(member);
+    const invalidLogin = { email: "throttle@example.org", password: "not-a-valid-password" };
+    for (let attempt = 0; attempt < 10; attempt++)
+      assert.equal((await request("signin", invalidLogin)).status, 401);
+    assert.equal((await request("signin", invalidLogin)).status, 429);
+    // A throttled account must not prevent a different valid account from signing in.
+    assert.equal((await request("signin", member)).status, 200);
     assert.equal(
       await (await request("voice/speech", { text: "hello" }, user)).text(),
       "audio",

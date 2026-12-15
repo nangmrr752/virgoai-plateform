@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "hardening/**"
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  platform:
+    name: Platform build and integration tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: virgo
+          POSTGRES_PASSWORD: virgo_test_password
+          POSTGRES_DB: virgo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U virgo -d virgo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - name: Install dependencies
+        working-directory: platform
+        run: npm ci
+      - name: Build frontend
+        working-directory: platform
+        run: npm run build
+      - name: Run PostgreSQL integration tests
+        working-directory: platform
+        env:
+          TEST_DATABASE_URL: postgres://virgo:virgo_test_password@127.0.0.1:5432/virgo_test
+        run: npm test
+      - name: Audit production dependencies
+        working-directory: platform
+        run: npm audit --omit=dev --audit-level=high
+
+  coder-executor:
+    name: Coder executor security tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run executor unit tests
+        working-directory: coder-executor
+        run: npm test
+
+  helm:
+    name: Helm chart validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Lint chart
+        run: helm lint platform/helm
+      - name: Render chart
+        run: helm template virgo platform/helm --set-string image=virgo:test
