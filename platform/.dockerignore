@@ -8,3 +8,7 @@
 !features.mjs
 !capabilities.mjs
 !integrations.mjs
+!agents.mjs
+!security.mjs
+!migrate.mjs
+!migrations/**
