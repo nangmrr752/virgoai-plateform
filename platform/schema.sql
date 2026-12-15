@@ -195,3 +195,13 @@ CREATE TABLE IF NOT EXISTS security_triage(
   created_at timestamptz not null default now()
 );
 CREATE INDEX IF NOT EXISTS security_triage_incident ON security_triage(incident_id,id DESC);
+
+CREATE TABLE IF NOT EXISTS security_feed_runs(
+  source text primary key,
+  status text not null check(status in ('ok','failed','disabled')),
+  last_attempt timestamptz not null default now(),
+  last_success timestamptz,
+  records_read integer not null default 0,
+  new_events integer not null default 0,
+  error text
+);
