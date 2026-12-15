@@ -1040,6 +1040,11 @@ server.requestTimeout = 190000;
 server.maxRequestsPerSocket = 1000;
 
 let shuttingDown = false;
+let poolShutdown;
+function endPool() {
+  if (!poolShutdown) poolShutdown = pool.end();
+  return poolShutdown;
+}
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -1054,7 +1059,7 @@ function shutdown(signal) {
   forceTimer.unref();
   server.close(async (error) => {
     clearTimeout(forceTimer);
-    await pool.end();
+    await endPool();
     if (error) {
       console.error("HTTP server shutdown error:", error.message);
       process.exitCode = 1;
