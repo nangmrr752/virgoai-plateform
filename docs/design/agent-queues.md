@@ -1,6 +1,6 @@
 # Design: durable agent queues
 
-Status: **Proposed**, for review.
+Status: **Step 1 implemented** (queue, worker, recovery and cancel). Step 2 (approvals) is proposed.
 
 ## Summary
 
@@ -73,7 +73,7 @@ returning *;
 
 `for update skip locked` means two workers never claim the same run. That matters once there are several replicas. While running, the worker extends the lease every 20 seconds.
 
-- **Wake-up:** `pg_notify('agent_runs', id)` when a run is queued or approved, plus a 5-second poll in case a notification is missed.
+- **Wake-up:** the process that queues a run wakes its own worker at once, and every worker also checks for queued runs every 5 seconds. (`pg_notify` can replace the poll when there are several replicas.)
 - **Concurrency:** at most `AGENT_WORKERS` runs at once per process, 4 by default, and still one active run per user. The per-user rule becomes a check in the database (`not exists (... status in ('running','waiting_approval') and person=$1)`) instead of the in-memory `Set`.
 - **Recovery:** at start-up, and every minute, a run whose lease ended goes back to `queued` if it hasn't started a tool call. Otherwise it fails, as described above. After 3 attempts it fails with "Run could not be completed".
 - **Shutdown:** on SIGTERM the worker stops claiming work, waits up to 30 seconds for runs in progress, then leaves the rest for recovery.
@@ -94,7 +94,7 @@ Approvals expire after 24 hours. The run then fails with "Approval expired". All
 
 ### Token budgets
 
-The reservation made when a run starts is saved on the run (`reservation_id`) and is freed when the run reaches a final state, or when it starts waiting for approval. Continuing after approval makes a new reservation. That way a run waiting overnight doesn't hold a workspace's budget.
+A worker makes a token reservation each time it starts working on a run and frees it when it stops: when the run reaches a final state, when it starts waiting for approval, or when the process stops (an unreleased reservation also expires on its own). Continuing after approval makes a new reservation. That way a run waiting overnight doesn't hold a workspace's budget.
 
 ### Delegation
 
@@ -114,7 +114,6 @@ alter table agent_runs
   add column lease_until timestamptz,
   add column not_before timestamptz not null default now(),
   add column active_ms integer not null default 0,
-  add column reservation_id text,
   add column cancel_requested boolean not null default false,
   add column tool_in_progress boolean not null default false;
 create index agent_runs_queue on agent_runs(id) where status='queued';
@@ -137,11 +136,11 @@ create index agent_approvals_pending on agent_approvals(run_id) where status='pe
 alter table agents add column require_approval boolean not null default false;
 ```
 
-Rows that are `running` when the migration runs are marked `failed` with "Interrupted by upgrade".
+Rows that are `queued` or `running` when the migration runs are marked `failed` with "Interrupted by upgrade". Step 1 adds `messages` through `tool_in_progress` to `agent_runs`; `agent_approvals` and `agents.require_approval` come with step 2.
 
 ### API
 
-- `POST /api/agents/:id/run` stores the run and returns `202 {id, status:"queued"}`. With `?wait=30` it waits up to 30 seconds and returns the finished run if it ends in time. The current UI uses this, so quick runs look the same as now.
+- `POST /api/agents/:id/run` stores the run, waits up to `wait` seconds (0 to 30, default 30) and returns the finished run if it ends in time: `200` when it succeeded, `502` when it failed, `409` when it was cancelled. Otherwise it returns `202 {id, status}` and the client follows the run. Quick runs look the same as before.
 - `GET /api/agents/runs/:runId`: the run's status, answer, trace and pending approval (owner only).
 - `POST /api/agents/runs/:runId/cancel`: sets `cancel_requested`. The worker checks it between steps and stops the run as `cancelled`.
 - `GET /api/agents/approvals`: pending approvals the user can decide.
@@ -175,7 +174,7 @@ Rows that are `running` when the migration runs are marked `failed` with "Interr
 
 ## Delivery plan
 
-1. **Queue and worker.** Migration, worker with leases and recovery, the new run endpoints, `?wait=30`, cancel, and the status in the run panel. No approvals yet.
+1. **Done.** **Queue and worker.** Migration, worker with leases and recovery, the new run endpoints, `?wait=30`, cancel, and the status in the run panel. No approvals yet.
 2. **Approvals.** `agent_approvals`, the approval rules above, the approval card and count, and the agent's **Require approval** setting. Write tools without "Allow without human review" become usable with approval. This completes MCP step 4 for Agents.
 3. **Later:** Chat and Studio use the same queue for tool calls; scheduled runs; streaming.
 

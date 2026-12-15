@@ -407,7 +407,7 @@ const allow = (mod) => (req, res, next) => {
 app.use("/api/admin", allow("Admin"));
 integrations(app, allow, event);
 installMcpRoutes({ app, rows, one, check, event });
-installAgentRoutes({
+const agentQueue = installAgentRoutes({
   app,
   rows,
   one,
@@ -425,6 +425,18 @@ installAgentRoutes({
   available,
   readFeed,
   repository,
+  loadUser: async (id) => {
+    const user = await one(
+      "select id,email,role,team from people where id=$1 and role!='disabled'",
+      id,
+    );
+    if (user) {
+      user.modules = access(user.role);
+      user.project = project(user);
+      user.feeds = user.team === "General" ? available(user.modules) : [];
+    }
+    return user;
+  },
 });
 installSecurityRoutes({
   app,
@@ -1051,6 +1063,8 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.info("Virgo API shutting down:", signal);
+  // Stop claiming agent runs; unfinished ones are recovered after restart.
+  const workersDone = agentQueue.stopWorker(30000);
   const forceTimer = setTimeout(() => {
     console.error("Graceful shutdown deadline reached; closing remaining connections.");
     server.closeAllConnections();
@@ -1061,6 +1075,7 @@ function shutdown(signal) {
   forceTimer.unref();
   server.close(async (error) => {
     clearTimeout(forceTimer);
+    await workersDone;
     await endPool();
     if (error) {
       console.error("HTTP server shutdown error:", error.message);

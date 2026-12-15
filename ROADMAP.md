@@ -13,7 +13,7 @@ This page lists the work that is still outstanding in each area. For what is alr
 | Access | Multi-workspace membership, SCIM provisioning, direct LDAP |
 | Coder | Multi-file transactions, pull requests and merge |
 | Security | Alert routing, SIEM export, retention automation, SLA management, approved remediation execution |
-| Studio, Bots and Agents | Branching workflow canvas, durable agent queues and approvals ([design](docs/design/agent-queues.md)), external channels |
+| Studio, Bots and Agents | Branching workflow canvas, tool-call approvals on the agent queue ([design](docs/design/agent-queues.md)), external channels |
 | Voice | Duplex streaming, verified Khmer model quality |
 | Analytics | Exact tokenization without provider usage metadata, external audit forwarding |
 | Operations | Shared-state admission control, multi-replica high availability, off-site backup export automation, recovery drills |

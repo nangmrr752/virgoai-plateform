@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { BrainCircuit as Bot, Plus, Play, Save, Archive, Brain, History, Wrench, Trash2, ArrowLeft, RefreshCw } from "lucide-react";
 import "./agents.css";
 
+const FINISHED = new Set(["succeeded", "failed", "cancelled"]);
+const STATUS_LABEL = { queued: "Queued", running: "Running", waiting_approval: "Waiting for approval" };
+
 export function AgentWorkspace({ user, org, fail, api }) {
   const [agents, setAgents] = useState([]);
   const [skills, setSkills] = useState([]);
@@ -119,12 +122,32 @@ export function AgentWorkspace({ user, org, fail, api }) {
       const response = await api("agents/" + selected.id + "/run", { prompt });
       setResult(response);
       setPrompt("");
+      if (!FINISHED.has(response.status)) await follow(response.id);
       await loadRuns(selected.id);
       await loadMemories(selected.id, selected.memory_enabled);
     } catch (error) {
       fail(error);
     } finally {
       setLoading(false);
+    }
+  }
+
+  // Runs continue on the server; keep showing progress until they finish.
+  async function follow(id) {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const run = await api("agents/runs/" + id);
+      setResult(run);
+      if (FINISHED.has(run.status)) return run;
+    }
+  }
+
+  async function cancelRun() {
+    if (!result?.id) return;
+    try {
+      setResult(await api("agents/runs/" + result.id + "/cancel", {}));
+    } catch (error) {
+      fail(error);
     }
   }
 
@@ -150,6 +173,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
       error: run.error,
     });
     setTab("run");
+    if (!FINISHED.has(run.status)) follow(run.id).then(() => loadRuns(run.agent_id ?? selected.id)).catch(fail);
   }
 
   if (showEditor) {
@@ -330,9 +354,17 @@ export function AgentWorkspace({ user, org, fail, api }) {
                   {result?.id && <small className="right">Run #{result.id}</small>}
                 </div>
                 {!result && <p className="muted">Agent output and tool activity will appear here.</p>}
+                {result && !FINISHED.has(result.status || "succeeded") && (
+                  <div className="row wrap agent-status" role="status">
+                    <span className="tag">{STATUS_LABEL[result.status] || result.status}</span>
+                    <small className="muted">The run continues on the server, even if you leave this page.</small>
+                    <button type="button" className="right" onClick={cancelRun}>Cancel run</button>
+                  </div>
+                )}
+                {result?.status === "cancelled" && <p className="muted">Run cancelled.</p>}
                 {result?.status === "failed" && <p role="alert">{result.error || "Run failed."}</p>}
                 {result?.answer && <pre className="agent-answer">{result.answer}</pre>}
-                {result && (
+                {result && FINISHED.has(result.status || "succeeded") && (
                   <>
                     <small>{Number(result.input_tokens || 0).toLocaleString()} input · {Number(result.output_tokens || 0).toLocaleString()} output tokens {result.estimated ? "· estimated" : "· provider reported"}</small>
                     {!!(result.tool_trace || []).length && (

@@ -165,6 +165,7 @@ test(
         STT_MODEL: "asr",
         TTS_MODEL: "tts",
         SETUP_KEY: key,
+        AGENT_RECOVERY_MS: "300",
         PGOPTIONS: "-c search_path=" + schema,
         DATABASE_URL: process.env.TEST_DATABASE_URL,
       },
@@ -189,7 +190,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -310,6 +311,46 @@ test(
     assert.equal(delegatedRuns.length, 1);
     assert.equal(Number(delegatedRuns[0].parent_run), Number(delegation.id));
     assert.equal(delegatedRuns[0].status, "succeeded");
+
+    // Durable queue: start without waiting, follow the run, cancel and recover.
+    const waitForRun = async (id) => {
+      for (let i = 0; i < 100; i++) {
+        const run = await (await request("agents/runs/" + id, null, user)).json();
+        if (["succeeded", "failed", "cancelled"].includes(run.status)) return run;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw Error("run did not finish");
+    };
+    const queuedResponse = await request("agents/" + memoryAgent.id + "/run?wait=0", { prompt: "plain question" }, user);
+    assert.equal(queuedResponse.status, 202);
+    const queuedRun = await queuedResponse.json();
+    assert.ok(["queued", "running"].includes(queuedRun.status));
+    const finishedRun = await waitForRun(queuedRun.id);
+    assert.equal(finishedRun.status, "succeeded");
+    assert.equal(finishedRun.answer, "Child agent completed the task.");
+    assert.equal((await request("agents/runs/" + queuedRun.id, null, admin)).status, 404, "runs are private");
+    assert.equal((await request("agents/runs/" + queuedRun.id + "/cancel", {}, user)).status, 409);
+    const me = (await (await request("state", null, user)).json()).user;
+    const insertRun = async (fields) =>
+      Number((await db.query(
+        `insert into agent_runs(agent_id,person,team,status,prompt,model,lease_until,attempts,tool_in_progress)
+         values($1,$2,'General',$3,$4,'local',$5,$6,$7) returning id`,
+        [memoryAgent.id, me.id, fields.status, fields.prompt, fields.lease ?? null, fields.attempts ?? 0, fields.tool ?? false],
+      )).rows[0].id);
+    const midTool = await insertRun({ status: "running", prompt: "plain question", lease: new Date(Date.now() - 1000), attempts: 1, tool: true });
+    const blocked = await request("agents/" + memoryAgent.id + "/run?wait=0", { prompt: "plain question" }, user);
+    assert.equal(blocked.status, 429, "one active run per user");
+    const interrupted = await waitForRun(midTool);
+    assert.equal(interrupted.status, "failed");
+    assert.equal(interrupted.error, "Interrupted during a tool call");
+    const crashed = await insertRun({ status: "running", prompt: "plain question", lease: new Date(Date.now() - 1000), attempts: 1 });
+    const resumed = await waitForRun(crashed);
+    assert.equal(resumed.status, "succeeded", "a run interrupted outside a tool call is retried");
+    assert.equal((await db.query("select attempts from agent_runs where id=$1", [crashed])).rows[0].attempts, 2);
+    const waiting = await insertRun({ status: "queued", prompt: "plain question" });
+    await db.query("update agent_runs set not_before=now()+interval '1 hour' where id=$1", [waiting]);
+    const cancelled = await (await request("agents/runs/" + waiting + "/cancel", {}, user)).json();
+    assert.equal(cancelled.status, "cancelled");
 
     const incidentInsert = await db.query(
       `insert into security_incidents(
