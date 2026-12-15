@@ -125,3 +125,73 @@ CREATE TABLE IF NOT EXISTS agent_memories(
   unique(agent_id,person,memory_key)
 );
 CREATE INDEX IF NOT EXISTS agent_memories_person ON agent_memories(agent_id,person,updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS security_incidents(
+  id bigserial primary key,
+  team text not null references teams(name),
+  group_key text not null,
+  source text not null,
+  title text not null,
+  severity text not null check(severity in ('critical','high','medium','low','info')),
+  status text not null default 'open'
+    check(status in ('open','triaged','awaiting_approval','resolved','closed')),
+  summary text not null default '',
+  occurrence_count integer not null default 0 check(occurrence_count >= 0),
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  created_by int references people(id),
+  assigned_to int references people(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+CREATE INDEX IF NOT EXISTS security_incidents_team_status ON security_incidents(team,status,updated_at DESC);
+CREATE INDEX IF NOT EXISTS security_incidents_team_severity ON security_incidents(team,severity,last_seen DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS security_incidents_open_group
+  ON security_incidents(team,group_key)
+  WHERE status IN ('open','triaged','awaiting_approval');
+
+CREATE TABLE IF NOT EXISTS security_events(
+  id bigserial primary key,
+  team text not null references teams(name),
+  incident_id bigint references security_incidents(id) on delete set null,
+  source text not null,
+  fingerprint text not null,
+  occurred_at timestamptz,
+  severity text not null check(severity in ('critical','high','medium','low','info')),
+  category text not null,
+  summary text not null,
+  message text not null,
+  resource jsonb not null default '{}'::jsonb,
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  unique(team,source,fingerprint)
+);
+CREATE INDEX IF NOT EXISTS security_events_team_dates ON security_events(team,occurred_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS security_events_incident ON security_events(incident_id,id DESC);
+
+CREATE TABLE IF NOT EXISTS security_incident_events(
+  incident_id bigint not null references security_incidents(id) on delete cascade,
+  event_id bigint not null unique references security_events(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key(incident_id,event_id)
+);
+
+CREATE TABLE IF NOT EXISTS security_triage(
+  id bigserial primary key,
+  incident_id bigint not null references security_incidents(id) on delete cascade,
+  team text not null references teams(name),
+  created_by int not null references people(id),
+  model text not null,
+  summary text not null,
+  root_cause text not null,
+  recommendation text not null,
+  confidence numeric(4,3) not null default 0.5 check(confidence >= 0 and confidence <= 1),
+  evidence jsonb not null default '[]'::jsonb,
+  status text not null default 'pending_approval'
+    check(status in ('pending_approval','approved','rejected')),
+  decided_by int references people(id),
+  decided_at timestamptz,
+  created_at timestamptz not null default now()
+);
+CREATE INDEX IF NOT EXISTS security_triage_incident ON security_triage(incident_id,id DESC);
