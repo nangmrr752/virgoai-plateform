@@ -9,6 +9,67 @@ export function available(modules, env = process.env) {
     (k) => modules.includes(feeds[k][0]) && env[feeds[k][1] + "_URL"],
   );
 }
+function redactFeedValue(value) {
+  return String(value ?? "")
+    .replace(
+      /(password|token|secret|authorization|api[_ -]?key)\\s*[:=]\\s*[^\\s,;]+/gi,
+      "$1=[redacted]",
+    )
+    .slice(0, 12000);
+}
+
+export async function readFeedRecords(name, env = process.env) {
+  const definition = feeds[name];
+  if (!definition || !["Kubernetes", "Elasticsearch"].includes(name))
+    throw Error("Unsupported structured feed");
+  const [, key, accept] = definition;
+  const url = new URL(env[key + "_URL"]);
+  if (url.protocol !== "https:" || url.username || url.password)
+    throw Error("Invalid feed");
+  const token = env[key + "_TOKEN"];
+  const response = await fetch(url, {
+    redirect: "error",
+    signal: AbortSignal.timeout(12000),
+    headers: {
+      Accept: accept,
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+  });
+  if (!response.ok) throw Error("Feed unavailable");
+  let body = "";
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    body += chunk;
+    if (body.length > 2000000) throw Error("Feed too large");
+  }
+  const data = JSON.parse(body);
+  if (name === "Kubernetes") {
+    if (!Array.isArray(data.items)) throw Error("Invalid Kubernetes event response");
+    return data.items.slice(0, 100).map((item) => ({
+      timestamp: item.lastTimestamp || item.eventTime || item.firstTimestamp || item.metadata?.creationTimestamp || null,
+      level: redactFeedValue(item.type || "Normal").slice(0, 80),
+      category: redactFeedValue(item.reason || "KubernetesEvent").slice(0, 120),
+      message: redactFeedValue(item.message || "Kubernetes event without a message"),
+      resource: {
+        namespace: redactFeedValue(item.metadata?.namespace || item.involvedObject?.namespace || ""),
+        kind: redactFeedValue(item.involvedObject?.kind || ""),
+        name: redactFeedValue(item.involvedObject?.name || ""),
+      },
+    }));
+  }
+  const hits = data.hits?.hits;
+  if (!Array.isArray(hits)) throw Error("Invalid Elasticsearch response");
+  return hits.slice(0, 100).map(({ _source: source = {} }) => ({
+    timestamp: source["@timestamp"] || null,
+    level: redactFeedValue(source.level || source.severity || "info").slice(0, 80),
+    category: redactFeedValue(source.service?.name || source.service || source.logger || "ApplicationLog").slice(0, 120),
+    message: redactFeedValue(source.message || "Log record without a message"),
+    resource: {
+      service: redactFeedValue(source.service?.name || source.service || ""),
+      host: redactFeedValue(source.host?.name || ""),
+    },
+  }));
+}
+
 export async function readFeed(name, env = process.env) {
   const [, key, accept] = feeds[name];
   const url = new URL(env[key + "_URL"]);
