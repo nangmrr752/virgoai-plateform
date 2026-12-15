@@ -11,4 +11,5 @@
 !agents.mjs
 !security.mjs
 !migrate.mjs
+!migrations/
 !migrations/**
