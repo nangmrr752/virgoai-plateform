@@ -15,6 +15,21 @@ const GITLAB_URL = (process.env.CODER_GITLAB_URL || "https://gitlab.com").replac
 const MAX_BODY = 1_000_000;
 const MAX_LOG = 12_000;
 const TIMEOUT = 60_000;
+const ALLOWED_REPOS = new Set(
+  (process.env.CODER_ALLOWED_REPOS || "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean),
+);
+const ALLOWED_BRANCH_PREFIXES = (process.env.CODER_ALLOWED_BRANCH_PREFIXES || "virgo/")
+  .split(",")
+  .map((value) => value.trim())
+  .filter(Boolean);
+const MAX_ACTIVE_JOBS = Math.max(
+  1,
+  Math.min(8, Number.parseInt(process.env.CODER_EXECUTOR_MAX_JOBS || "2", 10) || 2),
+);
+let activeJobs = 0;
 
 function equalSecret(a, b) {
   const x = Buffer.from(String(a || ""));
@@ -81,9 +96,17 @@ function repoUrl(repo, source) {
   }
   throw new Error("Unsupported repository provider.");
 }
-function validBranch(branch) {
+export function validBranch(branch) {
   return typeof branch === "string" && branch.length <= 100 &&
     /^[\w./-]+$/.test(branch) && !branch.includes("..") && !branch.startsWith("-") && !branch.startsWith("/") && !branch.endsWith("/");
+}
+
+export function assertAllowedTarget({ repo, source, branch } = {}) {
+  const key = String(source || "").toLowerCase() + ":" + String(repo || "").toLowerCase();
+  if (!ALLOWED_REPOS.has(key))
+    throw new Error("Repository is not on the executor allowlist.");
+  if (!validBranch(branch) || !ALLOWED_BRANCH_PREFIXES.some((prefix) => branch.startsWith(prefix)))
+    throw new Error("Branch is outside the executor allowlist.");
 }
 export async function applyChanges(workspace, changes) {
   for (const change of changes) {
@@ -104,9 +127,9 @@ export async function applyChanges(workspace, changes) {
     await fs.writeFile(destination, change.content, { encoding: "utf8", flag: "w" });
   }
 }
-async function validate(body) {
+async function validate(body, { signal } = {}) {
   const { repo, source, branch, changes } = body || {};
-  if (!validBranch(branch)) throw new Error("Invalid base branch.");
+  assertAllowedTarget({ repo, source, branch });
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > 30) throw new Error("Send 1–30 changed files.");
   const url = repoUrl(repo, source);
   const auth = gitAuth(source);
@@ -123,7 +146,7 @@ async function validate(body) {
       GIT_USERNAME: auth.username,
       GIT_PASSWORD: auth.password,
     };
-    const clone = await run("git", ["clone", "--depth", "1", "--single-branch", "--branch", branch, url, path.join(workspace, "repo")], { cwd: workspace, env });
+    const clone = await run("git", ["clone", "--depth", "1", "--single-branch", "--branch", branch, url, path.join(workspace, "repo")], { cwd: workspace, env, signal });
     // Never let a token git echoed back reach the error text.
     if (clone.code !== 0) throw new Error(`Git clone failed: ${redact(clone.stderr, auth.password).slice(-2000)}`);
     const project = path.join(workspace, "repo");
@@ -140,17 +163,24 @@ async function validate(body) {
     // Dependency installation occurs in an ephemeral container with no credentials mounted. It may need
     // network access for package downloads; actual tests run in a separate no-network container.
     const install = await run("docker", [
-      "run", "--rm", "--network=bridge", "--memory=1g", "--cpus=2", "--pids-limit=256",
+      "run", "--rm", "--network=bridge", "--read-only", "--user=1000:1000",
+      "--cap-drop=ALL", "--security-opt=no-new-privileges",
+      "--memory=1g", "--memory-swap=1g", "--cpus=2", "--pids-limit=128",
+      "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m",
+      "-e", "npm_config_cache=/tmp/npm-cache",
       "-v", `${project}:/workspace`, "-w", "/workspace", "node:22-alpine",
       "npm", ...installArgs,
-    ], { cwd: project });
+    ], { cwd: project, signal });
     if (install.code !== 0) return { ok: false, exitCode: install.code, command: `npm ${installArgs.join(" ")}`, stdout: install.stdout, stderr: install.stderr, durationMs: Date.now() - started };
     // Run only the repository-declared test script, without network, secrets, or Docker socket access.
     const test = await run("docker", [
-      "run", "--rm", "--network=none", "--memory=1g", "--cpus=2", "--pids-limit=256",
+      "run", "--rm", "--network=none", "--read-only", "--user=1000:1000",
+      "--cap-drop=ALL", "--security-opt=no-new-privileges",
+      "--memory=1g", "--memory-swap=1g", "--cpus=2", "--pids-limit=128",
+      "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m",
       "-v", `${project}:/workspace`, "-w", "/workspace", "node:22-alpine",
       "npm", "test",
-    ], { cwd: project });
+    ], { cwd: project, signal });
     return {
       ok: test.code === 0,
       exitCode: test.code,
