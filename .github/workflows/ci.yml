@@ -49,6 +49,8 @@ jobs:
       - name: Build frontend
         working-directory: platform
         run: npm run build
+      - name: Build runtime Docker image
+        run: docker build -f platform/Dockerfile -t virgo:ci platform
       - name: Run PostgreSQL integration tests
         working-directory: platform
         env:
