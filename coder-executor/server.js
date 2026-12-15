@@ -152,6 +152,10 @@ async function validate(body, { signal } = {}) {
     const project = path.join(workspace, "repo");
     await fs.rm(askpass, { force: true });
     await applyChanges(project, changes);
+    // The sandbox runs as UID 1000; make the disposable clone writable by that UID.
+    const ownership = await run("chown", ["-R", "1000:1000", project], { cwd: workspace });
+    if (ownership.code !== 0)
+      throw new Error("Could not prepare the repository for non-root sandbox execution.");
     const packagePath = path.join(project, "package.json");
     let pkg;
     try { pkg = JSON.parse(await fs.readFile(packagePath, "utf8")); } catch { throw new Error("This first executor version validates Node.js projects with package.json only; no tests were run."); }
@@ -167,7 +171,7 @@ async function validate(body, { signal } = {}) {
       "--cap-drop=ALL", "--security-opt=no-new-privileges",
       "--memory=1g", "--memory-swap=1g", "--cpus=2", "--pids-limit=128",
       "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m",
-      "-e", "npm_config_cache=/tmp/npm-cache",
+      "-e", "HOME=/tmp", "-e", "npm_config_cache=/tmp/npm-cache",
       "-v", `${project}:/workspace`, "-w", "/workspace", "node:22-alpine",
       "npm", ...installArgs,
     ], { cwd: project, signal });
@@ -178,6 +182,7 @@ async function validate(body, { signal } = {}) {
       "--cap-drop=ALL", "--security-opt=no-new-privileges",
       "--memory=1g", "--memory-swap=1g", "--cpus=2", "--pids-limit=128",
       "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m",
+      "-e", "HOME=/tmp",
       "-v", `${project}:/workspace`, "-w", "/workspace", "node:22-alpine",
       "npm", "test",
     ], { cwd: project, signal });
