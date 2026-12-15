@@ -30,7 +30,7 @@ Use an HTTPS reverse proxy for remote access. Set ORIGIN to the exact external U
 
 ## Feature boundaries
 
-Chat streams Markdown, saves threads and retrieves up to five passages from selected or accessible documents. Coder reviews submitted code. Security summarizes pasted redacted logs. Coder also provides a local JavaScript scratchpad. Studio chains up to five conditional prompts. Legacy workflows separated by a line containing three hyphens still run. Each stage receives the original input and previous output. Bots run a single shared instruction. Agents provide workspace-scoped specialist instructions, bounded tool calls, private per-user memory, run history and optional one-level delegation. Tool permissions are checked again for each user at execution time. The dashboard counts seven days of recorded actions including failures. The admin activity view is a recent change list.
+Chat streams Markdown, saves threads and retrieves up to five passages from selected or accessible documents. Coder reviews submitted code. Security provides scheduled read-only Kubernetes and Elasticsearch ingestion, deduplicated events, severity-based incident grouping, evidence timelines, AI-generated triage and administrator approval records, alongside the original manual log-analysis workflow. Coder also provides a local JavaScript scratchpad. Studio chains up to five conditional prompts. Legacy workflows separated by a line containing three hyphens still run. Each stage receives the original input and previous output. Bots run a single shared instruction. Agents provide workspace-scoped specialist instructions, bounded tool calls, private per-user memory, run history and optional one-level delegation. Tool permissions are checked again for each user at execution time. The dashboard counts seven days of recorded actions including failures. The admin activity view is a recent change list.
 
 Before production, validate SSO with the target identity provider, provision least-privilege database credentials, manage secrets, implement backup and restore drills, abuse controls, retention, external audit forwarding and operational monitoring. Stored prompts and documents are plaintext in PostgreSQL. The audit table rejects normal application UPDATE and DELETE operations through a database trigger, but a database owner or superuser can still alter or remove it; forward audit events to a separately controlled system for tamper resistance. Startup applies additive schema changes. No shared tenancy or rollback migrations yet.
 
@@ -66,6 +66,18 @@ Each execution creates a persistent run record with status, model, input/output 
 
 Agent instructions, prompts, answers, run traces and personal memories are stored in PostgreSQL in plaintext, just like other platform content. Restrict database access and backups, avoid secrets and sensitive personal information, and use synthetic data while evaluating. A tool failure is returned to the model as a bounded error result; verify important conclusions and actions independently.
 
+## DevOps security operations
+
+The Security workspace now includes an incident operations dashboard in addition to the original manual analysis interface. When `KUBE_EVENTS_URL` and/or `ELASTIC_LOGS_URL` are configured, the API performs an initial synchronization shortly after startup and polls every 60 seconds. A General-workspace administrator can also request a manual synchronization. PostgreSQL advisory locking prevents overlapping pollers when more than one API instance is running.
+
+The feeds must be private HTTPS endpoints with read-only access. Redirects are rejected, responses are limited to 2 MB, and at most 100 records per source are processed on each poll. The structured importer stores a bounded set of fields and masks common credential patterns before persistence. Redaction is heuristic, not a guarantee; keep upstream permissions narrow and do not send sensitive logs during alpha evaluation.
+
+Events are fingerprinted to suppress duplicate records. High- and critical-severity events are grouped into active incidents using normalized source and message signatures. Severity classification uses deterministic keyword rules and should be reviewed against your own log conventions. Incident events and records are retained in PostgreSQL until your administrators implement a retention policy.
+
+An authorized Security user can ask the configured Security model (or the Chat model fallback) to generate an evidence-based triage recommendation. The request includes a bounded set of incident events and is counted against the workspace token budget. Triage stores its summary, likely cause, recommendation, confidence and validated evidence event IDs. Administrators can approve or reject the recommendation, and can resolve or reopen an incident. **Approval is a governance record only: this workflow does not run commands, change Kubernetes resources, modify deployments or execute remediation.**
+
+This is an early incident workflow, not a full SIEM or durable event pipeline. It does not yet provide alert routing, external SIEM export, retention automation, incident assignment/SLA management, or remediation execution. Security events, incident details and AI triage are stored in PostgreSQL; protect the database and backups accordingly. The feed poller runs in the API process. The current Helm chart remains a single-replica deployment, although the advisory lock avoids duplicate polling if temporarily scaled.
+
 ## Tests
 
 With Node 22.23+ or 24, run `npm ci` and `npm run build`. Set TEST_DATABASE_URL to a dedicated disposable PostgreSQL database and run `npm test`. The suite creates and drops a random schema and uses a simulated streaming model. Without this variable the integration test is skipped.
@@ -96,7 +108,7 @@ This branch is a development preview covering parts of the v2.1–v3.0 plan. It 
 | Knowledge | Browser extraction for text PDFs and DOCX, lexical ranking, optional pgvector search, source section labels | OCR, synchronization |
 | Access | Role audience for documents and bots, optional OIDC group mapping and first-login provisioning | Multi-workspace membership, SCIM, direct LDAP |
 | Coder | Local JavaScript tests, scoped file edits, executor builds and static screenshots | Multi-file transactions, PRs and merge |
-| Security | Manual Kubernetes events and Elasticsearch message import | Continuous ingestion, incidents and reports |
+| Security | Scheduled read-only Kubernetes/Elasticsearch ingestion, deduplicated events, incident grouping, evidence timelines, AI triage and administrator approval records | Alert routing, SIEM export, retention automation, SLA management and approved remediation execution |
 | Studio, Bots and Agents | Conditional prompt workflows, published assistants, specialist agent definitions, bounded tools, personal memory, run history and one-level delegation | Branching canvas, durable agent queues, approvals, external channels |
 | Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
 | Analytics | 7/30/90-day activity reports, module filters, monthly workspace token budgets, model usage and audit CSV export | Exact tokenization without provider usage metadata, external audit forwarding |
