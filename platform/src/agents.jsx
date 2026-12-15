@@ -18,6 +18,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
   const [showEditor, setShowEditor] = useState(false);
   const [editingId, setEditingId] = useState("");
   const [tab, setTab] = useState("run");
+  const [approvals, setApprovals] = useState([]);
   const canBuild = user.modules.includes("Studio");
   const models = useMemo(
     () => [...new Set([org.models?.Chat, ...(org.models?.choices || [])].filter(Boolean))],
@@ -49,10 +50,26 @@ export function AgentWorkspace({ user, org, fail, api }) {
     }
   }
 
+  const loadApprovals = () => api("agents/approvals").then(setApprovals).catch(fail);
+
   useEffect(() => {
     api("agents").then(setAgents).catch(fail);
     api("agents/skills").then(setSkills).catch(fail);
+    loadApprovals();
   }, []);
+
+  async function decide(approval, decision) {
+    try {
+      await api("agents/approvals/" + approval.id, { decision });
+      await loadApprovals();
+      if (result?.id === approval.run_id || result?.approval?.id === approval.id) {
+        setResult({ ...result, status: "queued", approval: undefined });
+        follow(result.id).then(() => selected && loadRuns(selected.id)).catch(fail);
+      }
+    } catch (error) {
+      fail(error);
+    }
+  }
 
   function choose(agent) {
     setSelected(agent);
@@ -82,6 +99,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
     data.tools = form.getAll("tool");
     data.memory_enabled = form.has("memory_enabled");
     data.allow_delegation = form.has("allow_delegation");
+    data.require_approval = form.has("require_approval");
     data.max_tool_rounds = Number(data.max_tool_rounds || 3);
     try {
       const saved = await api(
@@ -122,7 +140,8 @@ export function AgentWorkspace({ user, org, fail, api }) {
       const response = await api("agents/" + selected.id + "/run", { prompt });
       setResult(response);
       setPrompt("");
-      if (!FINISHED.has(response.status)) await follow(response.id);
+      if (!FINISHED.has(response.status) && response.status !== "waiting_approval") await follow(response.id);
+      await loadApprovals();
       await loadRuns(selected.id);
       await loadMemories(selected.id, selected.memory_enabled);
     } catch (error) {
@@ -138,7 +157,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       const run = await api("agents/runs/" + id);
       setResult(run);
-      if (FINISHED.has(run.status)) return run;
+      if (FINISHED.has(run.status) || run.status === "waiting_approval") return run;
     }
   }
 
@@ -237,7 +256,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
                     defaultChecked={(current?.tools || []).includes(skill.name)}
                   />
                   <span>
-                    <strong>{skill.name}{skill.external && <em className="agent-tool-tag">{skill.effect === "write" ? "External · can change data" : "External"}</em>}</strong>
+                    <strong>{skill.name}{skill.external && <em className="agent-tool-tag">{skill.effect === "write" ? "External · can change data" : "External"}</em>}{skill.approval_required && <em className="agent-tool-tag">Needs approval for each call</em>}</strong>
                     <small>{skill.description}</small>
                   </span>
                 </label>
@@ -250,6 +269,10 @@ export function AgentWorkspace({ user, org, fail, api }) {
             <label className="agent-toggle">
               <input type="checkbox" name="allow_delegation" defaultChecked={current?.allow_delegation || false} />
               <span><strong>Allow one-level delegation</strong><small>The agent may delegate a subtask to another agent visible to the same user. Child agents cannot delegate further.</small></span>
+            </label>
+            <label className="agent-toggle">
+              <input type="checkbox" name="require_approval" defaultChecked={current?.require_approval || false} />
+              <span><strong>Require approval for every tool call</strong><small>The run pauses before each tool call until the person running it approves or denies it. Tools that can change data always need approval unless an administrator allowed them without review.</small></span>
             </label>
           </div>
           <div className="row wrap">
@@ -271,6 +294,15 @@ export function AgentWorkspace({ user, org, fail, api }) {
         {canBuild && <button className="primary right" onClick={newAgent}><Plus /> Create agent</button>}
       </div>
 
+      {!selected && !!approvals.length && (
+        <section className="card stack agent-approvals" aria-label="Tool calls waiting for approval">
+          <h3>Waiting for your approval ({approvals.length})</h3>
+          {approvals.map((approval) => (
+            <ApprovalCard key={approval.id} approval={approval} decide={decide} />
+          ))}
+        </section>
+      )}
+
       {!selected && (
         <div className="agent-card-grid">
           {agents.map((agent) => (
@@ -286,6 +318,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
                 <span>{agent.tools.length} tools</span>
                 {agent.memory_enabled && <span>Personal memory</span>}
                 {agent.allow_delegation && <span>Delegation</span>}
+                {agent.require_approval && <span>Approval for each tool call</span>}
               </div>
               <button className="primary" onClick={() => choose(agent)}>Open agent</button>
               {canBuild && (Number(agent.owner) === Number(user.id) || user.role === "admin") && (
@@ -354,6 +387,9 @@ export function AgentWorkspace({ user, org, fail, api }) {
                   {result?.id && <small className="right">Run #{result.id}</small>}
                 </div>
                 {!result && <p className="muted">Agent output and tool activity will appear here.</p>}
+                {result?.status === "waiting_approval" && result.approval && (
+                  <ApprovalCard approval={{ ...result.approval, run_id: result.id }} decide={decide} />
+                )}
                 {result && !FINISHED.has(result.status || "succeeded") && (
                   <div className="row wrap agent-status" role="status">
                     <span className="tag">{STATUS_LABEL[result.status] || result.status}</span>
@@ -419,5 +455,26 @@ export function AgentWorkspace({ user, org, fail, api }) {
         </div>
       )}
     </section>
+  );
+}
+
+function ApprovalCard({ approval, decide }) {
+  return (
+    <div className="agent-approval" role="group" aria-label={"Approve " + approval.tool}>
+      <div className="row wrap">
+        <strong>{approval.tool}</strong>
+        <small className="muted">
+          {approval.reason}
+          {approval.agent ? " · " + approval.agent : ""}
+          {approval.requested_by && approval.requested_by !== "you" ? " · requested by " + approval.requested_by : ""}
+        </small>
+      </div>
+      <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
+      <div className="row wrap">
+        <small className="muted">Expires {new Date(approval.expires_at).toLocaleString()}</small>
+        <button type="button" className="right" onClick={() => decide(approval, "deny")}>Deny</button>
+        <button type="button" className="primary" onClick={() => decide(approval, "approve")}>Approve</button>
+      </div>
+    </div>
   );
 }

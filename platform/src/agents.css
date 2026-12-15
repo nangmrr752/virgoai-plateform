@@ -201,3 +201,22 @@
   gap: 8px 12px;
   align-items: center;
 }
+.agent-approval {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid #b54708;
+  border-radius: 8px;
+}
+.agent-approval pre {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+}
+.agent-approvals {
+  margin-bottom: 16px;
+}

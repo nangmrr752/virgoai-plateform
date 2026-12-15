@@ -111,6 +111,7 @@ function publicAgent(row) {
     memory_enabled: row.memory_enabled,
     allow_delegation: row.allow_delegation,
     max_tool_rounds: row.max_tool_rounds,
+    require_approval: row.require_approval === true,
     active: row.active,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -151,6 +152,7 @@ function validateDefinition(body, user, allowedModels, check, field, mcpNames = 
     memory_enabled: memoryEnabled,
     allow_delegation: allowDelegation,
     max_tool_rounds: maxToolRounds,
+    require_approval: body.require_approval === true,
   };
 }
 
@@ -404,12 +406,39 @@ export function installAgentRoutes({
           const definition = toolByFunction.get(fn);
           check(definition, "Agent requested an unavailable tool", 403);
           const args = parseToolArgs(call.function.arguments, check);
-          await saveProgress(true);
           let result;
+          let humanApproved = false;
+          const needsApproval = agent.require_approval || definition.approval_required === true;
+          if (needsApproval && depth > 0) {
+            result = { error: "This tool needs a person's approval, which delegated runs cannot wait for" };
+          } else if (needsApproval) {
+            const decision = await one(
+              "select status from agent_approvals where run_id=$1 and tool_call_id=$2",
+              runId,
+              String(call.id),
+            );
+            if (!decision) {
+              await one(
+                "insert into agent_approvals(run_id,tool_call_id,tool,arguments,reason) values($1,$2,$3,$4,$5) returning id",
+                runId,
+                String(call.id),
+                definition.name,
+                JSON.stringify(args),
+                definition.approval_required
+                  ? "This tool can change data"
+                  : "This agent requires approval for every tool call",
+              );
+              throw Object.assign(Error("Waiting for approval"), { waiting: true });
+            }
+            if (decision.status === "approved") humanApproved = true;
+            else result = { error: decision.status === "denied" ? "A person denied this tool call" : "The approval for this tool call expired" };
+          }
+          const skipped = Boolean(result);
+          if (!skipped) await saveProgress(true);
           const callStarted = Date.now();
-          try {
+          if (!result) try {
             if (definition.mcp) {
-              result = await callApprovedTool(rows, user.team, definition, args, process.env, mcpClients);
+              result = await callApprovedTool(rows, user.team, definition, args, process.env, mcpClients, humanApproved);
             } else switch (definition.name) {
               case "knowledge.search": {
                 const query = field(args.query, 500, 2);
@@ -489,12 +518,12 @@ export function installAgentRoutes({
           } catch (error) {
             result = { error: error.public ? error.message : "Tool execution failed" };
           }
-          if (definition.mcp) {
+          if (definition.mcp && !skipped) {
             const argumentHash = createHash("sha256").update(JSON.stringify(args)).digest("hex").slice(0, 16);
             await event(
               { user },
               "Agents",
-              `MCP tool ${definition.mcp.server.name}.${definition.mcp.tool} ${result?.error ? "failed" : "succeeded"} (agent ${agent.id}, run ${runId}, ${definition.effect}, args ${argumentHash})`,
+              `MCP tool ${definition.mcp.server.name}.${definition.mcp.tool} ${result?.error ? "failed" : "succeeded"} (agent ${agent.id}, run ${runId}, ${definition.effect}${humanApproved ? ", approved by a person" : ""}, args ${argumentHash})`,
               Date.now() - callStarted,
             );
           }
@@ -534,6 +563,20 @@ export function installAgentRoutes({
       await event({ user }, "Agents", "Agent run succeeded: " + agent.name, elapsed);
       return { id: runId, answer, tool_trace: trace, input_tokens: inputTokens, output_tokens: outputTokens, estimated };
     } catch (error) {
+      if (error.waiting) {
+        await rows(
+          "update agent_runs set status='waiting_approval',lease_until=null,tool_in_progress=false,messages=$2,tool_trace=$3,input_tokens=$4,output_tokens=$5,estimated=$6,active_ms=$7 where id=$1",
+          runId,
+          JSON.stringify(messages),
+          JSON.stringify(trace),
+          inputTokens,
+          outputTokens,
+          estimated,
+          activeMs(),
+        );
+        await event({ user }, "Agents", "Agent run waiting for approval: " + agent.name + " (run " + runId + ")");
+        return { id: runId, status: "waiting_approval" };
+      }
       const elapsed = Date.now() - started;
       await rows(
         "update agent_runs set status=$9,answer=$1,tool_trace=$2,input_tokens=$3,output_tokens=$4,estimated=$5,error=$6,completed_at=now(),lease_until=null,tool_in_progress=false,active_ms=$10,messages=null where id=$7 and person=$8",
@@ -570,11 +613,12 @@ export function installAgentRoutes({
       })
         .map(({ name, description, parameters }) => ({ name, description, parameters }))
         .concat(
-          (await usableTools(rows, req.user.team)).map(({ name, description, parameters, effect }) => ({
+          (await usableTools(rows, req.user.team)).map(({ name, description, parameters, effect, approval_required }) => ({
             name,
             description,
             parameters,
             effect,
+            approval_required,
             external: true,
           })),
         ),
@@ -599,8 +643,8 @@ export function installAgentRoutes({
     const mcpNames = new Set((await usableTools(rows, req.user.team)).map((tool) => tool.name));
     const definition = validateDefinition(req.body, req.user, allowedModels, check, field, mcpNames);
     const created = await one(
-      `insert into agents(team,owner,name,description,instructions,model,audience,tools,memory_enabled,allow_delegation,max_tool_rounds)
-       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`,
+      `insert into agents(team,owner,name,description,instructions,model,audience,tools,memory_enabled,allow_delegation,max_tool_rounds,require_approval)
+       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,
       req.user.team,
       req.user.id,
       definition.name,
@@ -612,6 +656,7 @@ export function installAgentRoutes({
       definition.memory_enabled,
       definition.allow_delegation,
       definition.max_tool_rounds,
+      definition.require_approval,
     );
     await event(req, "Agents", "Created agent: " + definition.name);
     res.status(201).json(publicAgent(created));
@@ -625,7 +670,7 @@ export function installAgentRoutes({
     const mcpNames = new Set((await usableTools(rows, req.user.team)).map((tool) => tool.name));
     const definition = validateDefinition(req.body, req.user, allowedModels, check, field, mcpNames);
     const updated = await one(
-      `update agents set name=$1,description=$2,instructions=$3,model=$4,audience=$5,tools=$6,memory_enabled=$7,allow_delegation=$8,max_tool_rounds=$9,updated_at=now()
+      `update agents set name=$1,description=$2,instructions=$3,model=$4,audience=$5,tools=$6,memory_enabled=$7,allow_delegation=$8,max_tool_rounds=$9,require_approval=$12,updated_at=now()
        where id=$10 and team=$11 returning *`,
       definition.name,
       definition.description,
@@ -638,6 +683,7 @@ export function installAgentRoutes({
       definition.max_tool_rounds,
       agent.id,
       req.user.team,
+      definition.require_approval,
     );
     await event(req, "Agents", "Updated agent: " + definition.name);
     res.json(publicAgent(updated));
@@ -706,6 +752,14 @@ export function installAgentRoutes({
   }
 
   async function recover() {
+    const expired = await rows(
+      "update agent_approvals set status='expired',decided_at=now() where status='pending' and expires_at < now() returning run_id",
+    );
+    if (expired.length)
+      await rows(
+        "update agent_runs set status='failed',error='Approval expired',completed_at=now(),messages=null where status='waiting_approval' and id = any($1::bigint[])",
+        expired.map((row) => row.run_id),
+      );
     // A run whose worker stopped mid tool call is never repeated: a write could happen twice.
     await rows(
       `update agent_runs set status='failed',completed_at=now(),lease_until=null,messages=null,
@@ -758,11 +812,19 @@ export function installAgentRoutes({
       error: run.error,
       created_at: run.created_at,
       completed_at: run.completed_at,
+      ...(run.approval ? { approval: { ...run.approval, id: Number(run.approval.id) } } : {}),
     };
   }
 
-  const readRun = (id, user) =>
-    one("select * from agent_runs where id=$1 and person=$2", id, user.id);
+  const readRun = async (id, user) => {
+    const run = await one("select * from agent_runs where id=$1 and person=$2", id, user.id);
+    if (run?.status === "waiting_approval")
+      run.approval = await one(
+        "select id,tool,arguments,reason,expires_at from agent_approvals where run_id=$1 and status='pending' order by id limit 1",
+        id,
+      );
+    return run;
+  };
 
   app.post("/api/agents/:id/run", async (req, res) => {
     const agent = await readVisibleAgent(req.params.id, req.user);
@@ -798,7 +860,7 @@ export function installAgentRoutes({
     pump().catch(() => {});
     const deadline = Date.now() + wait * 1000;
     let run = await readRun(runId, req.user);
-    while (!FINAL_STATUSES.has(run.status) && Date.now() < deadline) {
+    while (!FINAL_STATUSES.has(run.status) && run.status !== "waiting_approval" && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 150));
       run = await readRun(runId, req.user);
     }
@@ -820,12 +882,64 @@ export function installAgentRoutes({
     check(run, "Run not found", 404);
     check(!FINAL_STATUSES.has(run.status), "This run has already finished", 409);
     await rows(
-      "update agent_runs set status='cancelled',error='Cancelled by user',completed_at=now() where id=$1 and status='queued'",
+      "update agent_runs set status='cancelled',error='Cancelled by user',completed_at=now(),messages=null where id=$1 and status in ('queued','waiting_approval')",
+      id,
+    );
+    await rows(
+      "update agent_approvals set status='expired',decided_at=now() where run_id=$1 and status='pending'",
       id,
     );
     await rows("update agent_runs set cancel_requested=true where id=$1 and status not in ('succeeded','failed','cancelled')", id);
     await event(req, "Agents", "Agent run cancel requested: run " + id);
     res.json(runView(await readRun(id, req.user)));
+  });
+
+  // Pending tool calls a person can decide: their own runs, and for administrators
+  // any MCP tool call in their workspace.
+  const decidable = `select a.id,a.run_id,a.tool,a.arguments,a.reason,a.expires_at,a.created_at,
+          r.person,r.prompt,g.name agent,p.email requested_by
+     from agent_approvals a join agent_runs r on r.id=a.run_id
+     join agents g on g.id=r.agent_id join people p on p.id=r.person
+    where a.status='pending' and a.expires_at > now() and r.status='waiting_approval'
+      and (r.person=$1 or ($2 and r.team=$3 and a.tool like 'mcp.%'))`;
+
+  app.get("/api/agents/approvals", async (req, res) => {
+    const found = await rows(decidable + " order by a.id", req.user.id, req.user.role === "admin", req.user.team);
+    res.json(found.map((row) => ({
+      id: Number(row.id),
+      run_id: Number(row.run_id),
+      agent: row.agent,
+      tool: row.tool,
+      arguments: row.arguments,
+      reason: row.reason,
+      prompt: row.prompt.slice(0, 300),
+      requested_by: Number(row.person) === Number(req.user.id) ? "you" : row.requested_by,
+      created_at: row.created_at,
+      expires_at: row.expires_at,
+    })));
+  });
+
+  app.post("/api/agents/approvals/:approvalId", async (req, res) => {
+    const decision = req.body?.decision;
+    check(["approve", "deny"].includes(decision), "Choose approve or deny", 400);
+    const id = Number(req.params.approvalId) || 0;
+    const found = await one(decidable + " and a.id=$4", req.user.id, req.user.role === "admin", req.user.team, id);
+    check(found, "Approval not found or already decided", 404);
+    const updated = await one(
+      "update agent_approvals set status=$2,decided_by=$3,decided_at=now() where id=$1 and status='pending' returning run_id",
+      id,
+      decision === "approve" ? "approved" : "denied",
+      req.user.id,
+    );
+    check(updated, "Approval not found or already decided", 404);
+    await rows("update agent_runs set status='queued',lease_until=null where id=$1 and status='waiting_approval'", found.run_id);
+    await event(
+      req,
+      "Agents",
+      `${decision === "approve" ? "Approved" : "Denied"} tool call ${found.tool} for run ${found.run_id} (agent ${found.agent})`,
+    );
+    pump().catch(() => {});
+    res.json({ ok: true, run_id: Number(found.run_id) });
   });
 
   app.get("/api/agents/:id/memory", async (req, res) => {
