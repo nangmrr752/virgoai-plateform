@@ -84,3 +84,8 @@ jobs:
         run: helm template virgo platform/helm --set-string image=virgo:test
       - name: Render chart with scheduled backups enabled
         run: helm template virgo platform/helm --set-string image=virgo:test --set backup.enabled=true
+      - name: Check Node and shell syntax
+        run: |
+          node --check platform/api.mjs
+          node --check platform/migrate.mjs
+          sh -n platform/backup.sh platform/restore.sh

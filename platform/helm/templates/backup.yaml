@@ -39,8 +39,9 @@ spec:
       template:
         metadata:
           labels:
-            app.kubernetes.io/name: virgo-backup
+            app.kubernetes.io/name: virgo
             app.kubernetes.io/instance: {{ .Release.Name }}
+            app.kubernetes.io/component: backup
         spec:
           restartPolicy: OnFailure
           automountServiceAccountToken: false
