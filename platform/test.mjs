@@ -196,6 +196,95 @@ test(
     };
     assert.equal((await request("admin/user", member, admin)).status, 200);
     const user = await session(member);
+    const userState = await (await request("state", null, user)).json();
+    assert.ok(userState.user.modules.includes("Agents"));
+    const availableSkills = await (await request("agents/skills", null, user)).json();
+    assert.ok(availableSkills.some((skill) => skill.name === "memory.remember"));
+    assert.equal(
+      (await request("agents", { name: "Not allowed" }, user)).status,
+      403,
+    );
+
+    const memoryAgentResponse = await request("agents", {
+      name: "Personal Notes",
+      description: "Keeps private user preferences",
+      instructions: "Save non-sensitive preferences when asked. Confirm what was saved.",
+      model: "local",
+      audience: "all",
+      tools: ["memory.search", "memory.remember"],
+      memory_enabled: true,
+      allow_delegation: false,
+      max_tool_rounds: 2,
+    }, admin);
+    assert.equal(memoryAgentResponse.status, 201);
+    const memoryAgent = await memoryAgentResponse.json();
+    assert.equal(memoryAgent.memory_enabled, true);
+    const visibleAgents = await (await request("agents", null, user)).json();
+    assert.ok(visibleAgents.some((agent) => agent.id === memoryAgent.id));
+    const memoryRunResponse = await request(
+      "agents/" + memoryAgent.id + "/run",
+      { prompt: "remember note" },
+      user,
+    );
+    assert.equal(memoryRunResponse.status, 200);
+    const memoryRun = await memoryRunResponse.json();
+    assert.equal(memoryRun.answer, "Personal memory saved.");
+    assert.equal(memoryRun.tool_trace[0].tool, "memory.remember");
+    assert.equal(memoryRun.estimated, false);
+    const personalMemory = await (await request("agents/" + memoryAgent.id + "/memory", null, user)).json();
+    assert.equal(personalMemory.length, 1);
+    assert.equal(personalMemory[0].memory_key, "answer-style");
+    assert.match(personalMemory[0].memory_value, /short practical answers/);
+    const otherUsersMemory = await (await request("agents/" + memoryAgent.id + "/memory", null, admin)).json();
+    assert.deepEqual(otherUsersMemory, []);
+    const privateRuns = await (await request("agents/" + memoryAgent.id + "/runs", null, user)).json();
+    assert.equal(privateRuns.length, 1);
+    assert.equal(privateRuns[0].status, "succeeded");
+    assert.deepEqual(await (await request("agents/" + memoryAgent.id + "/runs", null, admin)).json(), []);
+    assert.equal((await request("agents/" + memoryAgent.id + "/memory/clear", {}, user)).status, 200);
+    assert.deepEqual(await (await request("agents/" + memoryAgent.id + "/memory", null, user)).json(), []);
+
+    const childAgentResponse = await request("agents", {
+      name: "Child Researcher",
+      description: "Completes a bounded delegated task",
+      instructions: "Complete the supplied subtask and return concise findings.",
+      model: "local",
+      audience: "all",
+      tools: [],
+      memory_enabled: false,
+      allow_delegation: false,
+      max_tool_rounds: 1,
+    }, admin);
+    assert.equal(childAgentResponse.status, 201);
+    const childAgent = await childAgentResponse.json();
+    delegatedAgentId = childAgent.id;
+    const parentAgentResponse = await request("agents", {
+      name: "Orchestrator",
+      description: "Delegates one bounded task to a specialist",
+      instructions: "Delegate the supplied subtask to the configured child agent and summarize its result.",
+      model: "local",
+      audience: "all",
+      tools: ["agents.delegate"],
+      memory_enabled: false,
+      allow_delegation: true,
+      max_tool_rounds: 2,
+    }, admin);
+    assert.equal(parentAgentResponse.status, 201);
+    const parentAgent = await parentAgentResponse.json();
+    const delegationResponse = await request(
+      "agents/" + parentAgent.id + "/run",
+      { prompt: "delegate note" },
+      user,
+    );
+    assert.equal(delegationResponse.status, 200);
+    const delegation = await delegationResponse.json();
+    assert.equal(delegation.answer, "Delegated task completed.");
+    assert.equal(delegation.tool_trace[0].tool, "agents.delegate");
+    const delegatedRuns = await (await request("agents/" + childAgent.id + "/runs", null, user)).json();
+    assert.equal(delegatedRuns.length, 1);
+    assert.equal(delegatedRuns[0].parent_run, delegation.id);
+    assert.equal(delegatedRuns[0].status, "succeeded");
+
     const invalidLogin = { email: "throttle@example.org", password: "not-a-valid-password" };
     for (let attempt = 0; attempt < 10; attempt++)
       assert.equal((await request("signin", invalidLogin)).status, 401);
