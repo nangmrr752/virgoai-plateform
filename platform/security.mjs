@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
 
 const INGEST_LOCK = 72840119;
-const ACTIVE_INCIDENT_STATES = ["open", "triaged", "awaiting_approval"];
-
 function safeText(value, max = 12000) {
   return String(value ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ").slice(0, max);
 }
@@ -38,7 +36,10 @@ function normalizeGroup(source, record) {
 }
 
 function fingerprint(source, record) {
-  const occurred = record.timestamp ? new Date(record.timestamp).toISOString() : "";
+  const occurred =
+    record.timestamp && Number.isFinite(Date.parse(record.timestamp))
+      ? new Date(record.timestamp).toISOString()
+      : "";
   const resource = JSON.stringify(record.resource || {});
   return createHash("sha256")
     .update([source, occurred, record.level, record.category, resource, record.message].join("|"))
@@ -240,9 +241,11 @@ export function installSecurityRoutes({
       "select status,count(*)::int total from security_incidents where team=$1 group by status",
       team,
     );
-    const feeds = await rows(
-      "select source,status,last_attempt,last_success,records_read,new_events,error from security_feed_runs order by source",
-    );
+    const feeds = req.user.team === "General"
+      ? await rows(
+          "select source,status,last_attempt,last_success,records_read,new_events,error from security_feed_runs order by source",
+        )
+      : [];
     const latest = await rows(
       "select id,source,severity,category,summary,occurred_at,created_at from security_events where team=$1 order by coalesce(occurred_at,created_at) desc,id desc limit 15",
       team,
