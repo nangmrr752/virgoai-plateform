@@ -51,6 +51,37 @@ jobs:
         run: npm run build
       - name: Build runtime Docker image
         run: docker build -f platform/Dockerfile -t virgo:ci platform
+      - name: Start production image against disposable PostgreSQL
+        env:
+          DATABASE_URL: postgres://virgo:virgo_test_password@127.0.0.1:5432/virgo_test
+          SETUP_KEY: 0123456789abcdef0123456789abcdef
+        run: |
+          docker run -d --name virgo-image-smoke --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e SETUP_KEY="$SETUP_KEY" \
+            -e ORIGIN="http://127.0.0.1:3080" \
+            -e MODEL_URL="http://127.0.0.1:11434/v1" \
+            virgo:ci
+          cleanup() {
+            docker logs virgo-image-smoke 2>&1 || true
+            docker rm -f virgo-image-smoke >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3080/health/ready >/dev/null; then
+              echo "Production image started and PostgreSQL readiness passed."
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' virgo-image-smoke 2>/dev/null || true)" != "true" ]; then
+              echo "Production image exited before readiness." >&2
+              docker logs virgo-image-smoke || true
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "Production image did not become ready within 60 seconds." >&2
+          docker logs virgo-image-smoke || true
+          exit 1
       - name: Run PostgreSQL integration tests
         working-directory: platform
         env:
