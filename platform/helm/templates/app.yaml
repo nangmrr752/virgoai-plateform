@@ -1,3 +1,7 @@
+{{- $replicas := int (.Values.replicas | default 1) -}}
+{{- if ne $replicas 1 }}
+{{- fail "Virgo currently requires replicas=1; sign-in throttling and inference admission are process-local." }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,7 +11,7 @@ metadata:
     app.kubernetes.io/instance: {{ .Release.Name }}
     app.kubernetes.io/component: server
 spec:
-  replicas: {{ .Values.replicas | default 1 }}
+  replicas: {{ $replicas }}
   revisionHistoryLimit: 3
   progressDeadlineSeconds: 600
   strategy:
@@ -22,6 +26,10 @@ spec:
         app.kubernetes.io/name: virgo
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: server
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 190
@@ -32,6 +40,22 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: virgo
           image: {{ .Values.image | quote }}
@@ -71,7 +95,15 @@ spec:
             periodSeconds: 20
             timeoutSeconds: 3
             failureThreshold: 3
-          resources: {{ toYaml .Values.resources | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 apiVersion: v1
 kind: Service
