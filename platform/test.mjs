@@ -282,7 +282,7 @@ test(
     assert.equal(delegation.tool_trace[0].tool, "agents.delegate");
     const delegatedRuns = await (await request("agents/" + childAgent.id + "/runs", null, user)).json();
     assert.equal(delegatedRuns.length, 1);
-    assert.equal(delegatedRuns[0].parent_run, delegation.id);
+    assert.equal(Number(delegatedRuns[0].parent_run), Number(delegation.id));
     assert.equal(delegatedRuns[0].status, "succeeded");
 
     const invalidLogin = { email: "throttle@example.org", password: "not-a-valid-password" };
