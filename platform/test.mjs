@@ -21,6 +21,7 @@ test(
     });
     const calls = [],
       voices = [];
+    let delegatedAgentId = null;
     const model = createServer(async (req, res) => {
       if (req.url === "/api/tags" || req.url === "/api/ps")
         return res.end('{"models":[{"name":"local","size_vram":242}]}');
@@ -46,8 +47,74 @@ test(
             })),
           }),
         );
-      if (request.stream === false)
-        return res.end('{"choices":[{"message":{"content":"OK"}}]}');
+      if (request.stream === false) {
+        const last = request.messages.at(-1);
+        const hasTool = (name) =>
+          request.tools?.some((tool) => tool.function?.name === name);
+        if (hasTool("virgo_memory_remember") && last?.content === "remember note")
+          return res.end(JSON.stringify({
+            choices: [{
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [{
+                  id: "memory-call-1",
+                  type: "function",
+                  function: {
+                    name: "virgo_memory_remember",
+                    arguments: JSON.stringify({
+                      key: "answer-style",
+                      value: "Prefers short practical answers",
+                    }),
+                  },
+                }],
+              },
+            }],
+            usage: { prompt_tokens: 15, completion_tokens: 4 },
+          }));
+        if (hasTool("virgo_agent_delegate") && last?.content === "delegate note")
+          return res.end(JSON.stringify({
+            choices: [{
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [{
+                  id: "delegate-call-1",
+                  type: "function",
+                  function: {
+                    name: "virgo_agent_delegate",
+                    arguments: JSON.stringify({
+                      agent_id: delegatedAgentId,
+                      task: "Complete the child subtask",
+                    }),
+                  },
+                }],
+              },
+            }],
+            usage: { prompt_tokens: 18, completion_tokens: 5 },
+          }));
+        if (request.messages.some((message) => message.role === "tool"))
+          return res.end(JSON.stringify({
+            choices: [{
+              message: {
+                role: "assistant",
+                content: request.messages.at(-1).content.includes("delegated_to")
+                  ? "Delegated task completed."
+                  : "Personal memory saved.",
+              },
+            }],
+            usage: { prompt_tokens: 20, completion_tokens: 6 },
+          }));
+        return res.end(JSON.stringify({
+          choices: [{
+            message: {
+              role: "assistant",
+              content: "Child agent completed the task.",
+            },
+          }],
+          usage: { prompt_tokens: 12, completion_tokens: 8 },
+        }));
+      }
       calls.push(request);
       if (request.messages.at(-1).content === "busy") {
         res.writeHead(429);
