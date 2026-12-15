@@ -1,4 +1,5 @@
 import { Overview } from "./overview.jsx";
+import { AgentWorkspace } from "./agents.jsx";
 import {
   SlidersHorizontal,
   Search,
@@ -44,6 +45,7 @@ const icons = {
   Security: ShieldCheck,
   Studio: Workflow,
   Bots: Bot,
+  Agents: Bot,
   Knowledge: BookOpen,
   Admin: Settings,
 };
@@ -53,6 +55,7 @@ const tips = {
   Security: "Explain redacted logs and incident evidence",
   Studio: "Run a private prompt workflow",
   Bots: "Talk with a published assistant",
+  Agents: "Run specialist agents with scoped tools and private memory",
   Knowledge: "Browse shared documents",
 };
 async function api(path, data, signal) {
@@ -1102,11 +1105,13 @@ function App() {
           <Overview {...props} api={api} icons={icons} />
         ) : page === "Admin" ? (
           <Admin {...props} />
+        ) : page === "Agents" ? (
+          <AgentWorkspace {...props} api={api} />
         ) : (
           <Workspace key={page} {...props} />
         )}
         <nav className="dock">
-          {["Overview", "Chat", "Coder", "Bots"]
+          {["Overview", "Chat", "Coder", "Bots", "Agents"]
             .filter((k) => k === "Overview" || state.user.modules.includes(k))
             .map((k) => {
               const Icon = icons[k];
