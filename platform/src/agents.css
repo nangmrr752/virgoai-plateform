@@ -197,3 +197,7 @@
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
+.agent-status {
+  gap: 8px 12px;
+  align-items: center;
+}

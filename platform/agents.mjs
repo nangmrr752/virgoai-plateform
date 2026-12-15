@@ -180,6 +180,18 @@ function toolAllowed(toolName, agent, user, depth, project, feeds) {
   return false;
 }
 
+const RUN_TIME_LIMIT_MS = 120000;
+const FINAL_STATUSES = new Set(["succeeded", "failed", "cancelled"]);
+
+/** Tool calls in the last model reply that have no saved result yet. */
+function pendingToolCalls(messages) {
+  const last = messages.findLastIndex((message) => message.role === "assistant");
+  if (last < 0) return [];
+  const calls = Array.isArray(messages[last].tool_calls) ? messages[last].tool_calls : [];
+  const done = new Set(messages.slice(last + 1).filter((m) => m.role === "tool").map((m) => m.tool_call_id));
+  return calls.filter((call) => !done.has(call.id));
+}
+
 function parseToolArgs(raw, check) {
   let args;
   try {
@@ -209,9 +221,10 @@ export function installAgentRoutes({
   available,
   readFeed,
   repository,
+  loadUser,
+  workers = Number(process.env.AGENT_WORKERS || 4),
 }) {
-  const running = new Set();
-  const maxRunsPerPerson = 2;
+  const workerSlots = Math.min(16, Math.max(1, Number.isInteger(workers) ? workers : 4));
 
   app.use("/api/agents", allow("Agents"));
 
@@ -236,7 +249,12 @@ export function installAgentRoutes({
     );
   }
 
-  async function executeRun(agentRow, user, prompt, parentRunId = null, depth = 0) {
+  /**
+   * Run an agent. A queued top-level run passes its claimed row as `existing`
+   * and continues from its saved messages; delegated child runs are created
+   * here and run inline inside the parent's step.
+   */
+  async function executeRun(agentRow, user, prompt, parentRunId = null, depth = 0, existing = null) {
     const agent = publicAgent(agentRow);
     const availableFeeds = user.team === "General" ? available(user.modules) : [];
     const mcpTools = agent.tools.some((name) => name.startsWith("mcp."))
@@ -263,27 +281,52 @@ export function installAgentRoutes({
       Math.ceil(estimateTokens(JSON.stringify({ prompt, instructions: agent.instructions, memory })) * 2) +
         maxResponseTokens * (agent.max_tool_rounds + 1),
     );
-    const reservationId = await reserveUsage(user, reservedTokens);
-    const created = await one(
-      "insert into agent_runs(agent_id,parent_run,person,team,status,prompt,model) values($1,$2,$3,$4,'queued',$5,$6) returning id",
-      agent.id,
-      parentRunId,
-      user.id,
-      user.team,
-      prompt,
-      agent.model,
-    );
-    const runId = Number(created.id);
+    const runId = existing
+      ? Number(existing.id)
+      : Number(
+          (
+            await one(
+              "insert into agent_runs(agent_id,parent_run,person,team,status,prompt,model) values($1,$2,$3,$4,'running',$5,$6) returning id",
+              agent.id,
+              parentRunId,
+              user.id,
+              user.team,
+              prompt,
+              agent.model,
+            )
+          ).id,
+        );
     const started = Date.now();
-    const trace = [];
+    const activeBefore = Number(existing?.active_ms || 0);
+    const trace = Array.isArray(existing?.tool_trace) ? existing.tool_trace : [];
     let answer = "";
-    let inputTokens = 0;
-    let outputTokens = 0;
-    let estimated = false;
-    const abort = AbortSignal.timeout(120000);
+    let inputTokens = Number(existing?.input_tokens || 0);
+    let outputTokens = Number(existing?.output_tokens || 0);
+    let estimated = Boolean(existing?.estimated && existing?.messages);
+    const activeMs = () => activeBefore + Date.now() - started;
+    const abort = AbortSignal.timeout(Math.max(1000, RUN_TIME_LIMIT_MS - activeBefore));
+    let reservationId = null;
+    let messages = Array.isArray(existing?.messages) ? existing.messages : null;
+    // Saved after every model reply and tool result, so a recovered run never repeats a step.
+    const saveProgress = async (toolInProgress = false) => {
+      const saved = await one(
+        "update agent_runs set messages=$2,tool_trace=$3,input_tokens=$4,output_tokens=$5,estimated=$6,active_ms=$7,tool_in_progress=$8 where id=$1 returning cancel_requested",
+        runId,
+        JSON.stringify(messages),
+        JSON.stringify(trace),
+        inputTokens,
+        outputTokens,
+        estimated,
+        activeMs(),
+        toolInProgress,
+      );
+      if (saved?.cancel_requested && !toolInProgress)
+        throw Object.assign(Error("Run cancelled"), { public: true, status: 409, cancelled: true });
+    };
     try {
-      await rows("update agent_runs set status='running' where id=$1 and person=$2", runId, user.id);
-      const messages = [
+      check(activeBefore < RUN_TIME_LIMIT_MS, "Agent run exceeded its time limit", 504);
+      reservationId = await reserveUsage(user, reservedTokens);
+      if (!messages) messages = [
         {
           role: "system",
           content:
@@ -294,8 +337,12 @@ export function installAgentRoutes({
         { role: "user", content: prompt },
       ];
       let completed = false;
-      let toolCallCount = 0;
-      for (let round = 0; round <= agent.max_tool_rounds; round++) {
+      let toolCallCount = trace.length;
+      let round = messages.filter((message) => message.role === "assistant").length;
+      for (;;) {
+        let toolCalls = pendingToolCalls(messages);
+        if (!toolCalls.length) {
+        check(round <= agent.max_tool_rounds, "Agent exceeded its allowed tool rounds", 502);
         const request = {
           model: agent.model,
           messages,
@@ -338,7 +385,7 @@ export function installAgentRoutes({
           outputTokens += estimateTokens(choice.message.content || "");
         }
         messages.push(choice.message);
-        const toolCalls = Array.isArray(choice.message.tool_calls)
+        toolCalls = Array.isArray(choice.message.tool_calls)
           ? choice.message.tool_calls
           : [];
         if (!toolCalls.length) {
@@ -347,6 +394,9 @@ export function installAgentRoutes({
           break;
         }
         check(round < agent.max_tool_rounds, "Agent exceeded its allowed tool rounds", 502);
+        round += 1;
+        await saveProgress();
+        }
         for (const call of toolCalls) {
           toolCallCount += 1;
           check(toolCallCount <= 8, "Agent exceeded its tool-call limit", 502);
@@ -354,6 +404,7 @@ export function installAgentRoutes({
           const definition = toolByFunction.get(fn);
           check(definition, "Agent requested an unavailable tool", 403);
           const args = parseToolArgs(call.function.arguments, check);
+          await saveProgress(true);
           let result;
           const callStarted = Date.now();
           try {
@@ -454,12 +505,13 @@ export function installAgentRoutes({
             name: fn,
             content: JSON.stringify(result).slice(0, 20000),
           });
+          await saveProgress();
         }
       }
       check(completed && answer.trim(), "Agent did not produce a final answer", 502);
       const elapsed = Date.now() - started;
       await rows(
-        "update agent_runs set status='succeeded',answer=$1,tool_trace=$2,input_tokens=$3,output_tokens=$4,estimated=$5,completed_at=now() where id=$6 and person=$7",
+        "update agent_runs set status='succeeded',answer=$1,tool_trace=$2,input_tokens=$3,output_tokens=$4,estimated=$5,completed_at=now(),lease_until=null,tool_in_progress=false,active_ms=$8,messages=null where id=$6 and person=$7",
         answer,
         JSON.stringify(trace),
         inputTokens,
@@ -467,6 +519,7 @@ export function installAgentRoutes({
         estimated,
         runId,
         user.id,
+        activeMs(),
       );
       await rows(
         "insert into model_usage(person,team,module,model,input_tokens,output_tokens,estimated,ms) values($1,$2,'Agents',$3,$4,$5,$6,$7)",
@@ -483,7 +536,7 @@ export function installAgentRoutes({
     } catch (error) {
       const elapsed = Date.now() - started;
       await rows(
-        "update agent_runs set status='failed',answer=$1,tool_trace=$2,input_tokens=$3,output_tokens=$4,estimated=$5,error=$6,completed_at=now() where id=$7 and person=$8",
+        "update agent_runs set status=$9,answer=$1,tool_trace=$2,input_tokens=$3,output_tokens=$4,estimated=$5,error=$6,completed_at=now(),lease_until=null,tool_in_progress=false,active_ms=$10,messages=null where id=$7 and person=$8",
         answer || null,
         JSON.stringify(trace),
         inputTokens,
@@ -492,8 +545,10 @@ export function installAgentRoutes({
         String(error.public ? error.message : "Agent execution failed").slice(0, 500),
         runId,
         user.id,
+        error.cancelled ? "cancelled" : "failed",
+        activeMs(),
       );
-      await event({ user }, "Agents", "Agent run failed: " + agent.name, elapsed);
+      await event({ user }, "Agents", (error.cancelled ? "Agent run cancelled: " : "Agent run failed: ") + agent.name, elapsed);
       throw error;
     } finally {
       await Promise.all([...mcpClients.values()].map((client) => client.close()));
@@ -606,20 +661,171 @@ export function installAgentRoutes({
     res.json(runs);
   });
 
+  // Durable queue (docs/design/agent-queues.md): runs are stored first, then a
+  // worker in this process claims them with a lease and records every step.
+  const active = new Map();
+  let stopping = false;
+
+  async function failRun(id, message) {
+    await rows(
+      "update agent_runs set status='failed',error=$2,completed_at=now(),lease_until=null,tool_in_progress=false,messages=null where id=$1 and status in ('queued','running')",
+      id,
+      message,
+    );
+  }
+
+  async function processClaimed(run) {
+    try {
+      const user = await loadUser(Number(run.person));
+      if (!user || user.team !== run.team || !user.modules.includes("Agents"))
+        return await failRun(run.id, "The user can no longer run this agent");
+      const agentRow = await readVisibleAgent(run.agent_id, user).catch(() => null);
+      if (!agentRow) return await failRun(run.id, "Agent not found or not available to this workspace");
+      await executeRun(agentRow, user, run.prompt, null, 0, run);
+    } catch (error) {
+      await failRun(run.id, String(error.public ? error.message : "Agent execution failed").slice(0, 500)).catch(() => {});
+    }
+  }
+
+  async function pump() {
+    while (!stopping && active.size < workerSlots) {
+      const run = await one(
+        `update agent_runs set status='running',lease_until=now()+interval '60 seconds',attempts=attempts+1
+          where id=(select id from agent_runs
+                     where status='queued' and parent_run is null and not_before<=now()
+                     order by id for update skip locked limit 1)
+          returning *`,
+      ).catch(() => null);
+      if (!run) return;
+      const id = Number(run.id);
+      active.set(id, processClaimed(run).finally(() => {
+        active.delete(id);
+        if (!stopping) pump().catch(() => {});
+      }));
+    }
+  }
+
+  async function recover() {
+    // A run whose worker stopped mid tool call is never repeated: a write could happen twice.
+    await rows(
+      `update agent_runs set status='failed',completed_at=now(),lease_until=null,messages=null,
+              error=case when tool_in_progress then 'Interrupted during a tool call' else 'Run could not be completed' end
+        where status='running' and parent_run is null and lease_until < now() and (tool_in_progress or attempts >= 3)`,
+    );
+    await rows(
+      "update agent_runs set status='queued',lease_until=null where status='running' and parent_run is null and lease_until < now()",
+    );
+    await rows(
+      `update agent_runs c set status='failed',error='Interrupted',completed_at=now(),messages=null
+        where c.status='running' and c.parent_run is not null
+          and not exists(select 1 from agent_runs p where p.id=c.parent_run and p.status='running')`,
+    );
+  }
+
+  const heartbeat = setInterval(() => {
+    if (active.size)
+      rows(
+        "update agent_runs set lease_until=now()+interval '60 seconds' where status='running' and id = any($1::bigint[])",
+        [...active.keys()],
+      ).catch(() => {});
+  }, 20000);
+  const poll = setInterval(() => pump().catch(() => {}), 5000);
+  const recoveryMs = Math.max(200, Number(process.env.AGENT_RECOVERY_MS) || 60000);
+  const recovery = setInterval(() => recover().then(pump).catch(() => {}), recoveryMs);
+  for (const timer of [heartbeat, poll, recovery]) timer.unref();
+  recover().then(pump).catch((error) => console.error("Agent queue recovery failed:", error.message));
+
+  async function stopWorker(graceMs = 30000) {
+    stopping = true;
+    for (const timer of [heartbeat, poll, recovery]) clearInterval(timer);
+    let timeout;
+    await Promise.race([
+      Promise.allSettled([...active.values()]),
+      new Promise((resolve) => { timeout = setTimeout(resolve, graceMs); }),
+    ]);
+    clearTimeout(timeout);
+  }
+
+  function runView(run) {
+    return {
+      id: Number(run.id),
+      status: run.status,
+      answer: run.answer,
+      tool_trace: run.tool_trace || [],
+      input_tokens: Number(run.input_tokens || 0),
+      output_tokens: Number(run.output_tokens || 0),
+      estimated: run.estimated,
+      error: run.error,
+      created_at: run.created_at,
+      completed_at: run.completed_at,
+    };
+  }
+
+  const readRun = (id, user) =>
+    one("select * from agent_runs where id=$1 and person=$2", id, user.id);
+
   app.post("/api/agents/:id/run", async (req, res) => {
     const agent = await readVisibleAgent(req.params.id, req.user);
     const prompt = field(req.body.prompt, 32000);
-    check(!running.has(req.user.id), "An agent run is already active for this user", 429);
-    check(running.size < maxRunsPerPerson * 8, "Agent capacity reached", 429);
-    running.add(req.user.id);
+    const wait = req.query.wait === undefined ? 30 : Math.min(30, Math.max(0, Number(req.query.wait) || 0));
+    const client = await pool.connect();
+    let runId;
     try {
-      res.json(await executeRun(agent, req.user, prompt));
+      await client.query("begin");
+      await client.query("select pg_advisory_xact_lock(hashtext('agent-run:' || $1))", [req.user.id]);
+      const busy = await client.query(
+        "select 1 from agent_runs where person=$1 and parent_run is null and status in ('queued','running','waiting_approval') limit 1",
+        [req.user.id],
+      );
+      check(!busy.rows.length, "An agent run is already active for this user", 429);
+      const queued = await client.query("select count(*)::int n from agent_runs where status='queued'");
+      check(queued.rows[0].n < workerSlots * 50, "Agent capacity reached", 429);
+      runId = Number(
+        (
+          await client.query(
+            "insert into agent_runs(agent_id,person,team,status,prompt,model) values($1,$2,$3,'queued',$4,$5) returning id",
+            [agent.id, req.user.id, req.user.team, prompt, agent.model],
+          )
+        ).rows[0].id,
+      );
+      await client.query("commit");
     } catch (error) {
-      if (error.public) return res.status(error.status || 400).json({ error: error.message });
-      return res.status(502).json({ error: "Agent execution failed" });
+      await client.query("rollback").catch(() => {});
+      throw error;
     } finally {
-      running.delete(req.user.id);
+      client.release();
     }
+    pump().catch(() => {});
+    const deadline = Date.now() + wait * 1000;
+    let run = await readRun(runId, req.user);
+    while (!FINAL_STATUSES.has(run.status) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      run = await readRun(runId, req.user);
+    }
+    if (run.status === "succeeded") return res.json(runView(run));
+    if (FINAL_STATUSES.has(run.status))
+      return res.status(run.status === "cancelled" ? 409 : 502).json({ ...runView(run), error: run.error || "Agent execution failed" });
+    res.status(202).json(runView(run));
+  });
+
+  app.get("/api/agents/runs/:runId", async (req, res) => {
+    const run = await readRun(Number(req.params.runId) || 0, req.user);
+    check(run, "Run not found", 404);
+    res.json(runView(run));
+  });
+
+  app.post("/api/agents/runs/:runId/cancel", async (req, res) => {
+    const id = Number(req.params.runId) || 0;
+    const run = await readRun(id, req.user);
+    check(run, "Run not found", 404);
+    check(!FINAL_STATUSES.has(run.status), "This run has already finished", 409);
+    await rows(
+      "update agent_runs set status='cancelled',error='Cancelled by user',completed_at=now() where id=$1 and status='queued'",
+      id,
+    );
+    await rows("update agent_runs set cancel_requested=true where id=$1 and status not in ('succeeded','failed','cancelled')", id);
+    await event(req, "Agents", "Agent run cancel requested: run " + id);
+    res.json(runView(await readRun(id, req.user)));
   });
 
   app.get("/api/agents/:id/memory", async (req, res) => {
@@ -635,4 +841,5 @@ export function installAgentRoutes({
     await event(req, "Agents", "Cleared personal memory for agent: " + agent.name);
     res.json({ ok: true });
   });
+  return { stopWorker };
 }

@@ -1,6 +1,6 @@
 # Design: MCP tools for agents
 
-Status: **Steps 1 and 2 implemented** (server registration, discovery, approval and agent use of approved tools). Steps 3 and 4 are proposed, for review.
+Status: **Steps 1 to 3 implemented** (server registration, discovery, approval, agent use, limits, statistics and test calls). Step 4 depends on [durable agent queues](agent-queues.md).
 
 ## Summary
 
