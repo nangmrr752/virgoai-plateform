@@ -38,7 +38,8 @@ Open [localhost:3080](http://localhost:3080) on the Docker host. Enter the setup
 - [Installation, configuration, testing and feature limits](platform/README.md)
 - [Optional isolated Coder executor](coder-executor/README.md)
 - [Kubernetes Helm chart](platform/helm)
-- [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md)
+- [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md) and [security reporting](SECURITY.md)
 
 ## License
 

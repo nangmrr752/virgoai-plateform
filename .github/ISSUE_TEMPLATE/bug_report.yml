@@ -1,0 +1,53 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data only. Remove credentials, private URLs and customer data from logs and screenshots.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Chat
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Chat, Knowledge, Coder, Security, Studio, Bots, Agents, Administration, Installation or deployment, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: e.g. main at 85523f5
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options: [Docker Compose, Helm on Kubernetes, Local development, Other]
+  - type: input
+    id: model
+    attributes:
+      label: Model server and model
+      placeholder: e.g. Ollama 0.9, llama3.1:8b
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant, redacted log lines.
+      render: shell

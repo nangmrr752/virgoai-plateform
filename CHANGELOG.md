@@ -1,0 +1,11 @@
+# Changelog
+
+Notable changes to Virgo AI are recorded here. The project follows [Semantic Versioning](https://semver.org/); while the version is below 1.0.0, any release may include breaking changes, which are called out under **Breaking**.
+
+## [Unreleased]
+
+### Added
+- Chat, Knowledge, Coder, Security, Studio, Bots, Agents and Administration workspaces.
+- Checksummed database migrations, scheduled Kubernetes backups and a restore helper.
+- Hardened Docker and Compose runtime, Helm chart with configurable probes and optional TLS ingress.
+- Desktop and mobile browser smoke tests in CI.
