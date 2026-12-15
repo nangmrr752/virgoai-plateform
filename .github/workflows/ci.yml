@@ -107,7 +107,7 @@ jobs:
         image: postgres:17-alpine
         env:
           POSTGRES_USER: virgo
-          POSTGRES_PASSWORD: virgo_smoke_password
+          POSTGRES_PASSWORD: virgo_test_password
           POSTGRES_DB: virgo_smoke
         ports:
           - 5432:5432
@@ -139,7 +139,7 @@ jobs:
       - name: Start API against disposable PostgreSQL
         working-directory: platform
         env:
-          DATABASE_URL: postgres://virgo:virgo_smoke_password@127.0.0.1:5432/virgo_smoke
+          DATABASE_URL: postgres://virgo:virgo_test_password@127.0.0.1:5432/virgo_smoke
           PORT: "3080"
           ORIGIN: http://127.0.0.1:3080
           SETUP_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
