@@ -719,7 +719,8 @@ test(
 );
 
 test("fixed read-only sources limit output and redact common credentials", async (t) => {
-  const { readFeed, available } = await import("./features.mjs");
+  const { readFeed, readFeedRecords, available } = await import("./features.mjs");
+  const { classifySeverity } = await import("./security.mjs");
   const env = {
     KUBE_EVENTS_URL: "https://logs.example.org/events",
     ELASTIC_LOGS_URL: "https://logs.example.org/logs",
@@ -744,12 +745,20 @@ test("fixed read-only sources limit output and redact common credentials", async
     const result = await readFeed(name, env);
     assert.match(result, /restart token=\[redacted\]/);
     assert.doesNotMatch(result, /private/);
+    const records = await readFeedRecords(name, env);
+    assert.equal(records.length, 1);
+    assert.doesNotMatch(records[0].message, /private/);
+    assert.match(records[0].message, /token=\[redacted\]/);
   }
+  assert.equal(classifySeverity({ level: "Warning", message: "Container restarted" }), "medium");
+  assert.equal(classifySeverity({ level: "Error", message: "CrashLoopBackOff" }), "high");
+  assert.equal(classifySeverity({ level: "Critical", message: "OOMKilled" }), "critical");
+  assert.equal(classifySeverity({ level: "Normal", message: "Scheduled" }), "info");
   assert.equal(await readFeed("Repository", env), "source code");
   await assert.rejects(
     readFeed("Repository", { REPO_FILE_URL: "http://localhost" }),
   );
-  assert.equal(fetchMock.mock.callCount(), 3);
+  assert.equal(fetchMock.mock.callCount(), 5);
 });
 
 test("GitHub and GitLab edits use configured branch, paths and provider revision", async (t) => {
