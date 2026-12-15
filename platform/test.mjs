@@ -15,6 +15,7 @@ test(
     await db.connect();
     const schema = "test_" + randomUUID().replaceAll("-", "");
     await db.query("create schema " + schema);
+    await db.query("set search_path=" + schema);
     t.after(async () => {
       await db.query("drop schema " + schema + " cascade");
       await db.end();
@@ -301,6 +302,71 @@ test(
     assert.equal(delegatedRuns.length, 1);
     assert.equal(Number(delegatedRuns[0].parent_run), Number(delegation.id));
     assert.equal(delegatedRuns[0].status, "succeeded");
+
+    const incidentInsert = await db.query(
+      `insert into security_incidents(
+        team,group_key,source,title,severity,status,summary,occurrence_count,first_seen,last_seen
+      ) values(
+        'General','test-crashloopbackoff','Kubernetes','Kubernetes: CrashLoopBackOff',
+        'high','open','Container repeatedly fails during startup',1,now(),now()
+      ) returning id`,
+    );
+    const incidentId = Number(incidentInsert.rows[0].id);
+    const eventInsert = await db.query(
+      `insert into security_events(
+        team,incident_id,source,fingerprint,occurred_at,severity,category,summary,message,resource
+      ) values(
+        'General',$1,'Kubernetes','test-security-event-fingerprint',now(),
+        'high','BackOff','Container failed to start',
+        'Back-off restarting failed container','{"namespace":"payments","kind":"Pod","name":"api-0"}'::jsonb
+      ) returning id`,
+      [incidentId],
+    );
+    securityEventId = Number(eventInsert.rows[0].id);
+    await db.query(
+      "insert into security_incident_events(incident_id,event_id) values($1,$2)",
+      [incidentId, securityEventId],
+    );
+    const securityDashboardResponse = await request("security/dashboard", null, admin);
+    assert.equal(securityDashboardResponse.status, 200);
+    const securityDashboard = await securityDashboardResponse.json();
+    assert.ok(securityDashboard.severity.some((row) => row.severity === "high"));
+    const visibleIncidents = await (await request("security/incidents", null, admin)).json();
+    assert.ok(visibleIncidents.some((row) => Number(row.id) === incidentId));
+    assert.equal((await request("security/dashboard", null, user)).status, 403);
+    const incidentDetail = await (await request("security/incidents/" + incidentId, null, admin)).json();
+    assert.equal(incidentDetail.events.length, 1);
+    const triageResponse = await request("security/incidents/" + incidentId + "/triage", {}, admin);
+    assert.equal(triageResponse.status, 201);
+    const triage = await triageResponse.json();
+    assert.equal(triage.status, "pending_approval");
+    assert.equal(triage.estimated, false);
+    assert.equal(triage.confidence, 0.86);
+    assert.deepEqual(triage.evidence, [securityEventId]);
+    assert.match(triage.recommendation, /approved rollback process/);
+    const pendingDetail = await (await request("security/incidents/" + incidentId, null, admin)).json();
+    assert.equal(pendingDetail.incident.status, "awaiting_approval");
+    assert.equal(pendingDetail.triage[0].status, "pending_approval");
+    assert.equal(
+      (await request("security/triage/" + triage.id + "/decision", { decision: "approved" }, user)).status,
+      403,
+    );
+    const approval = await request("security/triage/" + triage.id + "/decision", { decision: "approved" }, admin);
+    assert.equal(approval.status, 200);
+    const approvalResult = await approval.json();
+    assert.equal(approvalResult.execution, "not_executed");
+    const approvedDetail = await (await request("security/incidents/" + incidentId, null, admin)).json();
+    assert.equal(approvedDetail.incident.status, "triaged");
+    assert.equal(approvedDetail.triage[0].status, "approved");
+    assert.equal(
+      (await request("security/incidents/" + incidentId + "/status", { status: "resolved" }, admin)).status,
+      200,
+    );
+    const noLongerActive = await (await request("security/dashboard", null, admin)).json();
+    assert.equal(
+      (noLongerActive.severity || []).some((row) => row.severity === "high"),
+      false,
+    );
 
     const invalidLogin = { email: "throttle@example.org", password: "not-a-valid-password" };
     for (let attempt = 0; attempt < 10; attempt++)
