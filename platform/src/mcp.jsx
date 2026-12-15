@@ -236,6 +236,7 @@ export function McpServers({ api, fail, teams }) {
                 <McpTool
                   key={tool.id}
                   tool={tool}
+                  api={api}
                   save={(change) => review(tool, change)}
                 />
               ))}
@@ -251,7 +252,102 @@ export function McpServers({ api, fail, teams }) {
   );
 }
 
-function McpTool({ tool, save }) {
+function sampleArguments(schema) {
+  const out = {};
+  for (const key of schema?.required || [])
+    out[key] = { string: "", number: 0, integer: 0, boolean: false }[
+      schema.properties?.[key]?.type
+    ] ?? null;
+  return JSON.stringify(out, null, 2);
+}
+
+function ToolStats({ tool }) {
+  if (!tool.calls_7d)
+    return <small className="muted">No agent calls in the last 7 days</small>;
+  return (
+    <small className="mcp-stats">
+      Last 24 hours: {tool.calls_24h} calls
+      {tool.failures_24h ? ` · ${tool.failures_24h} failed` : ""}
+      {tool.avg_ms_24h != null ? ` · ${tool.avg_ms_24h} ms average` : ""}
+      {" · "}
+      {tool.calls_7d} in 7 days
+      {tool.daily_limit ? ` · limit ${tool.daily_limit} a day per workspace` : ""}
+    </small>
+  );
+}
+
+function TestCall({ tool, api }) {
+  const [text, setText] = useState(() => sampleArguments(tool.input_schema));
+  const [output, setOutput] = useState(null);
+  const [running, setRunning] = useState(false);
+  async function run(e) {
+    e.preventDefault();
+    let args;
+    try {
+      args = JSON.parse(text || "{}");
+    } catch {
+      setOutput({ error: "Arguments are not valid JSON" });
+      return;
+    }
+    if (
+      tool.effect === "write" &&
+      !confirm(
+        "This really calls " + tool.name + " and may change data. Continue?",
+      )
+    )
+      return;
+    setRunning(true);
+    try {
+      const r = await api("admin/mcp/tools/" + tool.id + "/test", {
+        arguments: args,
+      });
+      setOutput({ ...r.result, _ms: r.ms });
+    } catch (error) {
+      setOutput({ error: error.message || String(error) });
+    } finally {
+      setRunning(false);
+    }
+  }
+  const { _ms, ...shown } = output || {};
+  return (
+    <form className="mcp-test" onSubmit={run}>
+      <label>
+        Arguments (JSON)
+        <textarea
+          rows={4}
+          spellCheck={false}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <div className="row wrap">
+        <button className="secondary" disabled={running}>
+          {running ? "Calling…" : "Run test call"}
+        </button>
+        <small className="muted">
+          A real call to the server. It is audited and does not count toward
+          workspace limits.
+        </small>
+      </div>
+      {output && (
+        <pre className={"mcp-output" + (shown.error ? " bad" : "")}>
+          {(_ms != null ? _ms + " ms\n" : "") +
+            (shown.error
+              ? shown.error
+              : (shown.text ??
+                (Object.keys(shown).length
+                  ? JSON.stringify(shown, null, 2)
+                  : "The tool returned no content")))}
+        </pre>
+      )}
+    </form>
+  );
+}
+
+function McpTool({ tool, save, api }) {
+  const [testing, setTesting] = useState(false);
+  const [limit, setLimit] = useState(tool.daily_limit ?? "");
+  useEffect(() => setLimit(tool.daily_limit ?? ""), [tool.daily_limit]);
   const readOnlyHint = tool.annotations?.readOnlyHint;
   const usable =
     tool.approved && (tool.effect === "read" || tool.allow_unreviewed_write);
@@ -308,7 +404,33 @@ function McpTool({ tool, save }) {
             trusted)
           </small>
         )}
+        <label className="check">
+          Daily limit per workspace
+          <input
+            type="number"
+            min="1"
+            max="100000"
+            placeholder="None"
+            className="mcp-limit"
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+            onBlur={() =>
+              String(limit) !== String(tool.daily_limit ?? "") &&
+              save({ daily_limit: limit === "" ? null : Number(limit) })
+            }
+          />
+        </label>
+        <button
+          type="button"
+          className="secondary"
+          aria-expanded={testing}
+          onClick={() => setTesting(!testing)}
+        >
+          {testing ? "Close test" : "Test call"}
+        </button>
       </div>
+      <ToolStats tool={tool} />
+      {testing && <TestCall tool={tool} api={api} />}
     </li>
   );
 }

@@ -189,7 +189,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1065,6 +1065,31 @@ test(
     assert.match(rejected.tool_trace[0].result.error, /unknown property extra/);
     assert.equal(toolCalls.length, calls);
     nextArgs = { q: "printer" };
+
+    // Daily limits per workspace, call statistics and administrator test calls.
+    assert.equal((await review("search_tickets", { approved: true, effect: "read", daily_limit: 0 })).status, 400);
+    assert.equal((await review("search_tickets", { approved: true, effect: "read", daily_limit: 2 })).status, 200);
+    assert.equal((await (await request("agents/" + agent.id + "/run", { prompt: "Second" }, admin)).json()).answer, "Answer from Ticket 42: printer jam");
+    const limited = await (await request("agents/" + agent.id + "/run", { prompt: "Third" }, admin)).json();
+    assert.match(limited.tool_trace[0].result.error, /daily limit/);
+    listing = await (await request("admin/mcp", null, admin)).json();
+    assert.equal(search().daily_limit, 2);
+    assert.equal(search().calls_24h, 2, "refused calls are not counted");
+    assert.equal(search().failures_24h, 0);
+    assert.equal(typeof search().avg_ms_24h, "number");
+    assert.equal((await review("search_tickets", { approved: true, effect: "read" })).status, 200);
+    listing = await (await request("admin/mcp", null, admin)).json();
+    assert.equal(search().daily_limit, 2, "omitting daily_limit keeps it");
+    const before = toolCalls.length;
+    const test = (body) => request("admin/mcp/tools/" + toolId("search_tickets") + "/test", body, admin);
+    assert.equal((await test({ arguments: { q: "x", extra: 1 } })).status, 400);
+    assert.equal((await test({ arguments: [] })).status, 400);
+    const tested = await (await test({ arguments: { q: "printer" } })).json();
+    assert.equal(tested.result.text, "Ticket 42: printer jam");
+    assert.equal(toolCalls.length, before + 1);
+    listing = await (await request("admin/mcp", null, admin)).json();
+    assert.equal(search().calls_24h, 2, "test calls do not count toward limits");
+    assert.equal((await review("search_tickets", { approved: true, effect: "read", daily_limit: null })).status, 200);
 
     let audit = await db.query("select action from " + schema + ".audit_log order by id");
     assert.ok(audit.rows.some((row) => /^MCP tool tickets\.search_tickets succeeded \(agent \d+, run \d+, read, args [a-f0-9]{16}\)$/.test(row.action)));
