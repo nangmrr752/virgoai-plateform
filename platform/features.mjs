@@ -12,7 +12,7 @@ export function available(modules, env = process.env) {
 function redactFeedValue(value) {
   return String(value ?? "")
     .replace(
-      /(password|token|secret|authorization|api[_ -]?key)\\s*[:=]\\s*[^\\s,;]+/gi,
+      /(password|token|secret|authorization|api[_ -]?key)\s*[:=]\s*[^\s,;]+/gi,
       "$1=[redacted]",
     )
     .slice(0, 12000);
