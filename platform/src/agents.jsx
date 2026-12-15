@@ -202,7 +202,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
           </div>
           <div className="stack">
             <h3><Wrench /> Allowed tools</h3>
-            <p>Only selected, read-only integrations are exposed to the model. Availability is checked again for the user running the agent.</p>
+            <p>Only selected tools are exposed to the model. External MCP tools must be approved by an administrator. Availability is checked again for the user running the agent.</p>
             <div className="agent-tool-grid">
               {skills.map((skill) => (
                 <label className="agent-tool" key={skill.name}>
@@ -213,7 +213,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
                     defaultChecked={(current?.tools || []).includes(skill.name)}
                   />
                   <span>
-                    <strong>{skill.name}</strong>
+                    <strong>{skill.name}{skill.external && <em className="agent-tool-tag">{skill.effect === "write" ? "External · can change data" : "External"}</em>}</strong>
                     <small>{skill.description}</small>
                   </span>
                 </label>

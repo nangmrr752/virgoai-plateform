@@ -239,6 +239,10 @@ export class McpClient {
     });
   }
 
+  callTool(name, args) {
+    return this.request("tools/call", { name, arguments: args });
+  }
+
   async close() {
     if (!this.session) return;
     try {
@@ -274,6 +278,202 @@ export async function discoverTools(server, env = process.env) {
   } finally {
     await client.close();
   }
+}
+
+export const MAX_RESULT_CHARS = 16000;
+
+/** Agent-facing name, e.g. mcp.tickets.search_tickets. */
+export const agentToolName = (server, tool) => "mcp." + server + "." + tool;
+
+/** Model-facing function name: [a-zA-Z0-9_-], at most 64 characters, unique. */
+export function functionNameFor(server, tool) {
+  const base = ("mcp_" + server + "_" + tool).replace(/[^a-zA-Z0-9_-]/g, "_");
+  if (base.length <= 64) return base;
+  const suffix = createHash("sha256")
+    .update(server + "\0" + tool)
+    .digest("hex")
+    .slice(0, 8);
+  return base.slice(0, 55) + "_" + suffix;
+}
+
+/**
+ * Validate tool arguments against the common subset of JSON Schema that MCP
+ * servers use: type, properties, required, additionalProperties, enum,
+ * string length, numeric range and array items. Unsupported keywords are
+ * ignored; the server remains responsible for its own validation.
+ */
+export function validateArguments(schema, value, path = "arguments") {
+  if (!schema || typeof schema !== "object") return;
+  const fail = (message) => {
+    throw Object.assign(Error(path + " " + message), {
+      public: true,
+      status: 400,
+    });
+  };
+  const types = schema.type == null ? null : [].concat(schema.type);
+  const typeOf = (v) =>
+    v === null
+      ? "null"
+      : Array.isArray(v)
+        ? "array"
+        : Number.isInteger(v)
+          ? "integer"
+          : typeof v;
+  if (types) {
+    const actual = typeOf(value);
+    const ok = types.some(
+      (type) => type === actual || (type === "number" && actual === "integer"),
+    );
+    if (!ok) fail("must be " + types.join(" or "));
+  }
+  if (
+    Array.isArray(schema.enum) &&
+    !schema.enum.some((item) => JSON.stringify(item) === JSON.stringify(value))
+  )
+    fail("is not an allowed value");
+  if (typeof value === "string") {
+    if (Number.isInteger(schema.minLength) && value.length < schema.minLength)
+      fail("is too short");
+    if (Number.isInteger(schema.maxLength) && value.length > schema.maxLength)
+      fail("is too long");
+  }
+  if (typeof value === "number") {
+    if (typeof schema.minimum === "number" && value < schema.minimum)
+      fail("is too small");
+    if (typeof schema.maximum === "number" && value > schema.maximum)
+      fail("is too large");
+  }
+  if (Array.isArray(value)) {
+    if (Number.isInteger(schema.maxItems) && value.length > schema.maxItems)
+      fail("has too many items");
+    if (schema.items && typeof schema.items === "object")
+      value.forEach((item, index) =>
+        validateArguments(schema.items, item, path + "[" + index + "]"),
+      );
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const properties =
+      schema.properties && typeof schema.properties === "object"
+        ? schema.properties
+        : {};
+    for (const key of Array.isArray(schema.required) ? schema.required : [])
+      if (!Object.hasOwn(value, key)) fail("is missing " + key);
+    for (const [key, item] of Object.entries(value)) {
+      if (Object.hasOwn(properties, key))
+        validateArguments(properties[key], item, path + "." + key);
+      else if (schema.additionalProperties === false)
+        fail("has unknown property " + key);
+      else if (
+        schema.additionalProperties &&
+        typeof schema.additionalProperties === "object"
+      )
+        validateArguments(schema.additionalProperties, item, path + "." + key);
+    }
+  }
+}
+
+function structured(value) {
+  if (!value || typeof value !== "object") return {};
+  const json = JSON.stringify(value);
+  return json.length <= MAX_RESULT_CHARS
+    ? { structured: value }
+    : { structured_json: json.slice(0, MAX_RESULT_CHARS), truncated: true };
+}
+
+/** Keep text and structured content only, bounded in size. */
+export function toolResult(result) {
+  const content = Array.isArray(result?.content) ? result.content : [];
+  const text = content
+    .filter((item) => item?.type === "text" && typeof item.text === "string")
+    .map((item) => item.text)
+    .join("\n");
+  const dropped = content.filter((item) => item?.type !== "text").length;
+  const output = {
+    ...(text ? { text: text.slice(0, MAX_RESULT_CHARS) } : {}),
+    ...structured(result?.structuredContent),
+    ...(dropped ? { omitted_non_text_items: dropped } : {}),
+    ...(text.length > MAX_RESULT_CHARS ? { truncated: true } : {}),
+  };
+  return result?.isError
+    ? { error: output.text || "The MCP tool reported an error", ...output }
+    : output;
+}
+
+/**
+ * Approved MCP tools an agent in this workspace may use right now. A tool is
+ * usable only while its server is enabled and allows the workspace, it is
+ * approved, and a write tool has the explicit unreviewed-write opt-in.
+ */
+export async function usableTools(rows, team) {
+  const found = await rows(
+    `select t.id,t.name,t.description,t.input_schema,t.schema_hash,t.effect,t.allow_unreviewed_write,
+            s.id server_id,s.name server,s.url,s.token_env
+       from mcp_tools t join mcp_servers s on s.id=t.server_id
+      where s.enabled and t.approved and s.teams ? $1
+        and (t.effect='read' or t.allow_unreviewed_write)
+      order by s.name,t.name`,
+    team,
+  );
+  return found.map((row) => ({
+    name: agentToolName(row.server, row.name),
+    functionName: functionNameFor(row.server, row.name),
+    description:
+      "[External tool from " +
+      row.server +
+      (row.effect === "write" ? ", can change data" : "") +
+      "] " +
+      row.description,
+    parameters:
+      row.input_schema && typeof row.input_schema === "object"
+        ? row.input_schema
+        : { type: "object" },
+    effect: row.effect,
+    mcp: {
+      id: Number(row.id),
+      tool: row.name,
+      hash: row.schema_hash,
+      server: {
+        id: Number(row.server_id),
+        name: row.server,
+        url: row.url,
+        token_env: row.token_env,
+      },
+    },
+  }));
+}
+
+/** Check a tool is still usable with the same hash, then call it. */
+export async function callApprovedTool(
+  rows,
+  team,
+  tool,
+  args,
+  env = process.env,
+  clients = new Map(),
+) {
+  const current = await rows(
+    `select 1 from mcp_tools t join mcp_servers s on s.id=t.server_id
+      where t.id=$1 and t.schema_hash=$2 and t.approved and s.enabled and s.teams ? $3
+        and (t.effect='read' or t.allow_unreviewed_write)`,
+    tool.mcp.id,
+    tool.mcp.hash,
+    team,
+  );
+  if (!current.length) fail("This MCP tool is no longer approved", 403);
+  validateArguments(tool.parameters, args);
+  const server = tool.mcp.server;
+  if (server.token_env && !env[server.token_env])
+    fail("MCP server token is not configured", 503);
+  let client = clients.get(server.id);
+  if (!client) {
+    client = new McpClient(
+      server.url,
+      server.token_env ? env[server.token_env] : null,
+    );
+    await client.initialize();
+    clients.set(server.id, client);
+  }
+  return toolResult(await client.callTool(tool.mcp.tool, args));
 }
 
 function publicServer(row, env) {
@@ -320,7 +520,7 @@ export function installMcpRoutes({
       "select s.*,(select max(discovered_at) from mcp_tools where server_id=s.id) discovered_at from mcp_servers s order by name",
     );
     const tools = await rows(
-      "select id,server_id,name,description,effect,approved,schema_hash,discovered_at from mcp_tools order by server_id,name",
+      "select id,server_id,name,description,annotations,effect,approved,allow_unreviewed_write,schema_hash,discovered_at from mcp_tools order by server_id,name",
     );
     res.json({
       servers: servers.map((row) => ({
@@ -456,5 +656,35 @@ export function installMcpRoutes({
       Date.now() - started,
     );
     res.json({ listed: tools.length, added, changed, removed });
+  });
+
+  app.post("/api/admin/mcp/tools/:id", async (req, res) => {
+    const id = Number(req.params.id);
+    check(Number.isSafeInteger(id) && id > 0, "Invalid tool", 400);
+    const body = req.body || {};
+    check(["read", "write"].includes(body.effect), "Choose read or write", 400);
+    const approved = body.approved === true;
+    const unreviewed =
+      body.effect === "write" && body.allow_unreviewed_write === true;
+    const row = await one(
+      `update mcp_tools t set approved=$2,effect=$3,allow_unreviewed_write=$4,
+              approved_by=case when $2 then $5::integer else null end,
+              approved_at=case when $2 then now() else null end
+         from mcp_servers s
+        where t.id=$1 and s.id=t.server_id
+        returning t.name,s.name server`,
+      id,
+      approved,
+      body.effect,
+      unreviewed,
+      req.user.id,
+    );
+    check(row, "MCP tool not found", 404);
+    await event(
+      req,
+      "Admin",
+      `${approved ? "Approved" : "Unapproved"} MCP tool ${row.server}.${row.name} (${body.effect}${unreviewed ? ", unreviewed writes allowed" : ""})`,
+    );
+    res.json({ ok: true });
   });
 }

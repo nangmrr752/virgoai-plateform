@@ -88,6 +88,7 @@
 }
 .agent-tool input,
 .agent-toggle input {
+  width: auto;
   margin-top: 3px;
   flex: none;
 }
@@ -185,4 +186,14 @@
     align-items: flex-start;
     flex-direction: column;
   }
+}
+.agent-tool-tag {
+  margin-left: 8px;
+  font-style: normal;
+  font-weight: 500;
+  font-size: 0.72rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
