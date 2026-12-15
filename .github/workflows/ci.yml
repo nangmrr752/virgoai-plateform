@@ -49,6 +49,14 @@ jobs:
       - name: Build frontend
         working-directory: platform
         run: npm run build
+      - name: Validate Compose and recovery scripts
+        working-directory: platform
+        env:
+          DB_PASSWORD: compose_validation_password
+          SETUP_KEY: 0123456789abcdef0123456789abcdef
+        run: |
+          docker compose config --quiet
+          sh -n backup.sh restore.sh
       - name: Build runtime Docker image
         run: docker build -f platform/Dockerfile -t virgo:ci platform
       - name: Start production image against disposable PostgreSQL
@@ -91,6 +99,74 @@ jobs:
         working-directory: platform
         run: npm audit --omit=dev --audit-level=high
 
+  browser-smoke:
+    name: Browser smoke tests on disposable PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: virgo
+          POSTGRES_PASSWORD: virgo_smoke_password
+          POSTGRES_DB: virgo_smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U virgo -d virgo_smoke"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install platform dependencies
+        working-directory: platform
+        run: npm ci
+      - name: Build platform
+        working-directory: platform
+        run: npm run build
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install --upgrade pip playwright
+          python -m playwright install --with-deps chromium
+      - name: Start API against disposable PostgreSQL
+        working-directory: platform
+        env:
+          DATABASE_URL: postgres://virgo:virgo_smoke_password@127.0.0.1:5432/virgo_smoke
+          PORT: "3080"
+          ORIGIN: http://127.0.0.1:3080
+          SETUP_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          MODEL_URL: http://127.0.0.1:11434/v1
+        run: |
+          node api.mjs > /tmp/virgo-api.log 2>&1 &
+          echo $! > /tmp/virgo-api.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3080/health/ready >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/virgo-api.log
+          exit 1
+      - name: Run desktop and mobile browser smoke suite
+        working-directory: platform
+        env:
+          ORIGIN: http://127.0.0.1:3080
+          SETUP_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        run: python smoke.py
+      - name: Stop API
+        if: always()
+        run: |
+          if [ -f /tmp/virgo-api.pid ]; then kill "$(cat /tmp/virgo-api.pid)" || true; fi
+          if [ -f /tmp/virgo-api.log ]; then cat /tmp/virgo-api.log; fi
+
   coder-executor:
     name: Coder executor security tests
     runs-on: ubuntu-latest
@@ -117,6 +193,14 @@ jobs:
         run: helm template virgo platform/helm --set-string image=virgo:test
       - name: Render chart with scheduled backups enabled
         run: helm template virgo platform/helm --set-string image=virgo:test --set backup.enabled=true
+      - name: Render optional TLS ingress
+        run: helm template virgo platform/helm --set-string image=virgo:test --set ingress.enabled=true --set ingress.className=nginx
+      - name: Reject unsupported multi-replica deployment
+        run: |
+          if helm template virgo platform/helm --set replicas=2; then
+            echo "Virgo must reject replicas greater than one until admission controls use shared state." >&2
+            exit 1
+          fi
       - name: Check Node and shell syntax
         run: |
           node --check platform/api.mjs
