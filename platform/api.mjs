@@ -120,6 +120,13 @@ app.use((req, res, next) => {
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
   );
   res.set("X-Content-Type-Options", "nosniff");
+  res.set("X-Frame-Options", "DENY");
+  res.set("Referrer-Policy", "no-referrer");
+  res.set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
+  res.set("Cross-Origin-Opener-Policy", "same-origin");
+  res.set("Cross-Origin-Resource-Policy", "same-origin");
+  if (ORIGIN.startsWith("https:"))
+    res.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
   next();
 });
 app.get("/health/live", (_, res) => res.json({ ok: true }));
