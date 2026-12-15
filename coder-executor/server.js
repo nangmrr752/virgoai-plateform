@@ -193,23 +193,22 @@ async function validate(body, { signal } = {}) {
     await fs.rm(workspace, { recursive: true, force: true });
   }
 }
-let dockerBuilds = 0;
 export const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true });
   if (req.method !== "POST" || !["/v1/preview","/v1/validate", "/v1/docker/build", "/v1/docker/status"].includes(req.url)) return send(res, 404, { error: "Not found." });
   if (!TOKEN || !equalSecret(req.headers.authorization?.replace(/^Bearer\s+/i, ""), TOKEN)) return send(res, 401, { error: "Unauthorized." });
   try {
     const body = await readBody(req);
+    if (activeJobs >= MAX_ACTIVE_JOBS)
+      return send(res, 429, { error: "Executor is busy. Retry when an active job finishes." });
+    activeJobs += 1;
+    try {
     if(req.url==="/v1/preview"){
       if (process.env.CODER_PREVIEW_ENABLED!=="1") return send(res,403,{error:"Preview disabled"})
       if(typeof body.html!=="string"||!body.html||body.html.length>100000)return send(res,400,{error:"Invalid HTML"})
-      if(dockerBuilds>=2)return send(res,429,{error:"Busy"})
-      dockerBuilds++
-      try{
-        const output=await run("docker",["run","--pull=never","--rm","-i","--network=none","--read-only","--tmpfs","/tmp:rw,size=128m","--cap-drop=ALL","--security-opt=no-new-privileges","--memory=768m","--cpus=1","--pids-limit=160","virgo-preview:local"],{input:body.html,maxLog:3000000,timeoutMs:30000})
-        if(output.code!==0)return send(res,502,{error:"Playwright render failed"})
-        return send(res,200,{images:JSON.parse(output.stdout)})
-      } finally {dockerBuilds--}
+      const output=await run("docker",["run","--pull=never","--rm","-i","--network=none","--read-only","--tmpfs","/tmp:rw,nosuid,nodev,size=128m","--cap-drop=ALL","--security-opt=no-new-privileges","--memory=768m","--cpus=1","--pids-limit=160","virgo-preview:local"],{input:body.html,maxLog:3000000,timeoutMs:30000})
+      if(output.code!==0)return send(res,502,{error:"Playwright render failed"})
+      return send(res,200,{images:JSON.parse(output.stdout)})
     }
     if (req.url === "/v1/docker/status") {
       const engine = await run("docker", ["version", "--format", "{{.Server.Version}}"]);
@@ -220,12 +219,12 @@ export const server = http.createServer(async (req, res) => {
     res.on("close", () => { if (!res.writableEnded) aborter.abort(); });
     let result;
     if (req.url === "/v1/docker/build") {
-      if (dockerBuilds >= 2) return send(res, 429, { error: "Two Docker builds are already running. Retry when one finishes." });
-      dockerBuilds++;
-      try { result = await buildDocker(body, { run, checkout: checkoutRepository, applyChanges, signal: aborter.signal }); }
-      finally { dockerBuilds--; }
-    } else result = await validate(body);
+      result = await buildDocker(body, { run, checkout: checkoutRepository, applyChanges, signal: aborter.signal });
+    } else result = await validate(body, { signal: aborter.signal });
     if (!res.destroyed) return send(res, 200, result);
+    } finally {
+      activeJobs -= 1;
+    }
   } catch (err) {
     return send(res, err.status || 400, { error: String(err.message || "Validation failed.").slice(0, 3000) });
   }
@@ -235,7 +234,7 @@ server.requestTimeout = 550_000;
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) server.listen(PORT, "0.0.0.0", () => console.log(`Coder executor listening on ${PORT}`));
 
 export async function checkoutRepository(workspace, body, { signal } = {}) {
-  if (!validBranch(body.branch)) throw new Error("Invalid base branch.");
+  assertAllowedTarget(body);
   const url = repoUrl(body.repo, body.source), auth = gitAuth(body.source);
   const askpass = path.join(workspace, "git-askpass.sh");
   try {
