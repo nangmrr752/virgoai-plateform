@@ -131,6 +131,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Compose configuration and operational scripts
+        working-directory: platform
+        env:
+          DB_PASSWORD: compose_validation_password
+          SETUP_KEY: 0123456789abcdef0123456789abcdef
+        run: |
+          docker compose config --quiet
+          sh -n backup.sh
+          sh -n restore-check.sh
       - name: Build image
         run: docker build --pull -f platform/Dockerfile -t virgo:ci platform
 
