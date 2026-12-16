@@ -36,6 +36,7 @@ Open [localhost:3080](http://localhost:3080) on the Docker host. Enter the setup
 ## Documentation
 
 - [Installation, configuration, testing and feature limits](platform/README.md)
+- [Run on Cloudflare (Workers + Containers)](docs/cloudflare-containers.md)
 - [Optional isolated Coder executor](coder-executor/README.md)
 - [Kubernetes Helm chart](platform/helm)
 - [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md)

@@ -1,0 +1,26 @@
+// Cloudflare Worker + Container for the Virgo AI Platform. Deploy with `npx wrangler deploy` from this
+// folder (Docker must be running), or with the "Deploy to Cloudflare" GitHub Actions workflow.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "virgoai-platform",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "class_name": "VirgoPlatform",
+      "image": "../platform/Dockerfile",
+      "image_build_context": "../platform",
+      "instance_type": "standard",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "VIRGO_PLATFORM", "class_name": "VirgoPlatform" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VirgoPlatform"] }],
+  // Plain settings. Put secrets (DATABASE_URL, SETUP_KEY, MODEL_KEY, OIDC_CLIENT_SECRET, …) in
+  // `npx wrangler secret put NAME`, never here.
+  "vars": {
+    "MODEL_URL": "https://api.openai.com/v1"
+  }
+}
