@@ -1,5 +1,5 @@
 import Automation from "./automation.jsx";
-import {Graph,graphPrefix} from "./graph.jsx";
+import { Graph, graphPrefix } from "./graph.jsx";
 import { Overview } from "./overview.jsx";
 import { AgentWorkspace } from "./agents.jsx";
 import { SecurityDashboard } from "./security.jsx";
@@ -47,7 +47,11 @@ import {
 import { ThreadList, Suggestions, Steps, Typing } from "./chatui.jsx";
 import { Library, Sheet } from "./build.jsx";
 import { CodeStep, TwoStep } from "./account.jsx";
-import { AdminNav, Settings as SettingsSection, settingsSections } from "./admin.jsx";
+import {
+  AdminNav,
+  Settings as SettingsSection,
+  settingsSections,
+} from "./admin.jsx";
 import "./style.css";
 import "./refresh.css";
 import "./polish.css";
@@ -116,7 +120,13 @@ function Login({ setup, sso, reload }) {
       <main className="login">
         <div className="card stack">
           <Brand />
-          <CodeStep api={api} ticket={ticket.ticket} methods={ticket.methods || ["totp"]} done={reload} back={() => setTicket(null)} />
+          <CodeStep
+            api={api}
+            ticket={ticket.ticket}
+            methods={ticket.methods || ["totp"]}
+            done={reload}
+            back={() => setTicket(null)}
+          />
         </div>
       </main>
     );
@@ -209,269 +219,356 @@ function Admin({ user, org, reload, fail }) {
         <p>Organization, AI, access and integrations.</p>
       </div>
       <div className="admin-body">
-      <AdminNav
-        tab={tab}
-        go={(name) => {
-          switchTab(name);
-          notice("");
-          if (name === "Audit" || name === "People") load();
-        }}
-      />
-      <div className="admin-main stack">
-      <h2 className="admin-title">{tab}</h2>
-      {settingsSections.includes(tab) && (
-        <SettingsSection key={tab} section={tab} api={api} fail={fail} />
-      )}
-      <div className="stack" hidden={tab !== "Models"}>
-        <Runtime api={api} fail={fail} />
-      </div>
-      {tab === "MCP tools" && (
-        <McpServers api={api} fail={fail} teams={data?.teams || []} />
-      )}
-      {msg && <span role="status">{msg}</span>}
-      <form
-        hidden={tab !== "Models"}
-        className="stack card"
-        onSubmit={(e) => save("models", form(e))}
-      >
-        <div className="row">
-          <h2>Model routing</h2>
-          <button
-            type="button"
-            onClick={() =>
-              api("admin/models")
-                .then((m) => {
-                  list(m);
-                  notice(m.length + " models available");
-                })
-                .catch(fail)
-            }
+        <AdminNav
+          tab={tab}
+          go={(name) => {
+            switchTab(name);
+            notice("");
+            if (name === "Audit" || name === "People") load();
+          }}
+        />
+        <div className="admin-main stack">
+          <h2 className="admin-title">{tab}</h2>
+          {settingsSections.includes(tab) && (
+            <SettingsSection key={tab} section={tab} api={api} fail={fail} />
+          )}
+          <div className="stack" hidden={tab !== "Models"}>
+            <Runtime api={api} fail={fail} />
+          </div>
+          {tab === "MCP tools" && (
+            <McpServers api={api} fail={fail} teams={data?.teams || []} />
+          )}
+          {msg && <span role="status">{msg}</span>}
+          <form
+            hidden={tab !== "Models"}
+            className="stack card"
+            onSubmit={(e) => save("models", form(e))}
           >
-            Discover models
-          </button>
-        </div>
-        <datalist id="models">
-          {models.map((m) => (
-            <option key={m}>{m}</option>
-          ))}
-        </datalist>
-        <div className="grid">
-          {["Chat", "Coder", "Security", "Studio", "Bots"].map((k) => (
-            <label key={k}>
-              {k}
+            <div className="row">
+              <h2>Model routing</h2>
+              <button
+                type="button"
+                onClick={() =>
+                  api("admin/models")
+                    .then((m) => {
+                      list(m);
+                      notice(m.length + " models available");
+                    })
+                    .catch(fail)
+                }
+              >
+                Discover models
+              </button>
+            </div>
+            <datalist id="models">
+              {models.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </datalist>
+            <div className="grid">
+              {["Chat", "Coder", "Security", "Studio", "Bots"].map((k) => (
+                <label key={k}>
+                  {k}
+                  <input
+                    list="models"
+                    name={k}
+                    required={k === "Chat"}
+                    defaultValue={org.models[k]}
+                    placeholder="Use Chat model"
+                  />
+                </label>
+              ))}
+            </div>
+            <label>
+              Additional Chat models (comma separated)
               <input
-                list="models"
-                name={k}
-                required={k === "Chat"}
-                defaultValue={org.models[k]}
-                placeholder="Use Chat model"
+                name="choices"
+                defaultValue={org.models.choices?.join(", ")}
               />
             </label>
-          ))}
-        </div>
-        <label>
-          Additional Chat models (comma separated)
-          <input name="choices" defaultValue={org.models.choices?.join(", ")} />
-        </label>
-        <button
-          type="button"
-          onClick={(e) => {
-            const model = e.target.form.elements.Chat.value;
-            notice("Testing…");
-            api("admin/probe", { model })
-              .then((r) => notice(model + " responded in " + r.ms + " ms"))
-              .catch((e) => notice(e.message));
-          }}
-        >
-          Test Chat model
-        </button>
-        <button className="primary">Save routes</button>
-      </form>
-      {data && (
-        <>
-          <div className="stack" hidden={tab !== "People"}>
-            <div className="card people-card">
-              <div className="row wrap people-head">
-                <h2>Accounts</h2>
-                <small className="right">{data.people.length} people</small>
-              </div>
-              <div className="people-table" role="table" aria-label="Accounts">
-                <div className="people-row people-th" role="row">
-                  <span role="columnheader">Account</span>
-                  <span role="columnheader">Workspace</span>
-                  <span role="columnheader">Role</span>
-                  <span role="columnheader">Two-step</span>
-                </div>
-                {data.people.map((p) => (
-                  <div className="people-row" role="row" key={p.id}>
-                    <span role="cell" className="people-who">
-                      <span className="avatar" aria-hidden="true">{p.email[0].toUpperCase()}</span>
-                      <span className="people-email">
-                        {p.email}
-                        {p.id === user.id && <small> · you</small>}
-                      </span>
-                    </span>
-                    <span role="cell" className="people-team">{p.team}</span>
-                    <span role="cell">
-                      <select
-                        aria-label={"Role for " + p.email}
-                        disabled={p.id === user.id}
-                        value={p.role}
-                        onChange={(e) => save("user", { id: p.id, role: e.target.value })}
-                      >
-                        {data.roles.map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
-                    </span>
-                    <span role="cell" className="people-mfa">
-                      {p.mfa ? <small className="admin-status live">On</small> : <small className="admin-status">Off</small>}
-                      {p.mfa && p.id !== user.id && (
-                        <button
-                          type="button"
-                          className="admin-link"
-                          onClick={() =>
-                            confirm("Reset two-step sign-in for " + p.email + "? They will be signed out and can set it up again.") &&
-                            save("user/mfa-reset", { id: p.id })
-                          }
-                        >
-                          Reset
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="people-forms">
-              <form
-                className="card admin-form-card"
-                onSubmit={(e) => {
-                  const f = e.currentTarget;
-                  save("user", form(e));
-                  f.reset();
-                }}
-              >
-                <h2>Add account</h2>
-                <div className="admin-form-grid">
-                  <label>
-                    Email
-                    <input name="email" type="email" placeholder="name@example.org" required />
-                  </label>
-                  <label>
-                    Password
-                    <input name="password" type="password" minLength="12" autoComplete="new-password" placeholder="Leave blank for SSO" />
-                  </label>
-                  <label>
-                    Workspace
-                    <select name="team" defaultValue="General">
-                      {data.teams.map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Role
-                    <select name="role" defaultValue="member">
-                      {data.roles.map((r) => (
-                        <option key={r}>{r}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <button className="primary">Create account</button>
-              </form>
-              <form className="card admin-form-card" onSubmit={(e) => save("team", form(e))}>
-                <h2>Workspaces</h2>
-                <div className="team-chips">
-                  {data.teams.map((t) => (
-                    <span key={t}>{t}</span>
-                  ))}
-                </div>
-                <label>
-                  New workspace
-                  <input required maxLength={60} name="name" placeholder="e.g. Finance" />
-                </label>
-                <button>Create workspace</button>
-              </form>
-            </div>
-          </div>
-          <div className="card stack" hidden={tab !== "Usage"}>
-            <div className="row wrap">
-              <h2>Monthly model usage</h2>
-              <small className="right">{usage?.month || "Loading…"}</small>
-            </div>
-            <p>Usage is tracked by workspace. A limit of zero means unlimited.</p>
-            {(usage?.teams || []).map((team) => {
-              const used = BigInt(team.used_tokens || 0);
-              const limit = BigInt(team.monthly_tokens || 0);
-              const percent = limit > 0n
-                ? Math.min(100, Number((used * 100n) / limit))
-                : 0;
-              return (
-                <div className="stack" key={team.team}>
-                  <div className="row wrap">
-                    <strong>{team.team}</strong>
-                    <small className="right">
-                      {Number(used).toLocaleString()} / {limit > 0n ? Number(limit).toLocaleString() : "Unlimited"} tokens
-                    </small>
-                  </div>
-                  {limit > 0n && (
-                    <progress value={percent} max="100" aria-label={team.team + " budget usage"} />
-                  )}
-                  <small>
-                    Input {Number(team.input_tokens || 0).toLocaleString()} · Output {Number(team.output_tokens || 0).toLocaleString()}
-                  </small>
-                </div>
-              );
-            })}
-            <h3>Usage by model</h3>
-            {(usage?.byModel || []).length === 0 && <small>No model usage recorded yet.</small>}
-            {(usage?.byModel || []).map((item) => (
-              <div className="row wrap" key={item.team + item.module + item.model}>
-                <small>{item.team} · {item.module} · {item.model}</small>
-                <small className="right">{Number(item.total_tokens).toLocaleString()} tokens · {item.requests} requests</small>
-              </div>
-            ))}
-            <form
-              className="stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save("budget", form(e));
+            <button
+              type="button"
+              onClick={(e) => {
+                const model = e.target.form.elements.Chat.value;
+                notice("Testing…");
+                api("admin/probe", { model })
+                  .then((r) => notice(model + " responded in " + r.ms + " ms"))
+                  .catch((e) => notice(e.message));
               }}
             >
-              <h3>Set workspace monthly token budget</h3>
-              <label>
-                Workspace
-                <select name="team" required>
-                  {data.teams.map((team) => <option key={team}>{team}</option>)}
-                </select>
-              </label>
-              <label>
-                Monthly token limit
-                <input name="monthly_tokens" type="number" min="0" max="1000000000000" step="1" defaultValue="0" required />
-              </label>
-              <small>Set 0 for unlimited. Admission uses a conservative estimate; usage records are marked estimated when your model server does not report token totals.</small>
-              <button className="primary">Save budget</button>
-            </form>
-          </div>
-          <div className="card stack" hidden={tab !== "Audit"}>
-            <div className="row wrap">
-              <h2>Audit history</h2>
-              <a className="right" href="/api/admin/audit.csv?days=30">Export CSV</a>
-            </div>
-            <p>Append-only application audit events. Prompts, responses and secret values are not copied into this log.</p>
-            {(data.audit || []).map((entry, i) => (
-              <div className="row wrap" key={i}>
-                <small>{new Date(entry.created).toLocaleString()} · {entry.email} · {entry.team} · {entry.module}</small>
-                <small className="right">{entry.action}</small>
+              Test Chat model
+            </button>
+            <button className="primary">Save routes</button>
+          </form>
+          {data && (
+            <>
+              <div className="stack" hidden={tab !== "People"}>
+                <div className="card people-card">
+                  <div className="row wrap people-head">
+                    <h2>Accounts</h2>
+                    <small className="right">{data.people.length} people</small>
+                  </div>
+                  <div
+                    className="people-table"
+                    role="table"
+                    aria-label="Accounts"
+                  >
+                    <div className="people-row people-th" role="row">
+                      <span role="columnheader">Account</span>
+                      <span role="columnheader">Workspace</span>
+                      <span role="columnheader">Role</span>
+                      <span role="columnheader">Two-step</span>
+                    </div>
+                    {data.people.map((p) => (
+                      <div className="people-row" role="row" key={p.id}>
+                        <span role="cell" className="people-who">
+                          <span className="avatar" aria-hidden="true">
+                            {p.email[0].toUpperCase()}
+                          </span>
+                          <span className="people-email">
+                            {p.email}
+                            {p.id === user.id && <small> · you</small>}
+                          </span>
+                        </span>
+                        <span role="cell" className="people-team">
+                          {p.team}
+                        </span>
+                        <span role="cell">
+                          <select
+                            aria-label={"Role for " + p.email}
+                            disabled={p.id === user.id}
+                            value={p.role}
+                            onChange={(e) =>
+                              save("user", { id: p.id, role: e.target.value })
+                            }
+                          >
+                            {data.roles.map((r) => (
+                              <option key={r}>{r}</option>
+                            ))}
+                          </select>
+                        </span>
+                        <span role="cell" className="people-mfa">
+                          {p.mfa ? (
+                            <small className="admin-status live">On</small>
+                          ) : (
+                            <small className="admin-status">Off</small>
+                          )}
+                          {p.mfa && p.id !== user.id && (
+                            <button
+                              type="button"
+                              className="admin-link"
+                              onClick={() =>
+                                confirm(
+                                  "Reset two-step sign-in for " +
+                                    p.email +
+                                    "? They will be signed out and can set it up again.",
+                                ) && save("user/mfa-reset", { id: p.id })
+                              }
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="people-forms">
+                  <form
+                    className="card admin-form-card"
+                    onSubmit={(e) => {
+                      const f = e.currentTarget;
+                      save("user", form(e));
+                      f.reset();
+                    }}
+                  >
+                    <h2>Add account</h2>
+                    <div className="admin-form-grid">
+                      <label>
+                        Email
+                        <input
+                          name="email"
+                          type="email"
+                          placeholder="name@example.org"
+                          required
+                        />
+                      </label>
+                      <label>
+                        Password
+                        <input
+                          name="password"
+                          type="password"
+                          minLength="12"
+                          autoComplete="new-password"
+                          placeholder="Leave blank for SSO"
+                        />
+                      </label>
+                      <label>
+                        Workspace
+                        <select name="team" defaultValue="General">
+                          {data.teams.map((t) => (
+                            <option key={t}>{t}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Role
+                        <select name="role" defaultValue="member">
+                          {data.roles.map((r) => (
+                            <option key={r}>{r}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <button className="primary">Create account</button>
+                  </form>
+                  <form
+                    className="card admin-form-card"
+                    onSubmit={(e) => save("team", form(e))}
+                  >
+                    <h2>Workspaces</h2>
+                    <div className="team-chips">
+                      {data.teams.map((t) => (
+                        <span key={t}>{t}</span>
+                      ))}
+                    </div>
+                    <label>
+                      New workspace
+                      <input
+                        required
+                        maxLength={60}
+                        name="name"
+                        placeholder="e.g. Finance"
+                      />
+                    </label>
+                    <button>Create workspace</button>
+                  </form>
+                </div>
               </div>
-            ))}
-            {!(data.audit || []).length && <small>No audit events recorded yet.</small>}
-          </div>
-        </>
-      )}
-      </div>
+              <div className="card stack" hidden={tab !== "Usage"}>
+                <div className="row wrap">
+                  <h2>Monthly model usage</h2>
+                  <small className="right">{usage?.month || "Loading…"}</small>
+                </div>
+                <p>
+                  Usage is tracked by workspace. A limit of zero means
+                  unlimited.
+                </p>
+                {(usage?.teams || []).map((team) => {
+                  const used = BigInt(team.used_tokens || 0);
+                  const limit = BigInt(team.monthly_tokens || 0);
+                  const percent =
+                    limit > 0n
+                      ? Math.min(100, Number((used * 100n) / limit))
+                      : 0;
+                  return (
+                    <div className="stack" key={team.team}>
+                      <div className="row wrap">
+                        <strong>{team.team}</strong>
+                        <small className="right">
+                          {Number(used).toLocaleString()} /{" "}
+                          {limit > 0n
+                            ? Number(limit).toLocaleString()
+                            : "Unlimited"}{" "}
+                          tokens
+                        </small>
+                      </div>
+                      {limit > 0n && (
+                        <progress
+                          value={percent}
+                          max="100"
+                          aria-label={team.team + " budget usage"}
+                        />
+                      )}
+                      <small>
+                        Input {Number(team.input_tokens || 0).toLocaleString()}{" "}
+                        · Output{" "}
+                        {Number(team.output_tokens || 0).toLocaleString()}
+                      </small>
+                    </div>
+                  );
+                })}
+                <h3>Usage by model</h3>
+                {(usage?.byModel || []).length === 0 && (
+                  <small>No model usage recorded yet.</small>
+                )}
+                {(usage?.byModel || []).map((item) => (
+                  <div
+                    className="row wrap"
+                    key={item.team + item.module + item.model}
+                  >
+                    <small>
+                      {item.team} · {item.module} · {item.model}
+                    </small>
+                    <small className="right">
+                      {Number(item.total_tokens).toLocaleString()} tokens ·{" "}
+                      {item.requests} requests
+                    </small>
+                  </div>
+                ))}
+                <form
+                  className="stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    save("budget", form(e));
+                  }}
+                >
+                  <h3>Set workspace monthly token budget</h3>
+                  <label>
+                    Workspace
+                    <select name="team" required>
+                      {data.teams.map((team) => (
+                        <option key={team}>{team}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Monthly token limit
+                    <input
+                      name="monthly_tokens"
+                      type="number"
+                      min="0"
+                      max="1000000000000"
+                      step="1"
+                      defaultValue="0"
+                      required
+                    />
+                  </label>
+                  <small>
+                    Set 0 for unlimited. Admission uses a conservative estimate;
+                    usage records are marked estimated when your model server
+                    does not report token totals.
+                  </small>
+                  <button className="primary">Save budget</button>
+                </form>
+              </div>
+              <div className="card stack" hidden={tab !== "Audit"}>
+                <div className="row wrap">
+                  <h2>Audit history</h2>
+                  <a className="right" href="/api/admin/audit.csv?days=30">
+                    Export CSV
+                  </a>
+                </div>
+                <p>
+                  Append-only application audit events. Prompts, responses and
+                  secret values are not copied into this log.
+                </p>
+                {(data.audit || []).map((entry, i) => (
+                  <div className="row wrap" key={i}>
+                    <small>
+                      {new Date(entry.created).toLocaleString()} · {entry.email}{" "}
+                      · {entry.team} · {entry.module}
+                    </small>
+                    <small className="right">{entry.action}</small>
+                  </div>
+                ))}
+                {!(data.audit || []).length && (
+                  <small>No audit events recorded yet.</small>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -560,7 +657,9 @@ function Workspace({ page, user, org, fail }) {
       .catch(fail);
   }
   const organize = (data) =>
-    api(path + "/organize", data).then(recent).catch(fail);
+    api(path + "/organize", data)
+      .then(recent)
+      .catch(fail);
   function reset() {
     progress([]);
     show([]);
@@ -603,7 +702,7 @@ function Workspace({ page, user, org, fail }) {
         for (const line of lines) {
           const packet = JSON.parse(line);
           if (packet.error) throw Error(packet.error);
-          if (packet.node) progress(path => [...path,packet]);
+          if (packet.node) progress((path) => [...path, packet]);
           if (packet.tool)
             setLive((steps) => [
               ...steps.map((x) => ({ ...x, state: "done" })),
@@ -641,149 +740,202 @@ function Workspace({ page, user, org, fail }) {
     }
   }
   const createForm = (
-        <form
-          className="stack"
-          onSubmit={(e) => {
-            const f = e.currentTarget;
-            api("library", { kind, ...form(e) })
-              .then(() => {
-                f.reset();
-                creating(false);
-                filter("");
-                load();
-              })
-              .catch(fail);
-          }}
-        >
-          <input required name="title" placeholder="Title" defaultValue={create.title ? create.title+" (copy)" : ""} />
-          <LibraryEditor kind={kind} fail={fail} initial={create.body ? (create.body.startsWith("virgo-flow:1\n") ? JSON.parse(create.body.slice(13)) : create.body.split(/\r?\n---\r?\n/).map(prompt=>({prompt,when:"",otherwise:""}))) : undefined} />{" "}
-          <button className="primary">
-            {kind === "Studio"
-              ? "Save private workflow"
-              : "Publish to audience"}
-          </button>
-        </form>
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        const f = e.currentTarget;
+        api("library", { kind, ...form(e) })
+          .then(() => {
+            f.reset();
+            creating(false);
+            filter("");
+            load();
+          })
+          .catch(fail);
+      }}
+    >
+      <input
+        required
+        name="title"
+        placeholder="Title"
+        defaultValue={create.title ? create.title + " (copy)" : ""}
+      />
+      <LibraryEditor
+        kind={kind}
+        fail={fail}
+        initial={
+          create.body
+            ? create.body.startsWith("virgo-flow:1\n")
+              ? JSON.parse(create.body.slice(13))
+              : create.body
+                  .split(/\r?\n---\r?\n/)
+                  .map((prompt) => ({ prompt, when: "", otherwise: "" }))
+            : undefined
+        }
+      />{" "}
+      <button className="primary">
+        {kind === "Studio" ? "Save private workflow" : "Publish to audience"}
+      </button>
+    </form>
   );
-  const manager = kind==="Studio" && automating ? <><button onClick={()=>automate(false)}>Back to workflows</button><Automation items={items} api={api} fail={fail}/></> : (
-    <div className="stack">
-      {kind==="Studio" && !create && <button className="primary" onClick={()=>canvas(true)}><Workflow/>Advanced canvas</button>}
-      {kind==="Studio" && !create && <button onClick={()=>automate(true)}>Automations</button>}
-      {graph && <Graph item={graph===true?null:graph} api={api} close={()=>canvas(null)} saved={()=>{canvas(null);filter("");load()}}/>}
-      <div className="row wrap">
-        <label className="filter">
-          <Search />
-          <input
-            aria-label="Search library"
-            type="search"
-            placeholder="Search titles"
-            value={search}
-            onChange={(e) => filter(e.target.value)}
-          />
-        </label>
-        {canWrite && (
-          <button className="primary" onClick={() => creating(!create)}>
-            {create ? <X /> : <Plus />}
-            {create
-              ? "Cancel"
-              : kind === "Studio"
-                ? "New workflow"
-                : kind === "Bots"
-                  ? "New bot"
-                  : "Add document"}
+  const manager =
+    kind === "Studio" && automating ? (
+      <>
+        <button onClick={() => automate(false)}>Back to workflows</button>
+        <Automation items={items} api={api} fail={fail} />
+      </>
+    ) : (
+      <div className="stack">
+        {kind === "Studio" && !create && (
+          <button className="primary" onClick={() => canvas(true)}>
+            <Workflow />
+            Advanced canvas
           </button>
         )}
-      </div>
-      {!create &&
-        items
-          .filter((x) => x.title.toLowerCase().includes(search.toLowerCase()))
-          .map((x) => (
-            <details className="entry" key={x.id}>
-              <summary>
-                <Icon />
-                <strong>{x.title}</strong>
-                <small className="right">
-                  {kind === "Studio"
-                    ? "Private"
-                    : x.audience === "all"
-                      ? "Workspace"
-                      : x.audience}
-                </small>
-                <ChevronRight />
-              </summary>
-              {kind==="Studio" && x.body.startsWith(graphPrefix) ? (
-                <button onClick={()=>canvas(x)}>Open canvas · v{x.revision}</button>
-              ) : kind === "Studio" && x.body.startsWith("virgo-flow:1\n") ? (
-                <ol>
-                  {JSON.parse(x.body.slice(13)).map((s, i) => (
-                    <li key={i}>
-                      {s.when.trim()
-                        ? "If contains “" +
-                          s.when +
-                          "” → " +
-                          s.prompt +
-                          " · Otherwise → " +
-                          s.otherwise
-                        : s.prompt}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <pre>{x.body}</pre>
-              )}
-              {kind === "Studio" && (
-                <div className="row wrap">
-                  {!x.body.startsWith(graphPrefix) && <button onClick={() => creating(x)}>Edit a copy</button>}
-                  <button className="primary" disabled={!!active} onClick={() => {
-                    choose(String(x.id));
-                    reset();
-                    open("");
-                  }}>Use workflow</button>
-                </div>
-              )}
-              {kind === "Knowledge" &&
-                org.semantic &&
-                canWrite &&
-                (x.author === user.id || user.role === "admin") && (
-                  <button
-                    onClick={() =>
-                      api("library/index", { id: x.id })
-                        .then((r) =>
-                          indexed((v) => ({
-                            ...v,
-                            [x.id]: r.count + " passages indexed",
-                          })),
-                        )
-                        .catch(fail)
-                    }
-                  >
-                    {indexStatus[x.id] || "Index for semantic search"}
+        {kind === "Studio" && !create && (
+          <button onClick={() => automate(true)}>Automations</button>
+        )}
+        {graph && (
+          <Graph
+            item={graph === true ? null : graph}
+            api={api}
+            close={() => canvas(null)}
+            saved={() => {
+              canvas(null);
+              filter("");
+              load();
+            }}
+          />
+        )}
+        <div className="row wrap">
+          <label className="filter">
+            <Search />
+            <input
+              aria-label="Search library"
+              type="search"
+              placeholder="Search titles"
+              value={search}
+              onChange={(e) => filter(e.target.value)}
+            />
+          </label>
+          {canWrite && (
+            <button className="primary" onClick={() => creating(!create)}>
+              {create ? <X /> : <Plus />}
+              {create
+                ? "Cancel"
+                : kind === "Studio"
+                  ? "New workflow"
+                  : kind === "Bots"
+                    ? "New bot"
+                    : "Add document"}
+            </button>
+          )}
+        </div>
+        {!create &&
+          items
+            .filter((x) => x.title.toLowerCase().includes(search.toLowerCase()))
+            .map((x) => (
+              <details className="entry" key={x.id}>
+                <summary>
+                  <Icon />
+                  <strong>{x.title}</strong>
+                  <small className="right">
+                    {kind === "Studio"
+                      ? "Private"
+                      : x.audience === "all"
+                        ? "Workspace"
+                        : x.audience}
+                  </small>
+                  <ChevronRight />
+                </summary>
+                {kind === "Studio" && x.body.startsWith(graphPrefix) ? (
+                  <button onClick={() => canvas(x)}>
+                    Open canvas · v{x.revision}
                   </button>
+                ) : kind === "Studio" && x.body.startsWith("virgo-flow:1\n") ? (
+                  <ol>
+                    {JSON.parse(x.body.slice(13)).map((s, i) => (
+                      <li key={i}>
+                        {s.when.trim()
+                          ? "If contains “" +
+                            s.when +
+                            "” → " +
+                            s.prompt +
+                            " · Otherwise → " +
+                            s.otherwise
+                          : s.prompt}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <pre>{x.body}</pre>
                 )}
-              {canWrite && (x.author === user.id || user.role === "admin") && (
-                <button
-                  onClick={() =>
-                    confirm("Remove " + x.title + "?") &&
-                    api("library", { id: x.id, kind })
-                      .then(() => {
-                        choose("");
-                        load();
-                      })
-                      .catch(fail)
-                  }
-                >
-                  Remove
-                </button>
-              )}
-            </details>
-          ))}
-      {!create &&
-        !items.some((x) =>
-          x.title.toLowerCase().includes(search.toLowerCase()),
-        ) && <p>{items.length ? "No matching titles." : "No entries yet."}</p>}
-      {canWrite && create && createForm}
-    </div>
-  );
-  const libraryPage = page === "Studio" || page === "Bots" || page === "Knowledge";
+                {kind === "Studio" && (
+                  <div className="row wrap">
+                    {!x.body.startsWith(graphPrefix) && (
+                      <button onClick={() => creating(x)}>Edit a copy</button>
+                    )}
+                    <button
+                      className="primary"
+                      disabled={!!active}
+                      onClick={() => {
+                        choose(String(x.id));
+                        reset();
+                        open("");
+                      }}
+                    >
+                      Use workflow
+                    </button>
+                  </div>
+                )}
+                {kind === "Knowledge" &&
+                  org.semantic &&
+                  canWrite &&
+                  (x.author === user.id || user.role === "admin") && (
+                    <button
+                      onClick={() =>
+                        api("library/index", { id: x.id })
+                          .then((r) =>
+                            indexed((v) => ({
+                              ...v,
+                              [x.id]: r.count + " passages indexed",
+                            })),
+                          )
+                          .catch(fail)
+                      }
+                    >
+                      {indexStatus[x.id] || "Index for semantic search"}
+                    </button>
+                  )}
+                {canWrite &&
+                  (x.author === user.id || user.role === "admin") && (
+                    <button
+                      onClick={() =>
+                        confirm("Remove " + x.title + "?") &&
+                        api("library", { id: x.id, kind })
+                          .then(() => {
+                            choose("");
+                            load();
+                          })
+                          .catch(fail)
+                      }
+                    >
+                      Remove
+                    </button>
+                  )}
+              </details>
+            ))}
+        {!create &&
+          !items.some((x) =>
+            x.title.toLowerCase().includes(search.toLowerCase()),
+          ) && (
+            <p>{items.length ? "No matching titles." : "No entries yet."}</p>
+          )}
+        {canWrite && create && createForm}
+      </div>
+    );
+  const libraryPage =
+    page === "Studio" || page === "Bots" || page === "Knowledge";
   const graphView = graph && (
     <Graph
       item={graph === true ? null : graph}
@@ -844,7 +996,10 @@ function Workspace({ page, user, org, fail }) {
           onIndex={(x) =>
             api("library/index", { id: x.id })
               .then((r) =>
-                indexed((v) => ({ ...v, [x.id]: r.count + " passages indexed" })),
+                indexed((v) => ({
+                  ...v,
+                  [x.id]: r.count + " passages indexed",
+                })),
               )
               .catch(fail)
           }
@@ -883,7 +1038,9 @@ function Workspace({ page, user, org, fail }) {
   const sidebar = page === "Chat" || page === "Coder";
   const empty = !turns.length && !active && !panel;
   const focusComposer = () =>
-    requestAnimationFrame(() => document.querySelector(".composer textarea")?.focus());
+    requestAnimationFrame(() =>
+      document.querySelector(".composer textarea")?.focus(),
+    );
   return (
     <section
       className={
@@ -944,24 +1101,6 @@ function Workspace({ page, user, org, fail }) {
                 <span>virgo-coder — {org.models.Coder || org.models.Chat}</span>
               </span>
             )}
-            {page === "Chat" && !!chatTools.length && (
-              <button
-                className="tools-on"
-                aria-label={"Tools on: " + chatTools.join(", ")}
-                onClick={() => settings(!config)}
-              >
-                <Wrench /> {chatTools.length}
-              </button>
-            )}
-            {page === "Chat" && (
-              <button
-                aria-label="Chat settings"
-                aria-expanded={config}
-                onClick={() => settings(!config)}
-              >
-                <SlidersHorizontal />
-              </button>
-            )}
             <button
               disabled={!!active || talking}
               className="right"
@@ -970,7 +1109,11 @@ function Workspace({ page, user, org, fail }) {
             >
               <History />
             </button>
-            <button className="tools-new" disabled={!!active || talking} onClick={reset}>
+            <button
+              className="tools-new"
+              disabled={!!active || talking}
+              onClick={reset}
+            >
               <Plus />
               New
             </button>
@@ -994,7 +1137,9 @@ function Workspace({ page, user, org, fail }) {
           </div>
           {library && (page !== "Chat" || config) && (
             <div className="row picker">
-              {page === "Chat" && <span className="picker-label">Answer from</span>}
+              {page === "Chat" && (
+                <span className="picker-label">Answer from</span>
+              )}
               <select
                 aria-label={kind}
                 disabled={!!active || talking}
@@ -1069,7 +1214,11 @@ function Workspace({ page, user, org, fail }) {
             <fieldset className="chat-tools" disabled={!!active || talking}>
               <legend>Tools</legend>
               {toolOptions.map((tool) => (
-                <label key={tool.name} className="check" title={tool.description}>
+                <label
+                  key={tool.name}
+                  className="check"
+                  title={tool.description}
+                >
                   <input
                     type="checkbox"
                     checked={chatTools.includes(tool.name)}
@@ -1110,13 +1259,6 @@ function Workspace({ page, user, org, fail }) {
               </select>
             </div>
           )}
-          {page === "Chat" && selected && !config && (
-            <button className="context" onClick={() => settings(true)}>
-              <FileText />
-              {items.find((i) => String(i.id) === selected)?.title ||
-                "Knowledge search"}
-            </button>
-          )}
           {panel && (
             <div className="card stack panel">
               <div className="row">
@@ -1138,7 +1280,11 @@ function Workspace({ page, user, org, fail }) {
               {panel === "edit" ? (
                 manager
               ) : threads.length ? (
-                <Archive threads={threads} save={organize} select={openThread} />
+                <Archive
+                  threads={threads}
+                  save={organize}
+                  select={openThread}
+                />
               ) : (
                 "No conversations yet"
               )}
@@ -1150,9 +1296,16 @@ function Workspace({ page, user, org, fail }) {
                 <Icon className="module-icon" />
                 <h1>
                   {page === "Chat"
-                    ? (new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening") +
+                    ? (new Date().getHours() < 12
+                        ? "Good morning"
+                        : new Date().getHours() < 18
+                          ? "Good afternoon"
+                          : "Good evening") +
                       ", " +
-                      user.email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+                      user.email
+                        .split("@")[0]
+                        .replace(/[._-]+/g, " ")
+                        .replace(/\b\w/g, (c) => c.toUpperCase())
                     : tips[page]}
                 </h1>
                 <p>
@@ -1219,10 +1372,16 @@ function Workspace({ page, user, org, fail }) {
               </article>
             )}
           </div>
-          {page==="Studio" && !panel && trace.length>0 && <div className="vg-trace" aria-live="polite">
-            {trace.map((t,i)=><span key={i}>{t.node} {t.detail}</span>)}
-            <strong>{result}</strong>
-          </div>}
+          {page === "Studio" && !panel && trace.length > 0 && (
+            <div className="vg-trace" aria-live="polite">
+              {trace.map((t, i) => (
+                <span key={i}>
+                  {t.node} {t.detail}
+                </span>
+              ))}
+              <strong>{result}</strong>
+            </div>
+          )}
           <form className="card composer" onSubmit={send}>
             <textarea
               disabled={!!active || talking}
@@ -1269,6 +1428,40 @@ function Workspace({ page, user, org, fail }) {
                   }}
                 />
               </label>
+              {page === "Chat" && (
+                <button
+                  type="button"
+                  className="composer-icon"
+                  aria-label="Chat settings"
+                  aria-expanded={config}
+                  onClick={() => settings(!config)}
+                >
+                  <SlidersHorizontal />
+                </button>
+              )}
+              {page === "Chat" && !!chatTools.length && (
+                <button
+                  type="button"
+                  className="composer-chip tools-on"
+                  aria-label={"Tools on: " + chatTools.join(", ")}
+                  onClick={() => settings(!config)}
+                >
+                  <Wrench /> {chatTools.length}
+                </button>
+              )}
+              {page === "Chat" && selected && !config && (
+                <button
+                  type="button"
+                  className="composer-chip context"
+                  onClick={() => settings(true)}
+                >
+                  <FileText />
+                  <span>
+                    {items.find((i) => String(i.id) === selected)?.title ||
+                      "Knowledge search"}
+                  </span>
+                </button>
+              )}
               {page === "Chat" && org.stt && !active && !talking && (
                 <Voice
                   language={lang}
@@ -1295,12 +1488,21 @@ function Workspace({ page, user, org, fail }) {
                   value={model}
                   onChange={(e) => pick(e.target.value)}
                 >
-                  {[...new Set([org.models.Chat, ...(org.models.choices || [])])].map((m) => (
+                  {[
+                    ...new Set([
+                      org.models.Chat,
+                      ...(org.models.choices || []),
+                    ]),
+                  ].map((m) => (
                     <option key={m}>{m}</option>
                   ))}
                 </select>
               ) : (
-                page !== "Coder" && <small className="composer-model right">{org.models[page] || org.models.Chat}</small>
+                page !== "Coder" && (
+                  <small className="composer-model right">
+                    {org.models[page] || org.models.Chat}
+                  </small>
+                )
               )}
               {active && !talking ? (
                 <button
@@ -1379,7 +1581,9 @@ function Workspace({ page, user, org, fail }) {
 function App() {
   const [state, set] = useState(),
     [page, route] = useState("Overview"),
-    [collapsed, compact] = useState(() => matchMedia("(max-width: 1100px)").matches),
+    [collapsed, compact] = useState(
+      () => matchMedia("(max-width: 1100px)").matches,
+    ),
     [drawer, open] = useState(false),
     [error, warn] = useState(""),
     [dark, theme] = useState(localStorage.theme === "dark"),
@@ -1420,7 +1624,10 @@ function App() {
           <h1>Set up two-step sign-in</h1>
           <TwoStep api={api} fail={fail} onChange={reload} forced />
           {error && <span role="alert">{error}</span>}
-          <button className="link-button" onClick={() => api("logout", {}).then(() => location.reload())}>
+          <button
+            className="link-button"
+            onClick={() => api("logout", {}).then(() => location.reload())}
+          >
             Sign out
           </button>
         </div>
@@ -1455,8 +1662,14 @@ function App() {
               </button>
             ),
         )}
-        <button className="account" title="Account and two-step sign-in" onClick={() => (setAccount(true), open(false))}>
-          <span className="avatar" aria-hidden="true">{state.user.email[0].toUpperCase()}</span>
+        <button
+          className="account"
+          title="Account and two-step sign-in"
+          onClick={() => (setAccount(true), open(false))}
+        >
+          <span className="avatar" aria-hidden="true">
+            {state.user.email[0].toUpperCase()}
+          </span>
           <span className="account-text">
             <strong>{state.user.email}</strong>
             <small>
@@ -1477,7 +1690,10 @@ function App() {
         </button>
       </aside>
       {account && (
-        <Sheet title="Account · two-step sign-in" close={() => setAccount(false)}>
+        <Sheet
+          title="Account · two-step sign-in"
+          close={() => setAccount(false)}
+        >
           <TwoStep api={api} fail={fail} onChange={reload} />
         </Sheet>
       )}

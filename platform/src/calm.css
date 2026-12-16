@@ -226,9 +226,6 @@ small.composer-model {
   padding: 0;
   border-radius: 12px;
 }
-.composer .row > .send:first-of-type:not(.right) {
-  margin-left: 0;
-}
 .composer .row > :not(.composer-model) + .send {
   margin-left: auto;
 }
@@ -628,4 +625,177 @@ section.security-console .sc-detail .tabs {
 }
 .build-head:has(> .crumb) h1 {
   margin: 0;
+}
+
+/* ---------- Round 3: quieter on real, sparse data ---------- */
+/* Composer extras */
+.composer-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid var(--calm-line, var(--line));
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+.composer-icon:hover:not(:disabled),
+.composer-icon[aria-expanded="true"] {
+  color: var(--text);
+  background: color-mix(
+    in srgb,
+    var(--calm-line, var(--line)) 50%,
+    transparent
+  );
+  transform: none;
+}
+.composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  max-width: 220px;
+  padding: 4px 12px;
+  border: 1px solid var(--calm-line, var(--line));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 500;
+  box-shadow: none;
+}
+.composer-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-chip svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.composer-chip:hover:not(:disabled) {
+  color: var(--text);
+  transform: none;
+}
+.composer .row > .composer-model {
+  field-sizing: content;
+  max-width: 240px;
+  margin-left: auto;
+}
+.composer .row > .composer-model + .send {
+  margin-left: 4px;
+}
+.composer .row > .send {
+  margin-left: auto;
+}
+.composer .row > .composer-model ~ .send {
+  margin-left: 4px;
+}
+
+/* Chat toolbar: right-aligned and only when it has something to show */
+.conversation:not(.area-Coder) .thread > .tools {
+  justify-content: flex-end;
+  min-height: 0;
+}
+
+/* Coder: a framed terminal on the light page, narrower workspace */
+.area-Coder.has-threads .desk {
+  grid-template-columns: 256px minmax(0, 1fr) minmax(300px, 340px);
+}
+.area-Coder .thread {
+  margin: 14px;
+  border-radius: 16px;
+  border: 1px solid #1c2740;
+  box-shadow: 0 10px 30px rgb(10 20 40 / 0.12);
+  min-height: 0;
+}
+.area-Coder .workbench {
+  background: transparent;
+}
+.area-Coder .composer .row {
+  justify-content: flex-start;
+}
+
+/* Security: fewer boxes, calmer empties, one-line filters */
+.security-console .sc-stats span,
+.security-console .sc-feed {
+  background: transparent;
+  padding-inline: 4px;
+}
+.security-console .sc-chips {
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--soft) 70%, transparent);
+  scrollbar-width: none;
+}
+.security-console .sc-chips button {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  box-shadow: none;
+}
+.security-console .sc-chips button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgb(20 30 50 / 0.1);
+}
+.security-console .security-empty,
+.security-console .sc-detail > .empty,
+.security-console .sc-empty {
+  color: var(--muted);
+}
+.security-console .security-empty small {
+  font-size: 0.82rem;
+}
+.security-console .sc-pane,
+.security-console .sc-detail,
+.security-console .sc-assistant {
+  border-color: color-mix(in srgb, var(--line) 70%, transparent);
+  box-shadow: none;
+}
+.security-console .sc-assistant .conversation .welcome h1,
+.security-console .welcome h1 {
+  font-size: 1.35rem;
+  line-height: 1.3;
+}
+.sc-assistant .welcome .module-icon,
+.security-console .welcome .module-icon {
+  width: 26px;
+  height: 26px;
+}
+.sc-assistant .welcome p {
+  font-size: 0.86rem;
+}
+@media (max-width: 640px) {
+  .composer-chip span {
+    display: none;
+  }
+  .composer-chip {
+    padding: 4px 9px;
+  }
+  .composer .row > .composer-model {
+    max-width: 110px;
+    padding-right: 22px;
+  }
+  .composer .row {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+}
+.security-console .sc-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
