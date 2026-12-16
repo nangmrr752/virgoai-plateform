@@ -126,6 +126,20 @@ const layout = (items) =>
 export function Graph({ item, api, close, saved }) {
   const dialog = useRef(),
     [flow, init] = useState(null);
+  // The editor opens inside an animated dialog, so the first fit runs at the
+  // wrong size. Fit again once the dialog has settled, and on resize.
+  useEffect(() => {
+    if (!flow) return;
+    const box = document.querySelector(".vg-map");
+    const fit = () => flow.fitView({ padding: 0.2, maxZoom: 1.2 });
+    const timer = setTimeout(fit, 320);
+    const watch = box && new ResizeObserver(() => fit());
+    watch?.observe(box);
+    return () => {
+      clearTimeout(timer);
+      watch?.disconnect();
+    };
+  }, [flow]);
   const [nodes, setNodes, onNodesChange] = useNodesState(
     layout(
       item

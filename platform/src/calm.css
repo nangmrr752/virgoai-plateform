@@ -261,7 +261,7 @@ small.composer-model {
 .thread.is-empty > .suggestions {
   margin-bottom: auto;
 }
-.thread.is-empty > .composer {
+.thread.is-empty > .composer:has(~ .suggestions) {
   margin-bottom: 0;
 }
 
@@ -583,4 +583,49 @@ section.security-console .sc-detail .tabs button[aria-pressed="true"] {
 }
 section.security-console .sc-detail .tabs {
   box-shadow: none;
+}
+
+/* Library picker (knowledge source, workflow, assistant): directly under
+   the toolbar, in the reading column. */
+.thread > .picker {
+  width: min(100%, 720px);
+  margin: 0 auto 10px;
+  align-items: center;
+  gap: 8px;
+}
+.thread > .picker select {
+  flex: 1 1 auto;
+  min-height: 40px;
+  border-radius: 12px;
+}
+.thread.is-empty > .tools:has(+ .picker) {
+  margin-bottom: 0;
+}
+.thread.is-empty > .picker {
+  margin-bottom: auto;
+}
+.picker-label {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.conversation:not(.area-Coder) .thread > .picker select {
+  border-color: var(--calm-line);
+  background-color: var(--surface);
+}
+
+/* Automations: a compact back link, not a full-width bar */
+.build-head > .crumb {
+  flex: none;
+  width: auto;
+  justify-self: start;
+}
+.build-head:has(> .crumb) {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.build-head:has(> .crumb) h1 {
+  margin: 0;
 }

@@ -993,7 +993,8 @@ function Workspace({ page, user, org, fail }) {
             )}
           </div>
           {library && (page !== "Chat" || config) && (
-            <div className="row">
+            <div className="row picker">
+              {page === "Chat" && <span className="picker-label">Answer from</span>}
               <select
                 aria-label={kind}
                 disabled={!!active || talking}
