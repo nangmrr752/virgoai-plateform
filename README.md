@@ -2,6 +2,8 @@
 
 # Virgo AI Platform
 
+[![CI](https://github.com/nangmrr752/virgoai-plateform/actions/workflows/ci.yml/badge.svg)](https://github.com/nangmrr752/virgoai-plateform/actions/workflows/ci.yml) [![License: AGPL v3 or later](https://img.shields.io/badge/License-AGPL_v3_or_later-blue.svg)](LICENSE)
+
 Self-hosted AI for teams, with a Khmer-inspired interface and support for local, OpenAI-compatible model servers.
 
 **Alpha release.** Use test data while evaluating the platform. You supply the inference server and model weights.
@@ -21,7 +23,7 @@ Self-hosted AI for teams, with a Khmer-inspired interface and support for local,
 
 ## Quick start
 
-Install Docker Compose and OpenSSL. Start a model server with a chat model available. The default endpoint is `http://host.docker.internal:11434/v1`. For other deployments add `MODEL_URL` to the private environment file before starting.
+Install Docker Compose and OpenSSL. Start a model server with a chat model available. The default endpoint is `http://host.docker.internal:11434/v1`. For other deployments add `MODEL_URL` to the private environment file before starting. See [`platform/.env.example`](platform/.env.example) for every setting; copy it to `platform/.env` and replace every placeholder, or generate the two required secrets as shown below.
 
 ```sh
 git clone https://github.com/nangmrr752/virgoai-plateform.git
