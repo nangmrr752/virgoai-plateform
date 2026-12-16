@@ -5,6 +5,8 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { setTimeout as wait } from "node:timers/promises";
+// Captured before any test can mock the global.
+const realFetch = globalThis.fetch;
 test(
   "local organization and streaming",
   { skip: !process.env.TEST_DATABASE_URL },
@@ -190,7 +192,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1434,4 +1436,226 @@ test("Studio reads only named sources and passes data between nodes", async (t) 
     input:"private",signal:new AbortController().signal,check,report:()=>{},answer:()=>"ok",
   });
   assert.equal((await combined.next()).value[1].task,"Review news: /feed\nstatus: /status");
+});
+
+test("Studio run cancellation, races and paginated history across replicas", { skip: !process.env.TEST_DATABASE_URL, timeout: 120000 }, async (t) => {
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  await db.query("create schema " + schema);
+  await db.query("set search_path=" + schema);
+  const key = randomUUID();
+  const calls = [];
+  // Records every model request so cancelled stages can be proven never to have called it.
+  const model = createServer(async (req, res) => {
+    if (req.method === "GET") return res.end('{"data":[{"id":"local"}]}');
+    let body = "";
+    for await (const c of req) body += c;
+    calls.push(body);
+    const request = JSON.parse(body);
+    if (request.stream === false)
+      return res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "done" } }] }));
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end('data: {"choices":[{"delta":{"content":"done"}}]}\n\ndata: [DONE]\n\n');
+  });
+  await new Promise((resolve) => model.listen(0, "127.0.0.1", resolve));
+  const apps = [];
+  t.after(async () => {
+    for (const { child } of apps) child.kill("SIGKILL");
+    await Promise.all(apps.map((app) => app.done));
+    model.closeAllConnections();
+    model.close();
+    await db.query("drop schema " + schema + " cascade");
+    await db.end();
+  });
+  async function start(port) {
+    const origin = "http://127.0.0.1:" + port;
+    const child = spawn(process.execPath, ["api.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env, METRICS_PORT: String(port + 100), PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
+        DATABASE_URL: process.env.TEST_DATABASE_URL, PGOPTIONS: "-c search_path=" + schema,
+        MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
+      },
+    });
+    apps.push({ child, done: new Promise((resolve) => child.once("exit", resolve)) });
+    const request = (path, body, cookie = "") => realFetch(origin + "/api/" + path, {
+      method: body ? "POST" : "GET",
+      headers: { origin, cookie, "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10000),
+    });
+    let last;
+    for (let i = 0; i < 200; i++) {
+      if ((await realFetch(origin + "/health/ready").catch((e) => ((last = e), null)))?.ok) return request;
+      await wait(50);
+    }
+    assert.fail("Replica did not become ready: " + (last?.cause?.code || last?.message) + " exit=" + child.exitCode);
+  }
+  const a = await start(32881);
+  const b = await start(32882);
+  const session = async (body) => {
+    const response = await a("signin", body);
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie").split(";")[0];
+  };
+  const owner = await session({ setup: true, key, name: "Test", model: "local", email: "owner@example.org", password: randomUUID() });
+  const people = {};
+  for (const name of ["rival", "leaver"]) {
+    const person = { email: name + "@example.org", password: randomUUID(), role: "builder" };
+    assert.equal((await a("admin/user", person, owner)).status, 200);
+    people[name] = await session(person);
+  }
+  const base = "studio-automation";
+  const flow = async (title, marker, cookie = owner) => {
+    const body = "virgo-flow:1\n" + JSON.stringify([{ prompt: marker, when: "", otherwise: "" }]);
+    assert.equal((await a("library", { kind: "Studio", title, body }, cookie)).status, 200);
+    return (await db.query("select id from resources where title=$1", [title])).rows[0].id;
+  };
+  const hits = (marker) => calls.filter((c) => c.includes(marker)).length;
+  const act = (client, id, action, cookie = owner) => client(base + "/" + id, { action }, cookie);
+  const runOf = async (id) => (await db.query("select * from studio_runs where id=$1", [id])).rows[0];
+  const settle = () => wait(5000); // more than two worker ticks on each replica
+  const first = await flow("First", "FIRST-STAGE-MARK");
+  const second = await flow("Second", "SECOND-STAGE-MARK");
+  const configure = (cookie = owner) =>
+    a(base, { workflow: first, followup: second, hours: 0, prompt: "go", approval: true }, cookie);
+  const created = await configure();
+  assert.equal(created.status, 200);
+  const auto = (await created.json()).id;
+
+  // 1. Deterministic paused fixture: a queued run on a paused automation.
+  assert.equal((await act(a, auto, "pause")).status, 200);
+  const queued = (await db.query(
+    "insert into studio_runs(automation,trigger_type,input,status) values($1,'manual','QUEUED-INPUT-MARK','queued') returning id",
+    [auto],
+  )).rows[0].id;
+  assert.equal((await configure()).status, 409); // replacement still refuses the active run
+  assert.equal((await act(b, queued, "cancel", people.rival)).status, 404); // cross-owner
+  await db.query("update people set role='disabled' where email='leaver@example.org'");
+  assert.ok([401, 403].includes((await act(b, queued, "cancel", people.leaver)).status));
+  assert.equal((await act(b, queued, "cancel")).status, 200);
+  const again = await act(a, queued, "cancel");
+  assert.equal(again.status, 409);
+  assert.match((await again.json()).error, /already cancelled/);
+  assert.equal((await configure()).status, 200);
+  assert.equal((await act(a, auto, "resume")).status, 200);
+  await settle();
+  assert.equal((await runOf(queued)).status, "cancelled");
+  assert.equal(hits("QUEUED-INPUT-MARK"), 0);
+  assert.equal(hits("FIRST-STAGE-MARK"), 0);
+  const audit = (await db.query("select action from audit_log where action='Automation cancel'")).rows;
+  assert.equal(audit.length, 1);
+  assert.doesNotMatch(JSON.stringify((await db.query("select * from audit_log")).rows), /QUEUED-INPUT-MARK/);
+
+  // 2. Cancel a pending follow-up: its second stage never runs, and approval can no longer revive it.
+  assert.equal((await act(a, auto, "run")).status, 200);
+  let pendingRun;
+  for (let i = 0; i < 100 && !pendingRun; i++) {
+    pendingRun = (await db.query("select * from studio_runs where automation=$1 and status='pending'", [auto])).rows[0];
+    if (!pendingRun) await wait(100);
+  }
+  assert.ok(pendingRun, "first stage should finish and wait for review");
+  assert.equal(pendingRun.stage, 1);
+  assert.ok(hits("FIRST-STAGE-MARK") >= 1);
+  assert.equal((await act(b, pendingRun.id, "cancel")).status, 200);
+  assert.equal((await act(a, pendingRun.id, "approve")).status, 409);
+  await settle();
+  assert.equal((await runOf(pendingRun.id)).status, "cancelled");
+  assert.equal(hits("SECOND-STAGE-MARK"), 0);
+
+  // 3. Concurrent decisions on two replicas: exactly one transition wins.
+  for (let i = 0; i < 6; i++) {
+    const id = (await db.query(
+      "insert into studio_runs(automation,trigger_type,input,output,stage,status) values($1,'manual','x','y',1,'pending') returning id",
+      [auto],
+    )).rows[0].id;
+    // Approve then cancel is a valid sequence (pending → queued → cancelled), so both may succeed;
+    // the final state must still match whichever responses won.
+    const [approve, cancel] = await Promise.all([act(a, id, "approve"), act(b, id, "cancel")]);
+    assert.ok(approve.status === 200 || cancel.status === 200);
+    const status = (await runOf(id)).status;
+    if (cancel.status === 200) assert.equal(status, "cancelled");
+    else assert.ok(["queued", "running", "completed"].includes(status));
+    // Reject and cancel are both terminal moves out of pending: exactly one may win.
+    const twin = (await db.query(
+      "insert into studio_runs(automation,trigger_type,input,output,stage,status) values($1,'manual','x','y',1,'pending') returning id",
+      [auto],
+    )).rows[0].id;
+    await db.query("update studio_runs set status='completed' where id=$1 and status<>'cancelled'", [id]);
+    const [reject, withdraw] = await Promise.all([act(a, twin, "reject"), act(b, twin, "cancel")]);
+    assert.equal([reject.status, withdraw.status].filter((s) => s === 200).length, 1);
+    assert.equal((await runOf(twin)).status, reject.status === 200 ? "rejected" : "cancelled");
+    await db.query("update studio_runs set status='completed' where id=$1 and status<>'cancelled'", [id]);
+  }
+  // Cancel racing worker claims: a cancelled run never reaches the model, and a claimed run is never reported cancelled.
+  // A single-stage automation without review: a successful cancel can only have hit the queued state.
+  const solo = await flow("Solo", "SOLO-STAGE-MARK");
+  const soloConfig = await a(base, { workflow: solo, hours: 0, prompt: "go", approval: false }, owner);
+  assert.equal(soloConfig.status, 200);
+  const soloAuto = (await soloConfig.json()).id;
+  for (let i = 0; i < 4; i++) {
+    const marker = "RACE-" + i + "-MARK";
+    const id = (await db.query(
+      "insert into studio_runs(automation,trigger_type,input,status) values($1,'manual',$2,'queued') returning id",
+      [soloAuto, marker],
+    )).rows[0].id;
+    await wait(i * 700);
+    const response = await act(i % 2 ? a : b, id, "cancel");
+    await settle();
+    const status = (await runOf(id)).status;
+    if (response.status === 200) {
+      assert.equal(status, "cancelled");
+      assert.equal(hits(marker), 0);
+    } else {
+      assert.equal(response.status, 409);
+      assert.notEqual(status, "cancelled");
+      assert.match((await response.json()).error, /worker already started|already (completed|failed)/);
+    }
+  }
+
+  // 4. History: 45 pending reviews across distinct automations stay reachable with stable cursors.
+  for (let i = 0; i < 45; i++) await flow("Seed " + i, "SEED-" + i);
+  await db.query(`insert into studio_automations(person,workflow,revision,prompt,hours,approval,enabled)
+    select author,id,revision,'seed',0,true,false from resources where title like 'Seed %'`);
+  await db.query(`insert into studio_runs(automation,trigger_type,input,output,stage,status,created)
+    select a.id,'manual','SECRET-INPUT','SECRET-OUTPUT',0,'pending',now()-make_interval(mins=>a.id)
+    from studio_automations a join resources r on r.id=a.workflow where r.title like 'Seed %' order by a.id`);
+  const oldest = (await db.query("select min(s.id) id from studio_runs s join studio_automations a on a.id=s.automation where a.prompt='seed'")).rows[0].id;
+  await db.query("update studio_runs set status='rejected' where status='pending' and automation=$1", [auto]);
+  const dashboard = await (await a(base, null, owner)).json();
+  assert.ok(dashboard.configs && dashboard.runs && dashboard.runs.length <= 40);
+  assert.equal(dashboard.totals.pending, 45);
+  const seen = [];
+  let cursor = null, pages = 0, page;
+  do {
+    page = await (await (pages % 2 ? a : b)(base + "/runs?status=pending&limit=20" + (cursor ? "&before=" + cursor : ""), null, owner)).json();
+    assert.equal(page.totals.pending, 45);
+    for (const run of page.runs) {
+      assert.equal(run.status, "pending");
+      assert.ok(!("input" in run) && !("output" in run));
+      seen.push(run.id);
+    }
+    cursor = page.next;
+    pages++;
+  } while (cursor);
+  assert.equal(pages, 3);
+  assert.equal(seen.length, 45);
+  assert.equal(new Set(seen).size, 45);
+  assert.deepEqual(seen, [...seen].sort((x, y) => y - x));
+  assert.equal(seen.at(-1), oldest);
+  assert.equal((await a(base + "/runs/" + oldest, null, owner)).status, 200);
+  assert.doesNotMatch(JSON.stringify(page), /SECRET-/);
+  const seedWorkflow = (await db.query("select id from resources where title='Seed 7'")).rows[0].id;
+  const filtered = await (await a(base + "/runs?workflow=" + seedWorkflow, null, owner)).json();
+  assert.equal(filtered.runs.length, 1);
+  assert.equal(filtered.runs[0].workflow, seedWorkflow);
+  const cancelled = await (await b(base + "/runs?status=cancelled", null, owner)).json();
+  assert.ok(cancelled.runs.length >= 2 && cancelled.runs.every((r) => r.status === "cancelled"));
+  for (const bad of ["status=unknown", "workflow=abc", "before=-1", "limit=0"])
+    assert.equal((await a(base + "/runs?" + bad, null, owner)).status, 400);
+  // Tenant isolation.
+  const foreign = await (await a(base + "/runs?status=pending", null, people.rival)).json();
+  assert.deepEqual(foreign.runs, []);
+  assert.equal(foreign.totals.pending, 0);
+  assert.equal((await b(base + "/runs/" + oldest, null, people.rival)).status, 403);
 });
