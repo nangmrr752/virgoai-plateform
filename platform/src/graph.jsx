@@ -30,6 +30,7 @@ const types = {
   if: ["Condition", GitBranch],
   knowledge: ["Knowledge", BookOpen],
   http: ["HTTP GET", Globe],
+  parallel: ["Parallel", GitBranch],
   variable: ["Variable", Braces],
 };
 const node = (id, kind, x, y, text = "", next = "", no = "") => ({
@@ -415,7 +416,36 @@ export function Graph({ item, api, close, saved }) {
               />
             </label>
           )}
-          {selected.kind === "http" ? (
+          {selected.kind === "parallel" ? (
+            <fieldset>
+              <legend>Parallel reads · select 2–4</legend>
+              {sources.length < 2 && (
+                <small>
+                  Ask your administrator to configure at least two HTTP sources.
+                </small>
+              )}
+              {sources.map((name) => {
+                const chosen = selected.text.split(",").filter(Boolean);
+                return (
+                  <label key={name}>
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(name)}
+                      onChange={(e) =>
+                        change(current, {
+                          text: (e.target.checked
+                            ? [...chosen, name]
+                            : chosen.filter((x) => x !== name)
+                          ).join(","),
+                        })
+                      }
+                    />
+                    {name}
+                  </label>
+                );
+              })}
+            </fieldset>
+          ) : selected.kind === "http" ? (
             <label>
               Approved source
               <select

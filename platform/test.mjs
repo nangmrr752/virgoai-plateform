@@ -190,7 +190,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -686,6 +686,37 @@ test(
     assert.match(calls.at(-1).messages.at(-1).content,/fallback/);
     for (const body of [graph.body.replace('"gate"', '"input"'),graph.body.replace('"repeat":2','"repeat":9')])
       assert.equal((await request("library",{...graph,body},admin)).status,400);
+    const base = "studio-automation";
+    const config = await request(base,{workflow:saved.id,followup:flow.id,hours:1,prompt:"help",approval:true},admin);
+    assert.equal(config.status,200);
+    const auto = (await config.json()).id;
+    const action=(id,action,cookie=admin)=>request(base+"/"+id,{action},cookie);
+    const token=(await (await action(auto,"rotate")).json()).token;
+    const hook=()=>fetch(origin+"/api/studio-hook",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({input:"help"})});
+    assert.equal((await hook()).status,202);
+    assert.equal((await hook()).status,409);
+    async function until(status){
+      for(let i=0;i<120;i++){
+        const run=(await (await request(base,null,admin)).json()).runs[0];
+        if(run?.status===status)return run;
+        if(run?.status==="failed")assert.fail(run.error);
+        await wait(100);
+      }
+      assert.fail("Expected automation status "+status);
+    }
+    const queued=await until("pending");
+    assert.equal(queued.stage,1);
+    assert.equal((await action(queued.id,"approve",user)).status,403);
+    assert.equal((await action(queued.id,"approve")).status,200);
+    await until("completed");
+    assert.equal((await action(auto,"revoke")).status,200);
+    assert.equal((await hook()).status,409);
+    await db.query("update studio_automations set due=now() where id=$1",[auto]);
+    const scheduled=await until("pending");
+    assert.equal(scheduled.trigger_type,"schedule");
+    assert.equal((await action(scheduled.id,"reject")).status,200);
+    assert.equal((await action(auto,"pause")).status,200);
+    assert.equal((await action(auto,"run")).status,409);
     const { provision, groupRules } = await import("./capabilities.mjs");
     const one = async (sql, ...params) => (await db.query(sql, params)).rows[0];
     await db.query("set search_path=" + schema);
@@ -1359,7 +1390,7 @@ test("shared admission and shutdown across replicas", { skip: !process.env.TEST_
 
 test("Studio reads only named sources and passes data between nodes", async (t) => {
   const prev = process.env.STUDIO_HTTP_SOURCES;
-  process.env.STUDIO_HTTP_SOURCES = JSON.stringify({ news: "https://example.invalid/feed" });
+  process.env.STUDIO_HTTP_SOURCES = JSON.stringify({ news: "https://example.invalid/feed", status: "https://example.invalid/status" });
   t.after(() => {
     if (prev === undefined) delete process.env.STUDIO_HTTP_SOURCES;
     else process.env.STUDIO_HTTP_SOURCES = prev;
@@ -1388,4 +1419,19 @@ test("Studio reads only named sources and passes data between nodes", async (t) 
   });
   for await(const [,step] of run) assert.equal(step.task,"Review reference");
   assert.deepEqual(path,["entry","fetch","lookup","reply"]);
+  let opened = 0;
+  const both = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (++opened === 2) both.resolve();
+    await Promise.race([both.promise, wait(1000, null, {ref:false})]);
+    assert.equal(opened,2);
+    return new Response(url.pathname);
+  });
+  const parallel = prefix + JSON.stringify({nodes:[
+    data[0], {...data[1],kind:"parallel",text:"news,status",next:"reply"},data[3],
+  ]});
+  const combined = executeGraph(parseGraph(parallel,check),{
+    input:"private",signal:new AbortController().signal,check,report:()=>{},answer:()=>"ok",
+  });
+  assert.equal((await combined.next()).value[1].task,"Review news: /feed\nstatus: /status");
 });

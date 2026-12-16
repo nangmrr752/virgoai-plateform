@@ -20,9 +20,15 @@ export function parseGraph(body, check) {
       n && typeof n.id === "string" && validName.test(n.id) && !byId.has(n.id),
     );
     require(
-      ["start", "model", "if", "knowledge", "http", "variable"].includes(
-        n.kind,
-      ),
+      [
+        "start",
+        "model",
+        "if",
+        "knowledge",
+        "http",
+        "parallel",
+        "variable",
+      ].includes(n.kind),
     );
     require(
       Number.isFinite(n.x) &&
@@ -41,6 +47,15 @@ export function parseGraph(body, check) {
         ), "Choose a valid variable name");
     if (n.kind === "model")
       require(Number.isInteger(n.repeat) && n.repeat >= 1 && n.repeat <= 3);
+    if (n.kind === "parallel") {
+      const names = n.text.split(",");
+      require(names.length >= 2 &&
+        names.length <= 4 &&
+        new Set(names).size === names.length &&
+        names.every((name) =>
+          sourceNames.includes(name),
+        ), "Select two to four distinct sources");
+    }
     if (n.kind === "http")
       require(sourceNames.includes(n.text), "Choose a configured HTTP source");
     byId.set(n.id, n);
@@ -144,6 +159,19 @@ export async function* executeGraph(
       if (n.kind === "variable") variables.set(n.name, expand(n.text));
       if (n.kind === "knowledge")
         variables.set("last", await knowledge(expand(n.text || "{{last}}")));
+      if (n.kind === "parallel") {
+        const results = await Promise.all(
+          n.text
+            .split(",")
+            .map(
+              async (name) =>
+                name +
+                ": " +
+                (await readSource(name, signal, check)).slice(0, 950),
+            ),
+        );
+        variables.set("last", results.join("\n"));
+      }
       if (n.kind === "http")
         variables.set("last", await readSource(n.text, signal, check));
     }

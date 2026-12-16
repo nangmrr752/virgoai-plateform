@@ -1,3 +1,4 @@
+import {installAutomations,installWebhook} from "./automations.mjs";
 import { prefix, parseGraph, executeGraph, sourceNames } from "./workflow.mjs";
 import { httpMetrics, serveMetrics, rejected, throttled, modelTimer } from "./metrics.mjs";
 import { project, integrations, repository } from "./integrations.mjs";
@@ -238,6 +239,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.static("dist"));
+installWebhook(app,{one,check,field});
 app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (req.method !== "GET")
@@ -924,7 +926,9 @@ async function acquireLease(person) {
     client.release();
   }
 }
-app.post("/api/chat/:mod", async (req, res) => {
+app.post("/api/chat/:mod", (req,res)=>runChat(req,res));
+const stopStudio = installAutomations({app,one,rows,check,allow,field,event,access,runChat});
+async function runChat(req, res) {
   const mod = req.params.mod,
     person = req.user.id,
     { thread, resource } = req.body,
@@ -944,7 +948,7 @@ app.post("/api/chat/:mod", async (req, res) => {
   let graph, steps = [""];
   if (["Studio", "Bots"].includes(mod)) {
     const item = await one(
-      "select body from resources where id=$1 and kind=$2 and (author=$3 or ($2='Bots' and author in (select id from people where team=$5) and audience in ('all',$4)))",
+      "select body,revision from resources where id=$1 and kind=$2 and (author=$3 or ($2='Bots' and author in (select id from people where team=$5) and audience in ('all',$4)))",
       resource,
       mod,
       person,
@@ -952,6 +956,7 @@ app.post("/api/chat/:mod", async (req, res) => {
       req.user.team,
     );
     check(item, "Choose an available assistant", resource ? 403 : 400);
+    if (req.automationRevision) check(item.revision === req.automationRevision,"Workflow changed. Reconfigure automation.",409);
     if (mod === "Studio" && item.body.startsWith(prefix)) graph = parseGraph(item.body,check);
     else steps = mod === "Studio" ? parseSteps(item.body, check) : [item.body];
     check(steps.length <= 5, "Use at most five steps", 400);
@@ -1020,14 +1025,14 @@ app.post("/api/chat/:mod", async (req, res) => {
     ) + MAX_RESPONSE_TOKENS * steps.length,
   );
   const lease = await acquireLease(person);
-  let reservationId, stopModel;
+  let answer = "", reservationId, stopModel;
   const start = Date.now(),
     abort = new AbortController(),
     signal = AbortSignal.any([abort.signal, AbortSignal.timeout(180000)]);
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   let allStepsReportedUsage = true;
-  res.on("close", () => abort.abort());
+  res?.on("close", () => abort.abort());
   const usedTools = [];
   const toolClients = new Map();
   const renew = setInterval(async () => {
@@ -1044,7 +1049,7 @@ app.post("/api/chat/:mod", async (req, res) => {
   try {
     reservationId = await reserveUsage(req.user, reservedTokens);
     stopModel = modelTimer(mod);
-    let answer = "";
+
     // With tools selected, let the model call them first (not streamed), then
     // stream its answer with the tool results in context.
     let toolMessages = null;
@@ -1112,7 +1117,7 @@ app.post("/api/chat/:mod", async (req, res) => {
           if (!tool || usedTools.length >= CHAT_TOOL_CALLS) {
             result = { error: tool ? "Tool-call limit reached" : "This tool is not available" };
           } else {
-            res.write(JSON.stringify({ tool: tool.name }) + "\n");
+            res?.write(JSON.stringify({ tool: tool.name }) + "\n");
             const started = Date.now();
             try {
               args = JSON.parse(call.function.arguments || "{}");
@@ -1141,8 +1146,8 @@ app.post("/api/chat/:mod", async (req, res) => {
     const sequence = graph ? executeGraph(graph, {
       input: prompt, signal, check, answer: () => answer,
       report(node, detail) {
-        if (!res.headersSent) res.type("application/x-ndjson");
-        res.write(JSON.stringify({node: node.id, kind: node.kind, detail}) + "\n");
+        if (res && !res.headersSent) res.type("application/x-ndjson");
+        res?.write(JSON.stringify({node: node.id, kind: node.kind, detail}) + "\n");
       },
       async knowledge(query) {
         const docs = await rows(
@@ -1157,8 +1162,8 @@ app.post("/api/chat/:mod", async (req, res) => {
     for await (const [i, step] of sequence) {
       if (toolAnswer) {
         answer = toolAnswer;
-        res.write(JSON.stringify({ step: i + 1, model, sources, tools: usedTools }) + "\n");
-        res.write(JSON.stringify({ text: answer }) + "\n");
+        res?.write(JSON.stringify({ step: i + 1, model, sources, tools: usedTools }) + "\n");
+        res?.write(JSON.stringify({ text: answer }) + "\n");
         continue;
       }
       const messages = toolMessages || [
@@ -1189,8 +1194,8 @@ app.post("/api/chat/:mod", async (req, res) => {
         ...(INCLUDE_MODEL_USAGE ? { stream_options: { include_usage: true } } : {}),
       };
       const response = await upstream("/chat/completions", requestBody, signal);
-      if (!res.headersSent) res.type("application/x-ndjson");
-      res.write(JSON.stringify({ step: i + 1, model, sources, tools: usedTools }) + "\n");
+      if (res && !res.headersSent) res.type("application/x-ndjson");
+      res?.write(JSON.stringify({ step: i + 1, model, sources, tools: usedTools }) + "\n");
       let pending = "",
         done = false,
         finished = false,
@@ -1218,7 +1223,7 @@ app.post("/api/chat/:mod", async (req, res) => {
             answer += text;
             check(answer.length < 200000, "Response too large", 502);
             if (graph ? step.final : i === steps.length - 1)
-              res.write(JSON.stringify({ text }) + "\n");
+              res?.write(JSON.stringify({ text }) + "\n");
           }
         }
         if (done) break;
@@ -1274,8 +1279,9 @@ app.post("/api/chat/:mod", async (req, res) => {
     await Promise.all([...toolClients.values()].map((client) => client.close().catch(() => {})));
     await releaseUsage(reservationId);
   }
-  res.end('{"done":true}\n');
-});
+  res?.end('{"done":true}\n');
+  return answer;
+}
 app.use((err, req, res, next) => {
   const error = err.public
     ? err.message
@@ -1308,7 +1314,7 @@ function shutdown(signal) {
   shuttingDown = true;
   console.info("Virgo API shutting down:", signal);
   // Stop claiming agent runs; unfinished ones are recovered after restart.
-  const workersDone = agentQueue.stopWorker(30000);
+  const workersDone = Promise.all([agentQueue.stopWorker(30000),stopStudio()]);
   const forceTimer = setTimeout(() => {
     console.error("Graceful shutdown deadline reached; closing remaining connections.");
     server.closeAllConnections();

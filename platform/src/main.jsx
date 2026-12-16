@@ -1,3 +1,4 @@
+import Automation from "./automation.jsx";
 import {Graph,graphPrefix} from "./graph.jsx";
 import { Overview } from "./overview.jsx";
 import { AgentWorkspace } from "./agents.jsx";
@@ -409,6 +410,7 @@ function Workspace({ page, user, org, fail }) {
   const [view, changeView] = useState("Chat");
   const [search, filter] = useState("");
   const [graph, canvas] = useState(null);
+  const [automating, automate] = useState(false);
   const [trace, progress] = useState([]);
   const [result, outcome] = useState("");
   const [create, creating] = useState(false);
@@ -530,9 +532,10 @@ function Workspace({ page, user, org, fail }) {
       run(null);
     }
   }
-  const manager = (
+  const manager = kind==="Studio" && automating ? <><button onClick={()=>automate(false)}>Back to workflows</button><Automation items={items} api={api} fail={fail}/></> : (
     <div className="stack">
       {kind==="Studio" && !create && <button className="primary" onClick={()=>canvas(true)}><Workflow/>Advanced canvas</button>}
+      {kind==="Studio" && !create && <button onClick={()=>automate(true)}>Automations</button>}
       {graph && <Graph item={graph===true?null:graph} api={api} close={()=>canvas(null)} saved={()=>{canvas(null);filter("");load()}}/>}
       <div className="row wrap">
         <label className="filter">

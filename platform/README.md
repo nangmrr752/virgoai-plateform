@@ -308,3 +308,35 @@ terminal model reply is streamed to the conversation. Reopen the canvas to
 edit or load an older version. Saving a restored version creates a new
 revision. A conflicting save is rejected. Deleting a workflow also deletes
 its revisions. Migration 0009 adds the revision counter and private history.
+
+### Studio automations
+
+In **Studio → Manage → Automations**, choose a saved private workflow, a
+default input and optionally a second saved workflow. The second workflow
+receives the first answer as its input (up to 32,000 characters). With
+approval enabled, open a pending run to review its input and approve or
+reject it. For two stages the checkpoint occurs between them. Approval
+belongs to the workflow owner. It does not require a separate reviewer.
+
+Choose manual, hourly, six-hour, daily or weekly runs. The first scheduled
+run occurs one interval after configuration. One run per automation can
+be active, including pending reviews. Overlapping ticks are skipped.
+Pause prevents new starts. A running stage can finish. Replacing a
+configuration revokes its webhook. After changing a workflow, replace
+the automation to bind the new revision. Deleting a referenced workflow
+removes the automation and run history. Conversation turns are separate.
+
+Enable a webhook to obtain a one-time token. Send a POST to
+`/api/studio-hook` with `Authorization: Bearer <token>`, content type
+`application/json` and body `{"input":"Review the latest release"}`.
+A successful request returns 202 without disclosing output. Rotate or revoke
+tokens from the dashboard. Use TLS and ingress rate limits for remote access.
+The default Compose installation binds only to localhost.
+
+The Parallel node reads two to four distinct approved HTTPS sources concurrently
+and combines up to 950 characters per source in selection order. Set
+`STUDIO_HTTP_SOURCES` to enable those sources. Model calls remain sequential.
+Migration 0010 stores schedules and runs in PostgreSQL. Workers recheck the
+owner's role and workflow revision and apply normal inference and usage limits.
+Runs interrupted for five minutes are marked failed. Check failed runs before
+manually retrying. Run inputs and outputs are private data included in backups.

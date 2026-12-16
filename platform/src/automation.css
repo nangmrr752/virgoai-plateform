@@ -1,0 +1,66 @@
+.va,
+.va-form,
+.va-box {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.va-totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.va-totals div {
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 12px;
+}
+.va-totals strong {
+  display: block;
+  font-size: 22px;
+}
+.va-box {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+}
+.va-box summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.va-form {
+  padding-top: 14px;
+}
+.va-form input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.va-run {
+  display: flex;
+  text-align: left;
+  justify-content: space-between;
+  white-space: normal;
+}
+.va-run small {
+  margin-left: auto;
+  text-transform: capitalize;
+}
+.va-run small[data-state="pending"] {
+  color: #b57510;
+}
+.va-run small[data-state="completed"] {
+  color: #18855f;
+}
+.va-run small[data-state="failed"] {
+  color: #d74d52;
+}
+.va-box pre {
+  white-space: pre-wrap;
+  max-height: 320px;
+  overflow: auto;
+}
+.va .row button {
+  min-height: 44px;
+}
