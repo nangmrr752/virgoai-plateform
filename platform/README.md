@@ -116,7 +116,7 @@ This alpha covers the features below. See the [roadmap](../ROADMAP.md) for outst
 | Studio, Bots and Agents | Conditional prompt workflows, published assistants, specialist agent definitions, bounded tools, personal memory, run history and one-level delegation, durable agent queue, tool-call approval | Branching canvas, external channels |
 | Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
 | Analytics | 7/30/90-day activity reports, module filters, monthly workspace token budgets, model usage and audit CSV export | Exact tokenization without provider usage metadata, external audit forwarding |
-| Operations | Checksummed migrations, scheduled Kubernetes backups, restore helper, hardened Docker/Compose runtime, configurable Helm probes and TLS ingress, desktop/mobile browser CI | Shared-state admission control, multi-replica HA, off-site backup export automation, recovery drills and external audit forwarding |
+| Operations | Checksummed migrations, scheduled Kubernetes backups, restore helper, hardened Docker/Compose runtime, configurable Helm probes and TLS ingress, desktop/mobile browser CI | Off-site backup export automation, recovery drills and external audit forwarding |
 
 ### Data and access
 
@@ -152,7 +152,7 @@ helm template virgo helm --set-string image="$IMAGE"
 helm upgrade --install virgo helm --set-string image="$IMAGE" --wait
 ```
 
-Set IMAGE to a pinned image reference. The chart exposes an internal Service on port 80. Provide HTTPS ingress and egress policy separately. It uses one replica and Recreate deployment because admission controls are process-local. Probes use /health/live and /health/ready. Readiness checks PostgreSQL, not model availability.
+Set IMAGE to a pinned image reference. The chart exposes an internal Service on port 80. Provide HTTPS ingress and egress policy separately. The chart defaults to one replica and supports rolling updates. Probes use /health/live and /health/ready. Readiness checks PostgreSQL, not model availability.
 
 For Compose, run `./backup.sh /path/to/private-backups` from this directory. The helper excludes active sessions and login challenges. Encrypt and protect archives, copy them off-host, and test restoration with `RESTORE_DATABASE_URL` and `CONFIRM_EMPTY_DATABASE=YES ./restore.sh /path/to/archive.dump` against a newly created empty test database. The restore helper uses a single transaction and does not drop existing objects.
 
@@ -179,7 +179,9 @@ ingress:
       secretName: virgo-ai-tls
 ```
 
-Keep `replicas: 1`. The Helm template rejects larger values because sign-in throttling and active inference admission are process-local. A PodDisruptionBudget can be enabled for voluntary disruption planning, but it does not provide high availability with a single replica. Use the scheduled backup CronJob, off-cluster encrypted backup replication and the restore steps in [the production runbook](../docs/production-runbook.md).
+Set `replicas` to the desired API count. Use the same PostgreSQL primary and settings across replicas. Each user can stream one chat request at a time. `INFERENCE_CAPACITY` is the global chat limit (positive integer, default 8). Leases renew every 20 seconds and expire after 60 seconds. Sign-in windows allow 10 attempts per account and 60 per IP in 60 seconds. Successful login clears the account counter. PostgreSQL crash recovery or failover can clear both unlogged tables.
+
+`AGENT_WORKERS` and `PG_POOL_MAX` apply per replica. Read the rollout instructions before scaling. Use the scheduled backup CronJob, off-cluster encrypted backup replication and the restore steps in [the production runbook](../docs/production-runbook.md).
 
 ## Optional capabilities
 

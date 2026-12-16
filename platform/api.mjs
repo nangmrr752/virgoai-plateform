@@ -13,7 +13,8 @@ import { features, available, retrieve, readFeed, readFeedRecords } from "./feat
 import express from "express";
 import pg from "pg";
 import * as oidc from "openid-client";
-import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
+import { hostname } from "node:os";
+import { randomUUID, randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { migrate } from "./migrate.mjs";
 
@@ -215,12 +216,23 @@ app.use((req, res, next) => {
 });
 app.get("/health/live", (_, res) => res.json({ ok: true }));
 app.get("/health/ready", async (_, res) => {
+  if (shuttingDown) return res.status(503).json({ ok: false, shutting_down: true });
   try {
     await one("select 1");
     res.json({ ok: true, database: "ready" });
   } catch {
     res.status(503).json({ ok: false, database: "unavailable" });
   }
+});
+// Keep probes reachable while accepted requests drain.
+let activeRequests = 0;
+app.use((req, res, next) => {
+  if (shuttingDown) return res.status(503).json({ ok: false, shutting_down: true });
+  activeRequests++;
+  res.once("close", () => {
+    if (!--activeRequests && shuttingDown) stopListening();
+  });
+  next();
 });
 app.use(express.static("dist"));
 app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
@@ -266,46 +278,47 @@ app.get("/api/state", async (req, res) => {
 const LOGIN_WINDOW_MS = 60_000;
 const LOGIN_ACCOUNT_LIMIT = 10;
 const LOGIN_IP_LIMIT = 60;
-const loginAttempts = new Map();
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, attempt] of loginAttempts)
-    if (now - attempt.startedAt >= LOGIN_WINDOW_MS) loginAttempts.delete(key);
+async function cleanAttempts() {
+  const client = await pool.connect();
+  try {
+    const { rows: [lock] } = await client.query("select pg_try_advisory_lock(hashtext('login-cleanup')) as acquired");
+    if (lock.acquired) {
+      try {
+        await client.query("delete from login_attempts where window_start <= now() - interval '60 seconds'");
+      } finally {
+        await client.query("select pg_advisory_unlock(hashtext('login-cleanup'))");
+      }
+    }
+  } finally {
+    client.release();
+  }
+}
+const cleanup = setInterval(() => {
+  cleanAttempts().catch(() => console.error("Sign-in cleanup failed"));
 }, LOGIN_WINDOW_MS).unref();
 
-function consumeLoginAttempt(req, address) {
-  const now = Date.now();
+async function consumeLoginAttempt(req, address) {
   const ip = req.ip || req.socket.remoteAddress || "unknown";
-  const buckets = [
-    { key: "ip:" + ip, limit: LOGIN_IP_LIMIT },
-    { key: "account:" + address, limit: LOGIN_ACCOUNT_LIMIT },
-  ];
-  for (const bucket of buckets) {
-    const current = loginAttempts.get(bucket.key);
-    if (current && now - current.startedAt < LOGIN_WINDOW_MS)
-      check(current.count < bucket.limit, "Too many sign-in attempts. Wait one minute.", 429);
+  const account = "account:" + digest(address.toLowerCase());
+  for (const [key, limit] of [["ip:" + ip, LOGIN_IP_LIMIT], [account, LOGIN_ACCOUNT_LIMIT]]) {
+    const { count } = await one(
+      `insert into login_attempts values ($1, now(), 1)
+       on conflict (key) do update set
+         (window_start, count) = (select
+           case when expired then now() else login_attempts.window_start end,
+           case when expired then 1 else login_attempts.count + 1 end
+           from (select login_attempts.window_start <= now() - interval '60 seconds' as expired) w)
+       returning count`, key,
+    );
+    check(count <= limit, "Too many sign-in attempts. Wait one minute.", 429);
   }
-  for (const bucket of buckets) {
-    const current = loginAttempts.get(bucket.key);
-    const state = current && now - current.startedAt < LOGIN_WINDOW_MS
-      ? current
-      : { startedAt: now, count: 0 };
-    state.count += 1;
-    loginAttempts.set(bucket.key, state);
-  }
-  if (loginAttempts.size > 20_000) {
-    for (const [key, attempt] of loginAttempts)
-      if (now - attempt.startedAt >= LOGIN_WINDOW_MS) loginAttempts.delete(key);
-    while (loginAttempts.size > 20_000)
-      loginAttempts.delete(loginAttempts.keys().next().value);
-  }
+  return account;
 }
 
 app.post("/api/signin", async (req, res) => {
   const b = req.body,
     e = email(b.email);
-  consumeLoginAttempt(req, e);
+  const account = await consumeLoginAttempt(req, e);
   let user = await one(
     "select * from people where email=$1 and role!='disabled'",
     e,
@@ -329,7 +342,7 @@ app.post("/api/signin", async (req, res) => {
       401,
     );
   }
-  loginAttempts.delete("account:" + e);
+  await rows("delete from login_attempts where key=$1", account);
   await session(res, user.id);
   res.json({ ok: true });
 });
@@ -842,7 +855,34 @@ app.get("/api/chat-tools", allow("Chat"), async (req, res) => {
 });
 const CHAT_TOOL_ROUNDS = 3;
 const CHAT_TOOL_CALLS = 8;
-const running = new Set();
+const capacity = Number(process.env.INFERENCE_CAPACITY || 8);
+if (!Number.isSafeInteger(capacity) || capacity < 1)
+  throw new Error("INFERENCE_CAPACITY must be a positive integer");
+
+async function acquireLease(person) {
+  const client = await pool.connect();
+  const id = randomUUID();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext('inference-admission'))");
+    await client.query("delete from inference_leases where expires_at <= statement_timestamp()");
+    const result = await client.query(
+      `insert into inference_leases
+       select $1, $2, $3, statement_timestamp() + interval '60 seconds'
+       where not exists (select 1 from inference_leases where person=$2)
+         and (select count(*) from inference_leases) < $4`,
+      [id, person, hostname(), capacity],
+    );
+    check(result.rowCount, "Inference capacity reached. Try again shortly.", 429);
+    await client.query("commit");
+    return id;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 app.post("/api/chat/:mod", async (req, res) => {
   const mod = req.params.mod,
     person = req.user.id,
@@ -928,11 +968,6 @@ app.post("/api/chat/:mod", async (req, res) => {
     mod,
     thread,
   );
-  check(
-    !running.has(person) && running.size < 8,
-    "Inference capacity reached. Try again shortly.",
-    429,
-  );
   const reservedTokens = Math.max(
     1,
     Math.ceil(
@@ -940,8 +975,8 @@ app.post("/api/chat/:mod", async (req, res) => {
         1.5 * steps.length,
     ) + MAX_RESPONSE_TOKENS * steps.length,
   );
-  const reservationId = await reserveUsage(req.user, reservedTokens);
-  running.add(person);
+  const lease = await acquireLease(person);
+  let reservationId;
   const start = Date.now(),
     abort = new AbortController(),
     signal = AbortSignal.any([abort.signal, AbortSignal.timeout(180000)]);
@@ -951,7 +986,19 @@ app.post("/api/chat/:mod", async (req, res) => {
   res.on("close", () => abort.abort());
   const usedTools = [];
   const toolClients = new Map();
+  const renew = setInterval(async () => {
+    try {
+      const renewed = await one(
+        "update inference_leases set expires_at=now()+interval '60 seconds' where id=$1 and expires_at>now() returning id",
+        lease,
+      );
+      if (!renewed) abort.abort();
+    } catch {
+      abort.abort();
+    }
+  }, 20000);
   try {
+    reservationId = await reserveUsage(req.user, reservedTokens);
     let answer = "";
     // With tools selected, let the model call them first (not streamed), then
     // stream its answer with the tool results in context.
@@ -1154,15 +1201,17 @@ app.post("/api/chat/:mod", async (req, res) => {
       elapsed,
     );
     await event(req, mod, "completed", elapsed);
-    res.end('{"done":true}\n');
   } catch (e) {
-    await event(req, mod, "failed");
+    if (reservationId) await event(req, mod, "failed");
     throw e;
   } finally {
-    running.delete(person);
+    clearInterval(renew);
+    await rows("delete from inference_leases where id=$1", lease)
+      .catch(() => console.error("Lease release failed"));
     await Promise.all([...toolClients.values()].map((client) => client.close().catch(() => {})));
     await releaseUsage(reservationId);
   }
+  res.end('{"done":true}\n');
 });
 app.use((err, req, res, next) => {
   const error = err.public
@@ -1189,6 +1238,7 @@ function endPool() {
   if (!poolShutdown) poolShutdown = pool.end();
   return poolShutdown;
 }
+let stopListening;
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -1203,7 +1253,8 @@ function shutdown(signal) {
     });
   }, 185000);
   forceTimer.unref();
-  server.close(async (error) => {
+  clearInterval(cleanup);
+  stopListening = () => server.close(async (error) => {
     clearTimeout(forceTimer);
     await workersDone;
     await endPool();
@@ -1212,7 +1263,7 @@ function shutdown(signal) {
       process.exitCode = 1;
     }
   });
-  server.closeIdleConnections();
+  if (!activeRequests) stopListening();
 }
 process.once("SIGTERM", () => shutdown("SIGTERM"));
 process.once("SIGINT", () => shutdown("SIGINT"));

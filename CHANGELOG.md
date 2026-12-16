@@ -5,6 +5,7 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- API replicas share PostgreSQL sign-in limits and chat leases. Set `INFERENCE_CAPACITY` to change the global limit of eight streams. Helm supports rolling updates, node spreading and a disruption budget for multiple replicas.
 - Chat can use approved MCP tools: choose them under Chat settings. The answer shows which tools were used, and each call is audited and counts toward the tool's daily limit. Tools that need a person to review each call stay in Agents.
 - Tool-call approval for agents: a run pauses before a tool call that needs a person, shows the tool and its arguments, and continues when approved or denied. MCP write tools without "Allow without human review" now work this way, and agents can require approval for every tool call. Approvals expire after 24 hours.
 - Agent runs are queued and run in the background. They survive restarts, can be cancelled, and the run panel keeps following a run after the page is reloaded. A run interrupted in the middle of a tool call fails instead of repeating the call.

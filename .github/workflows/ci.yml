@@ -195,12 +195,14 @@ jobs:
         run: helm template virgo platform/helm --set-string image=virgo:test --set backup.enabled=true
       - name: Render optional TLS ingress
         run: helm template virgo platform/helm --set-string image=virgo:test --set ingress.enabled=true --set ingress.className=nginx
-      - name: Reject unsupported multi-replica deployment
+      - name: Check single and multiple replicas
         run: |
-          if helm template virgo platform/helm --set replicas=2; then
-            echo "Virgo must reject replicas greater than one until admission controls use shared state." >&2
-            exit 1
-          fi
+          helm template virgo platform/helm --set replicas=1 --set-string image=x > single.yaml
+          if grep -q "kind: PodDisruptionBudget" single.yaml; then exit 1; fi
+          helm template virgo platform/helm --set replicas=3 --set-string image=x > multiple.yaml
+          grep -q "kind: PodDisruptionBudget" multiple.yaml
+          grep -q "topologySpreadConstraints:" multiple.yaml
+          grep -q "maxUnavailable: 0" multiple.yaml
       - name: Check Node and shell syntax
         run: |
           node --check platform/api.mjs
