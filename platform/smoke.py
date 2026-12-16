@@ -39,8 +39,7 @@ with sync_playwright() as pw:
                 tabs.get_by_text('Chat', exact=True).click()
                 expect(page.locator('.composer')).to_be_visible()
             if module == 'Studio':
-                page.get_by_text("Manage", exact=True).click()
-                page.get_by_text("Advanced canvas", exact=True).click()
+                page.get_by_role("button", name="Open canvas", exact=True).click()
                 expect(page.locator(".vg-card")).to_have_count(5)
                 if width <= 1050:
                     page.select_option('[aria-label="Add node"]', 'variable')
@@ -50,7 +49,7 @@ with sync_playwright() as pw:
                 page.click('[aria-label="Delete node"]')
                 expect(page.locator(".vg-card")).to_have_count(5)
                 page.click('[aria-label="Close canvas"]')
-                page.get_by_text("New workflow", exact=True).click()
+                page.get_by_role("button", name="Create workflow", exact=True).click()
                 page.locator(".flow textarea").fill("Summarize")
                 page.get_by_text("Add step", exact=True).click()
                 page.locator(".flow input:not([type=hidden])").fill("review")
@@ -59,12 +58,14 @@ with sync_playwright() as pw:
                 page.click('[aria-label="Move earlier"]')
                 expect(page.locator(".graph .block").first).to_contain_text("Condition")
                 assert page.locator(".flow").evaluate("e => e.scrollWidth <= e.clientWidth")
+                page.click('[aria-label="Close"]')
             if module == 'Overview':
                 page.screenshot(path=f'/tmp/virgo-{width}.png')
             if module == 'Chat':
                 assert page.locator('.composer').bounding_box()['y'] < 750
         print(width, 'passed')
     page.locator('aside').get_by_text('Coder', exact=True).click()
+    page.get_by_role("button", name="Test runner", exact=True).click()
     page.get_by_text('JavaScript test runner',exact=True).click()
     page.get_by_text('Run tests',exact=True).click()
     expect(page.locator('.lab').first.locator('pre')).to_contain_text('Tests passed: 1')
@@ -75,7 +76,7 @@ with sync_playwright() as pw:
     page.get_by_text('Run tests',exact=True).click()
     expect(page.locator('.lab').first.locator('pre')).to_contain_text('interrupted')
     if os.getenv("TEST_PREVIEW"):
-        page.get_by_text('JavaScript test runner',exact=True).click()
+        page.get_by_role("button", name="Project files", exact=True).click()
         page.get_by_text('test/repo · virgo/demo',exact=True).click()
         page.get_by_text('Open',exact=True).click()
         page.get_by_text('Screenshots',exact=True).click()
