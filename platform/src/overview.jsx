@@ -125,17 +125,17 @@ export function Overview({ user, org, go, fail, icons, api }) {
                     {date} · {value} events · {failed} failures
                   </title>
                   <rect
-                    x={w * (i + 0.18)}
+                    x={w * (i + 0.5) - Math.min(w * 0.64, 28) / 2}
                     y={156 - (value / max) * 144}
-                    width={w * 0.64}
+                    width={Math.min(w * 0.64, 28)}
                     height={(value / max) * 144}
                     rx={Math.min(6, w / 5)}
                     fill="var(--bar)"
                   />
                   <rect
-                    x={w * (i + 0.18)}
+                    x={w * (i + 0.5) - Math.min(w * 0.64, 28) / 2}
                     y={156 - (failed / max) * 144}
-                    width={w * 0.64}
+                    width={Math.min(w * 0.64, 28)}
                     height={(failed / max) * 144}
                     fill="#d69147"
                   />

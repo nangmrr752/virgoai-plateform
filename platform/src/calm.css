@@ -1137,3 +1137,124 @@ section.security-console .sc-detail .tabs {
   background: #1f1f23;
   border-color: var(--code-line);
 }
+/* Coder empty state: keep the composer centred with the heading */
+.area-Coder .thread > .composer,
+.area-Coder .thread > .composer-hint,
+.area-Coder .thread > .log {
+  width: min(100%, var(--read, 820px));
+  margin-inline: auto;
+}
+.area-Coder .thread.is-empty > .composer {
+  width: min(100%, 720px);
+}
+
+/* ---------- Admin: one heading, integrations as one grouped list ---------- */
+/* The header bar already names the page */
+.admin-console > .page-head {
+  display: none;
+}
+.admin-console :has(> .admin-kind) {
+  gap: 0;
+}
+.admin-console .admin-kind {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-color: color-mix(in srgb, var(--line) 80%, transparent);
+  padding: 16px 18px;
+  gap: 8px;
+}
+.admin-console .admin-kind + .admin-kind {
+  border-top: 0;
+}
+.admin-console :not(.admin-kind) + .admin-kind,
+.admin-console .admin-kind:first-child {
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+.admin-console .admin-kind:not(:has(+ .admin-kind)) {
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+  margin-bottom: 18px;
+}
+.admin-console :has(> .admin-kind) > .admin-intro {
+  margin-bottom: 14px;
+}
+.admin-kind > .row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 14px;
+}
+.admin-kind > .row > div {
+  min-width: 0;
+}
+.admin-kind h2 {
+  font-size: 0.98rem;
+  margin: 0 0 2px;
+}
+.admin-kind > .row > button {
+  flex: none;
+  min-height: 34px;
+  padding: 5px 12px;
+  background: transparent;
+  border: 1px solid var(--line);
+  box-shadow: none;
+  font-size: 0.86rem;
+}
+.admin-kind > .row > button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--soft) 80%, transparent);
+  transform: none;
+}
+.admin-kind > small:last-child {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.admin-status {
+  font-size: 0.68rem;
+  vertical-align: 2px;
+}
+
+/* ---------- Overview: calmer banner, chart and shortcuts ---------- */
+.overview .hero,
+.overview > .hero,
+section:has(> .launches) .hero {
+  min-height: 0;
+}
+.launches a,
+.launches button {
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+.launches a:hover,
+.launches button:hover {
+  background: color-mix(in srgb, var(--soft) 80%, transparent);
+  border-color: var(--line);
+  transform: none;
+}
+.launches :is(a, button) .right {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.launches :is(a, button):hover .right {
+  opacity: 1;
+}
+.overview .banner {
+  min-height: 0;
+  padding-top: 26px;
+  padding-bottom: 26px;
+}
+.overview .banner h1 {
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+}
+.admin-console .admin-body {
+  margin-top: 0;
+  padding-top: 0;
+}
+.admin-console .admin-nav {
+  margin-top: 0;
+  padding-top: 4px;
+}
+.admin-console .admin-nav {
+  top: calc(var(--header-h, 65px) + 24px);
+}
