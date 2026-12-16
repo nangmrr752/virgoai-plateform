@@ -135,8 +135,7 @@
   background: color-mix(in srgb, var(--calm-line) 70%, transparent);
   font-size: 0.88em;
 }
-.conversation:not(.area-Coder) .markdown table,
-.area-Coder .markdown table {
+.conversation .markdown table {
   border-collapse: collapse;
   margin: 12px 0;
   font-family: var(--font, system-ui, sans-serif);
@@ -262,203 +261,6 @@ small.composer-model {
   margin-bottom: 0;
 }
 
-/* ---------- Coder: a terminal ---------- */
-.area-Coder {
-  --term-bg: #0c1322;
-  --term-line: #1f2b44;
-  --term-ink: #d5deeb;
-  --term-dim: #7c8aa5;
-  --term-accent: #f1c674;
-  --term-ok: #7ee2a8;
-  --mono:
-    ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas,
-    monospace;
-}
-.area-Coder .thread {
-  background: var(--term-bg);
-  color: var(--term-ink);
-  font-family: var(--mono);
-}
-.area-Coder .thread > .tools {
-  margin: 0 0 4px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--term-line);
-}
-.area-Coder .thread > .tools button {
-  background: transparent;
-  border: 0;
-  color: var(--term-dim);
-}
-.area-Coder .thread > .tools button:hover:not(:disabled) {
-  background: #16213a;
-  color: var(--term-ink);
-  transform: none;
-}
-.term-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--term-dim);
-  font-family: var(--mono);
-  font-size: 0.8rem;
-}
-.term-title i {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #3a4660;
-}
-.term-title i:nth-child(1) {
-  background: #e0605a;
-}
-.term-title i:nth-child(2) {
-  background: #e5b74a;
-}
-.term-title i:nth-child(3) {
-  background: #5cc26f;
-}
-.term-title span {
-  margin-left: 8px;
-}
-.area-Coder .welcome h1 {
-  font-family: var(--mono);
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: var(--term-ink);
-}
-.area-Coder .welcome h1::before {
-  content: "✻ ";
-  color: var(--term-accent);
-}
-.area-Coder .welcome p {
-  color: var(--term-dim);
-  font-size: 0.9rem;
-}
-.area-Coder .welcome .module-icon {
-  display: none;
-}
-.area-Coder .turn > .bubble {
-  background: transparent;
-  border: 0;
-  border-left: 0;
-  padding: 4px 0;
-  color: #f3f6fb;
-  font-family: var(--mono);
-  font-size: 0.9rem;
-  box-shadow: none;
-}
-.area-Coder .turn > .bubble::before {
-  content: "› ";
-  color: var(--term-accent);
-  font-weight: 700;
-}
-.area-Coder .turn-ai .avatar {
-  display: none;
-}
-.area-Coder .turn-ai {
-  position: relative;
-  padding-left: 18px;
-}
-.area-Coder .turn-ai::before {
-  content: "●";
-  position: absolute;
-  left: 0;
-  top: 2px;
-  color: var(--term-ok);
-  font-size: 0.75rem;
-}
-.area-Coder .turn-body .markdown {
-  font-family: var(--mono);
-  font-size: 0.88rem;
-  line-height: 1.65;
-  color: var(--term-ink);
-}
-.area-Coder .turn-body .markdown :is(strong, b, h1, h2, h3, h4) {
-  color: #ffffff;
-}
-.area-Coder .markdown pre {
-  background: #111b2f;
-  border: 1px solid var(--term-line);
-  border-radius: 8px;
-  color: #dfe7f3;
-}
-.area-Coder .markdown :not(pre) > code {
-  color: var(--term-accent);
-  background: transparent;
-}
-.area-Coder .markdown :is(th, td) {
-  padding: 6px 12px;
-  border: 1px solid var(--term-line);
-  color: var(--term-ink);
-  background: transparent;
-}
-.area-Coder .markdown :is(div, figure):has(> table) {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  padding: 0;
-}
-.area-Coder .markdown .row button {
-  background: transparent;
-  color: var(--term-dim);
-  border: 1px solid var(--term-line);
-}
-.area-Coder .composer {
-  position: relative;
-  background: #0f182b;
-  border: 1px solid #2a3957;
-  border-radius: 10px;
-  box-shadow: none;
-  padding: 10px 10px 8px 30px;
-}
-.area-Coder .composer::before {
-  content: "›";
-  position: absolute;
-  left: 13px;
-  top: 12px;
-  color: var(--term-accent);
-  font-family: var(--mono);
-  font-weight: 700;
-}
-.area-Coder .composer:focus-within {
-  border-color: #46608f;
-}
-.area-Coder .composer textarea {
-  background: transparent;
-  color: #f3f6fb;
-  font-family: var(--mono);
-  font-size: 0.92rem;
-}
-.area-Coder .composer textarea::placeholder {
-  color: var(--term-dim);
-}
-.area-Coder .composer .attach {
-  border-color: #2a3957;
-  color: var(--term-dim);
-}
-.area-Coder .composer-hint {
-  color: var(--term-dim);
-  font-family: var(--mono);
-  font-size: 0.72rem;
-}
-.area-Coder .thread > .suggestions button {
-  border-color: var(--term-line);
-  color: var(--term-dim);
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  border-radius: 8px;
-}
-.area-Coder .thread > .suggestions button:hover:not(:disabled) {
-  background: #16213a;
-  color: var(--term-ink);
-}
-.area-Coder .steps {
-  color: var(--term-dim);
-}
-.area-Coder .threads {
-  border-right: 1px solid var(--line);
-}
-
 /* ---------- Security: lighter, less boxed ---------- */
 .security-console h1 {
   font-weight: 650;
@@ -545,15 +347,6 @@ small.composer-model {
 .composer .row > .composer-model {
   flex: 0 0 auto;
   width: auto;
-}
-.area-Coder .turn-ai {
-  display: block;
-}
-.area-Coder .thread > .tools > .term-title {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  font-size: 0.8rem;
 }
 .conversation .threads .primary {
   justify-content: flex-start;
@@ -702,24 +495,6 @@ section.security-console .sc-detail .tabs {
   min-height: 0;
 }
 
-/* Coder: a framed terminal on the light page, narrower workspace */
-.area-Coder.has-threads .desk {
-  grid-template-columns: 256px minmax(0, 1fr) minmax(300px, 340px);
-}
-.area-Coder .thread {
-  margin: 14px;
-  border-radius: 16px;
-  border: 1px solid #1c2740;
-  box-shadow: 0 10px 30px rgb(10 20 40 / 0.12);
-  min-height: 0;
-}
-.area-Coder .workbench {
-  background: transparent;
-}
-.area-Coder .composer .row {
-  justify-content: flex-start;
-}
-
 /* Security: fewer boxes, calmer empties, one-line filters */
 .security-console .sc-stats span,
 .security-console .sc-feed {
@@ -798,4 +573,567 @@ section.security-console .sc-detail .tabs {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+/* ---------- Build library (Studio, Bots, Agents, Knowledge) ---------- */
+/* One create button: the header's. The dashed tile only shows when empty. */
+:is(.build-grid, .agent-card-grid):has(> .build-card:not(.build-new))
+  > .build-new {
+  display: none;
+}
+.build-card {
+  box-shadow: none;
+  border-color: color-mix(in srgb, var(--line) 75%, transparent);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.build-card:not(.build-new):hover {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  box-shadow: 0 6px 20px rgb(20 30 50 / 0.07);
+  transform: none;
+}
+/* Quiet card actions: text buttons, the bin appears on hover */
+.build-card-actions {
+  gap: 4px;
+}
+.build-card-actions button,
+.build-card-actions button.primary {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.build-card-actions button.primary {
+  color: var(--accent);
+}
+.build-card-actions button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--soft) 80%, transparent);
+  color: var(--text);
+  transform: none;
+}
+@media (hover: hover) {
+  .build-card .build-remove {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .build-card:hover .build-remove,
+  .build-card:focus-within .build-remove {
+    opacity: 1;
+  }
+}
+.agent-meta span {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  font-weight: 500;
+}
+/* Agent detail: Configure beside the name, underline tabs */
+.agent-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-shadow: none;
+}
+.agent-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+.agent-configure {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.agent-detail > .row:has(> .crumb:only-child) {
+  margin-bottom: -4px;
+}
+.agent-detail .tabs {
+  gap: 4px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+}
+.agent-detail .tabs button,
+.agent-detail .tabs button[aria-pressed="true"],
+.agent-detail .tabs button[aria-selected="true"] {
+  margin-bottom: -1px;
+  padding: 7px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+.agent-detail .tabs button[aria-pressed="true"],
+.agent-detail .tabs button[aria-selected="true"],
+.agent-detail .tabs button[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+/* Run-a-workflow greeting on one line */
+.conversation:not(.area-Coder) .welcome h1 {
+  max-width: none;
+  text-wrap: balance;
+}
+
+/* Empty library: one centred invitation instead of a tile plus a note */
+.build-grid:not(:has(> .build-card:not(.build-new))),
+.agent-card-grid:has(> .agent-empty) {
+  display: flex;
+  justify-content: center;
+  padding: clamp(24px, 8vh, 80px) 0 0;
+}
+.build-grid:not(:has(> .build-card:not(.build-new))) > .build-new,
+.agent-card-grid > .agent-empty {
+  width: min(100%, 440px);
+  min-height: 220px;
+  border: 1px dashed color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 18px;
+  background: transparent;
+  box-shadow: none;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 32px;
+}
+.agent-card-grid > .agent-empty > * {
+  margin-inline: auto;
+}
+.build-grid:not(:has(> .build-card:not(.build-new))) + .build-empty {
+  display: none;
+}
+
+/* ---------- Coder: Claude Code-style session ---------- */
+.area-Coder {
+  --code-bg: #fafaf9;
+  --code-line: #e7e5e4;
+  --code-ink: #1c1917;
+  --mono:
+    ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas,
+    monospace;
+}
+[data-theme="dark"] .area-Coder {
+  --code-bg: #18181b;
+  --code-line: #2e2e33;
+  --code-ink: #ececee;
+}
+.area-Coder.has-threads .desk {
+  grid-template-columns: 256px minmax(0, 1fr) minmax(300px, 340px);
+}
+.area-Coder .thread,
+.area-Coder .threads {
+  background: var(--code-bg);
+}
+.area-Coder .threads {
+  border-right: 1px solid var(--code-line);
+}
+.area-Coder .threads .primary {
+  justify-content: flex-start;
+  background: transparent;
+  color: var(--code-ink);
+  border: 1px solid var(--code-line);
+  box-shadow: none;
+}
+.area-Coder .thread > .tools {
+  justify-content: flex-end;
+}
+.area-Coder .thread > .tools button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+.area-Coder .welcome h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--code-ink);
+}
+.area-Coder .welcome .module-icon {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: none;
+  color: #d39a2c;
+}
+/* Your prompt: a quiet bordered card, monospace like a command */
+.area-Coder .turn > .bubble {
+  align-self: stretch;
+  max-width: none;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--code-line);
+  border-left: 1px solid var(--code-line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--code-ink);
+  font-family: var(--mono);
+  font-size: 0.86rem;
+  box-shadow: none;
+}
+.area-Coder .turn > .bubble::before {
+  content: "> ";
+  color: #c2410c;
+  font-weight: 700;
+}
+/* Replies: plain text with a small status dot, no avatar box */
+.area-Coder .turn-ai {
+  display: block;
+  position: relative;
+  padding-left: 18px;
+}
+.area-Coder .turn-ai .avatar {
+  display: none;
+}
+.area-Coder .turn-ai::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+.area-Coder .turn-body .markdown {
+  font-size: 0.94rem;
+  line-height: 1.65;
+  color: var(--code-ink);
+}
+.area-Coder .markdown pre {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--code-line);
+  border-radius: 10px;
+  background: #1c1c1f;
+  color: #e7e7ea;
+  font-size: 0.84rem;
+  box-shadow: none;
+}
+.area-Coder .markdown :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--code-line) 70%, transparent);
+  font-size: 0.86em;
+}
+.area-Coder .markdown :is(th, td) {
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--code-line);
+  text-align: left;
+}
+.area-Coder .markdown :is(div, figure):has(> table) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.area-Coder .steps {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+.area-Coder .composer {
+  background: var(--surface);
+  border: 1px solid var(--code-line);
+  border-radius: 16px;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 0.05);
+  padding: 12px 12px 10px 14px;
+}
+.area-Coder .composer textarea {
+  font-size: 0.95rem;
+}
+.area-Coder .thread > .suggestions button {
+  border-radius: 10px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+.area-Coder .composer-hint {
+  font-size: 0.74rem;
+}
+.area-Coder .workbench {
+  background: var(--code-bg);
+  border-left: 1px solid var(--code-line);
+}
+
+/* ---------- Security: neutral, list-first console ---------- */
+.security-console {
+  --sc-line: color-mix(in srgb, currentColor 9%, transparent);
+  --sc-hover: color-mix(in srgb, currentColor 4%, transparent);
+}
+.security-console .sc-pane {
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.11);
+}
+[data-theme="dark"] .security-console .sc-pane {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+.sc-list {
+  gap: 0;
+}
+.sc-group {
+  margin: 0 0 6px;
+}
+.sc-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.sc-group > summary::-webkit-details-marker {
+  display: none;
+}
+.sc-group > summary:hover {
+  background: var(--sc-hover);
+}
+.sc-group > summary small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.sc-group > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+.sc-group:not([open]) > summary::after {
+  transform: rotate(-45deg);
+}
+.sc-dot {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid #8a8f98;
+}
+.sc-dot.open {
+  border-color: #d97706;
+}
+.sc-dot.awaiting_approval {
+  border-color: #7c3aed;
+  border-style: dashed;
+}
+.sc-dot.triaged {
+  border-color: #2563eb;
+  background: color-mix(in srgb, #2563eb 35%, transparent);
+}
+.sc-dot.resolved {
+  border-color: #16a34a;
+  background: #16a34a;
+}
+.sc-dot.closed {
+  border-color: #8a8f98;
+  background: #8a8f98;
+}
+
+/* One-line rows */
+.security-console .sc-row {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  font-weight: 400;
+  transition: background 0.1s;
+}
+.security-console .sc-row:hover {
+  background: var(--sc-hover);
+  transform: none;
+}
+.security-console .sc-row.selected {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.sc-id {
+  color: var(--muted);
+  font-size: 0.76rem;
+  background: none;
+  padding: 0;
+}
+.sc-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+.sc-tag {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 8px;
+  border: 1px solid var(--sc-line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+.sc-time {
+  min-width: 52px;
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+/* Signal-bar severity: 1 to 4 bars filled */
+.sc-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 12px;
+}
+.sc-bars i {
+  width: 2.5px;
+  border-radius: 1px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.sc-bars i:nth-child(1) {
+  height: 4px;
+}
+.sc-bars i:nth-child(2) {
+  height: 6.5px;
+}
+.sc-bars i:nth-child(3) {
+  height: 9px;
+}
+.sc-bars i:nth-child(4) {
+  height: 12px;
+}
+.sc-bars.info i:nth-child(-n + 1),
+.sc-bars.low i:nth-child(-n + 1) {
+  background: #6b7280;
+}
+.sc-bars.medium i:nth-child(-n + 2) {
+  background: #b45309;
+}
+.sc-bars.high i:nth-child(-n + 3) {
+  background: #ea580c;
+}
+.sc-bars.critical i {
+  background: #dc2626;
+}
+.sc-bars.low i:nth-child(1) {
+  background: #2563eb;
+}
+
+/* Detail: eyebrow, title, property list */
+.sc-eyebrow {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.sc-eyebrow code {
+  background: none;
+  padding: 0;
+  color: inherit;
+}
+.security-console .sc-detail-head h2 {
+  margin: 2px 0 12px;
+  font-size: 1.3rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.sc-props {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 7px 12px;
+  margin: 0 0 14px;
+  font-size: 0.86rem;
+}
+.sc-props dt {
+  color: var(--muted);
+}
+.sc-props dd {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--text);
+  text-transform: none;
+}
+.sc-sev-text {
+  text-transform: capitalize;
+}
+.security-console .sc-detail-head {
+  border-bottom: 0;
+}
+.security-console .security-triage {
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  box-shadow: none;
+}
+.security-console .security-triage h4 {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.security-console .sc-timeline li {
+  border-color: var(--sc-line);
+}
+@media (max-width: 560px) {
+  .security-console .sc-row {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+  }
+  .security-console .sc-row .sc-id,
+  .security-console .sc-row .sc-tag {
+    display: none;
+  }
+  .sc-props {
+    grid-template-columns: 100px minmax(0, 1fr);
+  }
+}
+/* List-first: give incident titles room */
+@media (min-width: 1281px) {
+  .security-console .sc-body {
+    grid-template-columns: minmax(380px, 1fr) minmax(0, 1.25fr);
+  }
+  .security-console.assist-open .sc-body,
+  .assist-open .security-console .sc-body,
+  .security-console .assist-open .sc-body {
+    grid-template-columns: minmax(360px, 1fr) minmax(0, 1.15fr) minmax(
+        300px,
+        0.8fr
+      );
+  }
+}
+.security-console .sc-detail-head h2 {
+  max-width: none;
+  text-wrap: pretty;
+}
+[data-theme="dark"] .area-Coder .composer,
+[data-theme="dark"] .area-Coder .turn > .bubble,
+[data-theme="dark"] .area-Coder .workbench .lab,
+[data-theme="dark"] .area-Coder .threads :is(input, .primary) {
+  background: #1f1f23;
+  border-color: var(--code-line);
 }

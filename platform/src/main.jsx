@@ -1093,14 +1093,6 @@ function Workspace({ page, user, org, fail }) {
                 <ArrowLeft /> {page}
               </button>
             )}
-            {page === "Coder" && (
-              <span className="term-title" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-                <span>virgo-coder — {org.models.Coder || org.models.Chat}</span>
-              </span>
-            )}
             <button
               disabled={!!active || talking}
               className="right"
@@ -1498,11 +1490,9 @@ function Workspace({ page, user, org, fail }) {
                   ))}
                 </select>
               ) : (
-                page !== "Coder" && (
-                  <small className="composer-model right">
-                    {org.models[page] || org.models.Chat}
-                  </small>
-                )
+                <small className="composer-model right">
+                  {org.models[page] || org.models.Chat}
+                </small>
               )}
               {active && !talking ? (
                 <button

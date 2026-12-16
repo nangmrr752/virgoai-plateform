@@ -1,5 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { Activity, RefreshCw, ShieldAlert, CheckCircle2, Clock3, RadioTower, BrainCircuit, BadgeCheck, Search, Sparkles, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import {
+  Activity,
+  RefreshCw,
+  ShieldAlert,
+  CheckCircle2,
+  Clock3,
+  RadioTower,
+  BrainCircuit,
+  BadgeCheck,
+  Search,
+  Sparkles,
+  PanelRightClose,
+  PanelRightOpen,
+  X,
+} from "lucide-react";
 import "./security.css";
 import "./security-console.css";
 
@@ -26,7 +40,9 @@ function ago(value) {
 export function SecurityDashboard({ user, fail, api, assistant }) {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("triage");
-  const [assist, setAssist] = useState(() => matchMedia("(min-width: 1600px)").matches);
+  const [assist, setAssist] = useState(
+    () => matchMedia("(min-width: 1600px)").matches,
+  );
   const [dashboard, setDashboard] = useState(null);
   const [incidents, setIncidents] = useState([]);
   const [filter, setFilter] = useState("");
@@ -42,12 +58,17 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
     try {
       const [stats, list] = await Promise.all([
         api("security/dashboard"),
-        api("security/incidents" + (filter ? "?status=" + encodeURIComponent(filter) : "")),
+        api(
+          "security/incidents" +
+            (filter ? "?status=" + encodeURIComponent(filter) : ""),
+        ),
       ]);
       setDashboard(stats);
       setIncidents(list);
       if (selected) {
-        const fresh = list.find((incident) => Number(incident.id) === Number(selected.id));
+        const fresh = list.find(
+          (incident) => Number(incident.id) === Number(selected.id),
+        );
         if (fresh) setSelected(fresh);
       }
     } catch (error) {
@@ -74,10 +95,20 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
     setNotice("");
     try {
       const result = await api("security/ingest", {});
-      setNotice(result.skipped ? "A feed sync is already running or no feeds are configured." : "Sync complete: " + result.newEvents + " new events from " + result.recordsRead + " records.");
+      setNotice(
+        result.skipped
+          ? "A feed sync is already running or no feeds are configured."
+          : "Sync complete: " +
+              result.newEvents +
+              " new events from " +
+              result.recordsRead +
+              " records.",
+      );
       await reload();
       if (selected) {
-        const fresh = incidents.find((item) => Number(item.id) === Number(selected.id));
+        const fresh = incidents.find(
+          (item) => Number(item.id) === Number(selected.id),
+        );
         if (fresh) await openIncident(fresh);
       }
     } catch (error) {
@@ -92,24 +123,37 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
     setTriageBusy(true);
     setNotice("");
     try {
-      const result = await api("security/incidents/" + selected.id + "/triage", {});
-      setNotice("AI triage generated. Review the recommendation before approving it.");
-      setDetail((current) => current ? {
-        ...current,
-        incident: { ...current.incident, status: "awaiting_approval", summary: result.summary },
-        triage: [
-          {
-            id: result.id,
-            summary: result.summary,
-            root_cause: result.root_cause,
-            recommendation: result.recommendation,
-            confidence: result.confidence,
-            evidence: result.evidence,
-            status: result.status,
-          },
-          ...(current.triage || []),
-        ],
-      } : current);
+      const result = await api(
+        "security/incidents/" + selected.id + "/triage",
+        {},
+      );
+      setNotice(
+        "AI triage generated. Review the recommendation before approving it.",
+      );
+      setDetail((current) =>
+        current
+          ? {
+              ...current,
+              incident: {
+                ...current.incident,
+                status: "awaiting_approval",
+                summary: result.summary,
+              },
+              triage: [
+                {
+                  id: result.id,
+                  summary: result.summary,
+                  root_cause: result.root_cause,
+                  recommendation: result.recommendation,
+                  confidence: result.confidence,
+                  evidence: result.evidence,
+                  status: result.status,
+                },
+                ...(current.triage || []),
+              ],
+            }
+          : current,
+      );
       await reload();
     } catch (error) {
       fail(error);
@@ -120,7 +164,9 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
 
   async function decide(triageId, decision) {
     try {
-      const result = await api("security/triage/" + triageId + "/decision", { decision });
+      const result = await api("security/triage/" + triageId + "/decision", {
+        decision,
+      });
       setNotice(
         decision === "approved"
           ? "Recommendation approved. No remediation was executed."
@@ -166,9 +212,20 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
         <div className="sc-title">
           <h1>Security Operations</h1>
           <div className="sc-stats" aria-label="Summary">
-            <span><Activity /> <strong>{dashboard ? openCount : "…"}</strong> active</span>
-            <span className={criticalCount ? "hot" : ""}><ShieldAlert /> <strong>{dashboard ? criticalCount : "…"}</strong> high or critical</span>
-            <span><Clock3 /> <strong>{dashboard ? (dashboard.latest || []).length : "…"}</strong> recent events</span>
+            <span>
+              <Activity /> <strong>{dashboard ? openCount : "…"}</strong> active
+            </span>
+            <span className={criticalCount ? "hot" : ""}>
+              <ShieldAlert /> <strong>{dashboard ? criticalCount : "…"}</strong>{" "}
+              high or critical
+            </span>
+            <span>
+              <Clock3 />{" "}
+              <strong>
+                {dashboard ? (dashboard.latest || []).length : "…"}
+              </strong>{" "}
+              recent events
+            </span>
           </div>
         </div>
         <div className="sc-feeds" aria-label="Feed health">
@@ -178,8 +235,13 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
               key={feed.source}
               className={"sc-feed " + feed.status}
               title={
-                (feed.last_success ? "Last success " + new Date(feed.last_success).toLocaleString() : "No successful sync yet") +
-                (feed.new_events != null ? " · " + feed.new_events + " new" : "") +
+                (feed.last_success
+                  ? "Last success " +
+                    new Date(feed.last_success).toLocaleString()
+                  : "No successful sync yet") +
+                (feed.new_events != null
+                  ? " · " + feed.new_events + " new"
+                  : "") +
                 (feed.error ? " · " + feed.error : "")
               }
             >
@@ -187,18 +249,31 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
             </span>
           ))}
           {dashboard && !feeds.length && (
-            <span className="sc-feed none" title="Set KUBE_EVENTS_URL and/or ELASTIC_LOGS_URL to private HTTPS read-only endpoints.">
+            <span
+              className="sc-feed none"
+              title="Set KUBE_EVENTS_URL and/or ELASTIC_LOGS_URL to private HTTPS read-only endpoints."
+            >
               <i /> No feeds configured
             </span>
           )}
         </div>
         <div className="row sc-actions">
           {isAdmin && (
-            <button onClick={syncFeeds} disabled={busy} aria-busy={busy || undefined} aria-label="Sync feeds">
-              <RefreshCw /> <span className="sc-label">{busy ? "Syncing…" : "Sync feeds"}</span>
+            <button
+              onClick={syncFeeds}
+              disabled={busy}
+              aria-busy={busy || undefined}
+              aria-label="Sync feeds"
+            >
+              <RefreshCw />{" "}
+              <span className="sc-label">
+                {busy ? "Syncing…" : "Sync feeds"}
+              </span>
             </button>
           )}
-          <button onClick={reload} aria-label="Refresh"><RefreshCw /></button>
+          <button onClick={reload} aria-label="Refresh">
+            <RefreshCw />
+          </button>
           {assistant && (
             <button
               className={assist ? "sc-assist-toggle on" : "sc-assist-toggle"}
@@ -206,7 +281,8 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
               aria-label="Assistant"
               onClick={() => setAssist(!assist)}
             >
-              {assist ? <PanelRightClose /> : <PanelRightOpen />} <span className="sc-label">Assistant</span>
+              {assist ? <PanelRightClose /> : <PanelRightOpen />}{" "}
+              <span className="sc-label">Assistant</span>
             </button>
           )}
         </div>
@@ -215,7 +291,9 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
       {notice && (
         <div className="security-notice" role="status">
           {notice}
-          <button aria-label="Dismiss" onClick={() => setNotice("")}><X /></button>
+          <button aria-label="Dismiss" onClick={() => setNotice("")}>
+            <X />
+          </button>
         </div>
       )}
 
@@ -223,35 +301,97 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
         <div className="sc-pane sc-queue">
           <label className="sc-search">
             <Search />
-            <input type="search" placeholder="Search incidents" aria-label="Search incidents" value={query} onChange={(event) => setQuery(event.target.value)} />
+            <input
+              type="search"
+              placeholder="Search incidents"
+              aria-label="Search incidents"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
           </label>
-          <div className="sc-chips" role="group" aria-label="Filter incidents by status">
+          <div
+            className="sc-chips"
+            role="group"
+            aria-label="Filter incidents by status"
+          >
             {statuses.map(([value, name]) => (
-              <button key={value || "all"} aria-pressed={filter === value} onClick={() => setFilter(value)}>{name}</button>
+              <button
+                key={value || "all"}
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+              >
+                {name}
+              </button>
             ))}
           </div>
           <div className="sc-list">
-            {shown.map((incident) => (
-              <button
-                key={incident.id}
-                data-severity={incident.severity}
-                className={"sc-incident" + (Number(selected?.id) === Number(incident.id) ? " selected" : "")}
-                aria-current={Number(selected?.id) === Number(incident.id) || undefined}
-                onClick={() => { setTab("triage"); openIncident(incident); }}
-              >
-                <span className="sc-incident-top">
-                  <span className={"sev " + incident.severity}>{incident.severity}</span>
-                  <small>#{incident.id}</small>
-                  <small className="right">{ago(incident.last_seen)}</small>
-                </span>
-                <strong>{incident.title}</strong>
-                <small>{incident.source} · {incident.occurrence_count} events · {label(incident.status)}</small>
-              </button>
-            ))}
+            {[
+              ...statuses.slice(1),
+              ...[...new Set(shown.map((i) => i.status))]
+                .filter((v) => !statuses.some(([k]) => k === v))
+                .map((v) => [v, label(v)]),
+            ]
+              .map(([value, name]) => [
+                value,
+                name,
+                shown.filter((i) => i.status === value),
+              ])
+              .filter(([, , rows]) => rows.length)
+              .map(([value, name, rows]) => (
+                <details className="sc-group" key={value} open>
+                  <summary>
+                    <span className={"sc-dot " + value} aria-hidden="true" />
+                    {name}
+                    <small>{rows.length}</small>
+                  </summary>
+                  {rows.map((incident) => (
+                    <button
+                      key={incident.id}
+                      data-severity={incident.severity}
+                      className={
+                        "sc-incident sc-row" +
+                        (Number(selected?.id) === Number(incident.id)
+                          ? " selected"
+                          : "")
+                      }
+                      aria-current={
+                        Number(selected?.id) === Number(incident.id) ||
+                        undefined
+                      }
+                      title={incident.title}
+                      onClick={() => {
+                        setTab("triage");
+                        openIncident(incident);
+                      }}
+                    >
+                      <span
+                        className={"sc-bars " + incident.severity}
+                        role="img"
+                        aria-label={incident.severity + " severity"}
+                      >
+                        <i />
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <code className="sc-id">#{incident.id}</code>
+                      <span className="sc-row-title">{incident.title}</span>
+                      <span className="sc-tag">{incident.source}</span>
+                      <small className="sc-time">
+                        {ago(incident.last_seen)}
+                      </small>
+                    </button>
+                  ))}
+                </details>
+              ))}
             {!shown.length && (
               <div className="security-empty">
                 <CheckCircle2 />
-                <strong>{incidents.length ? "No matching incidents" : "No incidents in this view"}</strong>
+                <strong>
+                  {incidents.length
+                    ? "No matching incidents"
+                    : "No incidents in this view"}
+                </strong>
                 <small>
                   {incidents.length
                     ? "Try another search or status."
@@ -269,53 +409,123 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
             <div className="security-empty sc-placeholder">
               <ShieldAlert />
               <strong>Select an incident</strong>
-              <small>Review its evidence, generate AI triage and record an approval decision.</small>
+              <small>
+                Review its evidence, generate AI triage and record an approval
+                decision.
+              </small>
             </div>
           )}
-          {selected && !detail && <p className="muted sc-loading">Loading incident evidence…</p>}
+          {selected && !detail && (
+            <p className="muted sc-loading">Loading incident evidence…</p>
+          )}
           {selected && detail && (
             <>
               <div className="sc-detail-head">
-                <div className="row wrap">
-                  <span className={"sev " + detail.incident.severity}>{detail.incident.severity}</span>
-                  <span className={"security-status " + detail.incident.status}>{label(detail.incident.status)}</span>
-                  <small>Incident #{detail.incident.id}</small>
-                </div>
+                <small className="sc-eyebrow">
+                  <code>#{detail.incident.id}</code> ·{" "}
+                  {ago(detail.incident.last_seen)}
+                </small>
                 <h2>{detail.incident.title}</h2>
-                <div className="security-meta">
-                  <span>{detail.incident.source}</span>
-                  <span>{detail.incident.occurrence_count} linked events</span>
-                  <span>Last seen {new Date(detail.incident.last_seen).toLocaleString()}</span>
-                </div>
+                <dl className="sc-props">
+                  <dt>Status</dt>
+                  <dd>
+                    <span
+                      className={"sc-dot " + detail.incident.status}
+                      aria-hidden="true"
+                    />{" "}
+                    {label(detail.incident.status)}
+                  </dd>
+                  <dt>Severity</dt>
+                  <dd>
+                    <span
+                      className={"sc-bars " + detail.incident.severity}
+                      aria-hidden="true"
+                    >
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                    </span>{" "}
+                    <span className="sc-sev-text">
+                      {detail.incident.severity}
+                    </span>
+                  </dd>
+                  <dt>Source</dt>
+                  <dd>{detail.incident.source}</dd>
+                  <dt>Linked events</dt>
+                  <dd>{detail.incident.occurrence_count}</dd>
+                  <dt>Last seen</dt>
+                  <dd>
+                    {new Date(detail.incident.last_seen).toLocaleString()}
+                  </dd>
+                </dl>
                 <div className="row wrap sc-detail-actions">
-                  <button className="primary" onClick={triage} disabled={triageBusy || ["resolved", "closed"].includes(detail.incident.status)} aria-busy={triageBusy || undefined}>
-                    <BrainCircuit /> {triageBusy ? "Analyzing…" : "Generate AI triage"}
+                  <button
+                    className="primary"
+                    onClick={triage}
+                    disabled={
+                      triageBusy ||
+                      ["resolved", "closed"].includes(detail.incident.status)
+                    }
+                    aria-busy={triageBusy || undefined}
+                  >
+                    <BrainCircuit />{" "}
+                    {triageBusy ? "Analyzing…" : "Generate AI triage"}
                   </button>
                   {isAdmin && (
                     <div className="row right">
-                      <button onClick={() => setStatus("resolved")}>Resolve</button>
+                      <button onClick={() => setStatus("resolved")}>
+                        Resolve
+                      </button>
                       <button onClick={() => setStatus("open")}>Reopen</button>
                     </div>
                   )}
                 </div>
                 <nav className="tabs" aria-label="Incident views">
-                  <button aria-pressed={tab === "triage"} onClick={() => setTab("triage")}>Triage ({detail.triage?.length || 0})</button>
-                  <button aria-pressed={tab === "evidence"} onClick={() => setTab("evidence")}>Evidence ({detail.events?.length || 0})</button>
+                  <button
+                    aria-pressed={tab === "triage"}
+                    onClick={() => setTab("triage")}
+                  >
+                    Triage ({detail.triage?.length || 0})
+                  </button>
+                  <button
+                    aria-pressed={tab === "evidence"}
+                    onClick={() => setTab("evidence")}
+                  >
+                    Evidence ({detail.events?.length || 0})
+                  </button>
                 </nav>
               </div>
 
               {tab === "triage" && (
                 <div className="stack sc-tab">
-                  <p className="sc-summary">{detail.incident.summary || "No AI summary generated yet."}</p>
+                  <p className="sc-summary">
+                    {detail.incident.summary || "No AI summary generated yet."}
+                  </p>
                   {(detail.triage || []).map((triage) => {
-                    const confidence = Math.round(Number(triage.confidence || 0) * 100);
+                    const confidence = Math.round(
+                      Number(triage.confidence || 0) * 100,
+                    );
                     return (
                       <article className="security-triage" key={triage.id}>
                         <div className="row wrap">
-                          <strong><Sparkles /> Triage #{triage.id}</strong>
-                          <span className={"security-status " + triage.status}>{label(triage.status)}</span>
-                          <span className="sc-confidence right" title={"Confidence " + confidence + "%"}>
-                            <meter min="0" max="100" value={confidence} aria-label="Confidence" /> {confidence}%
+                          <strong>
+                            <Sparkles /> Triage #{triage.id}
+                          </strong>
+                          <span className={"security-status " + triage.status}>
+                            {label(triage.status)}
+                          </span>
+                          <span
+                            className="sc-confidence right"
+                            title={"Confidence " + confidence + "%"}
+                          >
+                            <meter
+                              min="0"
+                              max="100"
+                              value={confidence}
+                              aria-label="Confidence"
+                            />{" "}
+                            {confidence}%
                           </span>
                         </div>
                         <h4>Summary</h4>
@@ -324,18 +534,40 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
                         <p>{triage.root_cause}</p>
                         <h4>Recommended next steps</h4>
                         <p>{triage.recommendation}</p>
-                        <small>Evidence event IDs: {(triage.evidence || []).join(", ") || "No event IDs cited"}</small>
+                        <small>
+                          Evidence event IDs:{" "}
+                          {(triage.evidence || []).join(", ") ||
+                            "No event IDs cited"}
+                        </small>
                         {isAdmin && triage.status === "pending_approval" && (
                           <div className="row wrap">
-                            <button className="primary" onClick={() => decide(triage.id, "approved")}><BadgeCheck /> Approve recommendation</button>
-                            <button onClick={() => decide(triage.id, "rejected")}>Reject</button>
+                            <button
+                              className="primary"
+                              onClick={() => decide(triage.id, "approved")}
+                            >
+                              <BadgeCheck /> Approve recommendation
+                            </button>
+                            <button
+                              onClick={() => decide(triage.id, "rejected")}
+                            >
+                              Reject
+                            </button>
                           </div>
                         )}
-                        {triage.status === "approved" && <small className="security-approved">Approved by an administrator. This approval does not execute a remediation.</small>}
+                        {triage.status === "approved" && (
+                          <small className="security-approved">
+                            Approved by an administrator. This approval does not
+                            execute a remediation.
+                          </small>
+                        )}
                       </article>
                     );
                   })}
-                  {!detail.triage?.length && <small className="muted">No AI triage has been generated for this incident.</small>}
+                  {!detail.triage?.length && (
+                    <small className="muted">
+                      No AI triage has been generated for this incident.
+                    </small>
+                  )}
                 </div>
               )}
 
@@ -344,28 +576,54 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
                   {(detail.events || []).map((item) => (
                     <li key={item.id} data-severity={item.severity}>
                       <div className="row wrap">
-                        <strong>Event #{item.id} · {item.category}</strong>
-                        <span className={"sev " + item.severity}>{item.severity}</span>
-                        <small className="right">{item.occurred_at ? new Date(item.occurred_at).toLocaleString() : "Timestamp unavailable"}</small>
+                        <strong>
+                          Event #{item.id} · {item.category}
+                        </strong>
+                        <span className={"sev " + item.severity}>
+                          {item.severity}
+                        </span>
+                        <small className="right">
+                          {item.occurred_at
+                            ? new Date(item.occurred_at).toLocaleString()
+                            : "Timestamp unavailable"}
+                        </small>
                       </div>
                       <p>{item.message}</p>
-                      {!!Object.keys(item.resource || {}).length && <code>{JSON.stringify(item.resource)}</code>}
+                      {!!Object.keys(item.resource || {}).length && (
+                        <code>{JSON.stringify(item.resource)}</code>
+                      )}
                     </li>
                   ))}
-                  {!detail.events?.length && <small className="muted">No linked events.</small>}
+                  {!detail.events?.length && (
+                    <small className="muted">No linked events.</small>
+                  )}
                 </ol>
               )}
-              <small className="security-safety-note">AI triage is advisory. Approval is recorded for governance only; no production remediation is executed by this workflow.</small>
+              <small className="security-safety-note">
+                AI triage is advisory. Approval is recorded for governance only;
+                no production remediation is executed by this workflow.
+              </small>
             </>
           )}
         </div>
 
         {assistant && (
-          <div className="sc-pane sc-assistant" role="complementary" aria-label="Ask Virgo Security" hidden={!assist}>
+          <div
+            className="sc-pane sc-assistant"
+            role="complementary"
+            aria-label="Ask Virgo Security"
+            hidden={!assist}
+          >
             <div className="row sc-assistant-head">
               <Sparkles />
               <strong>Ask Virgo Security</strong>
-              <button className="right" aria-label="Close assistant" onClick={() => setAssist(false)}><X /></button>
+              <button
+                className="right"
+                aria-label="Close assistant"
+                onClick={() => setAssist(false)}
+              >
+                <X />
+              </button>
             </div>
             {assistant}
           </div>
