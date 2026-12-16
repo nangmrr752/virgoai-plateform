@@ -23,7 +23,7 @@ with sync_playwright() as pw:
         for module in ('Overview', 'Admin', 'Chat', 'Coder', 'Security', 'Studio', 'Bots', 'Agents', 'Knowledge'):
             if width <= 760:
                 page.click('[aria-label="Open menu"]')
-            page.locator('aside').get_by_text(module, exact=True).click()
+            page.locator("aside").get_by_role("button", name=module, exact=True).click()
             page.wait_for_selector('header strong:text-is("'+module+'")')
             if module == "Admin":
                 page.get_by_role("button",name="People", exact=True).click()
@@ -64,7 +64,7 @@ with sync_playwright() as pw:
             if module == 'Chat':
                 assert page.locator('.composer').bounding_box()['y'] < 750
         print(width, 'passed')
-    page.locator('aside').get_by_text('Coder', exact=True).click()
+    page.locator('aside').get_by_role("button", name="Coder", exact=True).click()
     page.get_by_role("button", name="Test runner", exact=True).click()
     page.get_by_text('JavaScript test runner',exact=True).click()
     page.get_by_text('Run tests',exact=True).click()
@@ -85,7 +85,7 @@ with sync_playwright() as pw:
         print("Executor screenshots passed")
     import io
     import zipfile
-    page.locator('aside').get_by_text('Chat', exact=True).click()
+    page.locator("aside").get_by_role("button", name="Chat", exact=True).click()
     attachment = page.locator('.composer input[type=file]')
     draft = page.locator('.composer textarea')
     doc = io.BytesIO()
