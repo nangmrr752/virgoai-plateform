@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
   Wrench,
   Sparkles,
+  ArrowLeft,
   Search,
   FileText,
   PanelLeft,
@@ -44,11 +45,13 @@ import {
   Trash2,
 } from "lucide-react";
 import { ThreadList, Suggestions, Steps, Typing } from "./chatui.jsx";
+import { Library, Sheet } from "./build.jsx";
 import "./style.css";
 import "./refresh.css";
 import "./polish.css";
 import "./layout.css";
 import "./chat.css";
+import "./build.css";
 const icons = {
   Overview: LayoutDashboard,
   Chat: MessagesSquare,
@@ -418,6 +421,7 @@ function Workspace({ page, user, org, fail }) {
   const [search, filter] = useState("");
   const [graph, canvas] = useState(null);
   const [automating, automate] = useState(false);
+  const [home, goHome] = useState(page === "Studio" || page === "Bots");
   const [trace, progress] = useState([]);
   const [live, setLive] = useState([]);
   const [result, outcome] = useState("");
@@ -566,6 +570,30 @@ function Workspace({ page, user, org, fail }) {
       run(null);
     }
   }
+  const createForm = (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            const f = e.currentTarget;
+            api("library", { kind, ...form(e) })
+              .then(() => {
+                f.reset();
+                creating(false);
+                filter("");
+                load();
+              })
+              .catch(fail);
+          }}
+        >
+          <input required name="title" placeholder="Title" defaultValue={create.title ? create.title+" (copy)" : ""} />
+          <LibraryEditor kind={kind} fail={fail} initial={create.body ? (create.body.startsWith("virgo-flow:1\n") ? JSON.parse(create.body.slice(13)) : create.body.split(/\r?\n---\r?\n/).map(prompt=>({prompt,when:"",otherwise:""}))) : undefined} />{" "}
+          <button className="primary">
+            {kind === "Studio"
+              ? "Save private workflow"
+              : "Publish to audience"}
+          </button>
+        </form>
+  );
   const manager = kind==="Studio" && automating ? <><button onClick={()=>automate(false)}>Back to workflows</button><Automation items={items} api={api} fail={fail}/></> : (
     <div className="stack">
       {kind==="Studio" && !create && <button className="primary" onClick={()=>canvas(true)}><Workflow/>Advanced canvas</button>}
@@ -682,32 +710,96 @@ function Workspace({ page, user, org, fail }) {
         !items.some((x) =>
           x.title.toLowerCase().includes(search.toLowerCase()),
         ) && <p>{items.length ? "No matching titles." : "No entries yet."}</p>}
-      {canWrite && create && (
-        <form
-          className="stack"
-          onSubmit={(e) => {
-            const f = e.currentTarget;
-            api("library", { kind, ...form(e) })
-              .then(() => {
-                f.reset();
-                creating(false);
-                filter("");
-                load();
-              })
-              .catch(fail);
-          }}
-        >
-          <input required name="title" placeholder="Title" defaultValue={create.title ? create.title+" (copy)" : ""} />
-          <LibraryEditor kind={kind} fail={fail} initial={create.body ? (create.body.startsWith("virgo-flow:1\n") ? JSON.parse(create.body.slice(13)) : create.body.split(/\r?\n---\r?\n/).map(prompt=>({prompt,when:"",otherwise:""}))) : undefined} />{" "}
-          <button className="primary">
-            {kind === "Studio"
-              ? "Save private workflow"
-              : "Publish to audience"}
-          </button>
-        </form>
-      )}
+      {canWrite && create && createForm}
     </div>
   );
+  const libraryPage = page === "Studio" || page === "Bots" || page === "Knowledge";
+  const graphView = graph && (
+    <Graph
+      item={graph === true ? null : graph}
+      api={api}
+      close={() => canvas(null)}
+      saved={() => {
+        canvas(null);
+        filter("");
+        load();
+      }}
+    />
+  );
+  if (libraryPage && (home || page === "Knowledge")) {
+    if (kind === "Studio" && automating)
+      return (
+        <section className="build">
+          <div className="page-head build-head">
+            <button className="crumb" onClick={() => automate(false)}>
+              <ArrowLeft /> Studio
+            </button>
+            <h1>Automations</h1>
+          </div>
+          <div className="card">
+            <Automation items={items} api={api} fail={fail} />
+          </div>
+        </section>
+      );
+    return (
+      <>
+        <Library
+          kind={kind}
+          Icon={Icon}
+          items={items}
+          user={user}
+          canWrite={canWrite}
+          graphPrefix={graphPrefix}
+          busy={!!active}
+          indexStatus={indexStatus}
+          semantic={org.semantic}
+          onCreate={() => creating(true)}
+          onCanvas={kind === "Studio" ? (x) => canvas(x) : null}
+          onAutomations={kind === "Studio" ? () => automate(true) : null}
+          onRun={(x) => {
+            choose(String(x.id));
+            reset();
+            goHome(false);
+          }}
+          onCopy={(x) => creating(x)}
+          onRemove={(x) =>
+            confirm("Remove " + x.title + "?") &&
+            api("library", { id: x.id, kind })
+              .then(() => {
+                choose("");
+                load();
+              })
+              .catch(fail)
+          }
+          onIndex={(x) =>
+            api("library/index", { id: x.id })
+              .then((r) =>
+                indexed((v) => ({ ...v, [x.id]: r.count + " passages indexed" })),
+              )
+              .catch(fail)
+          }
+        />
+        {graphView}
+        {canWrite && create && (
+          <Sheet
+            wide
+            title={
+              create.title
+                ? "Edit a copy of " + create.title
+                : kind === "Studio"
+                  ? "New workflow"
+                  : kind === "Bots"
+                    ? "New bot"
+                    : "Add document"
+            }
+            close={() => creating(false)}
+          >
+            {createForm}
+          </Sheet>
+        )}
+      </>
+    );
+  }
   if (page === "Knowledge")
     return (
       <section className="stack">
@@ -761,6 +853,19 @@ function Workspace({ page, user, org, fail }) {
         )}
         <div className={"thread" + (empty ? " is-empty" : "")}>
           <div className="row tools">
+            {(page === "Studio" || page === "Bots") && (
+              <button
+                className="crumb"
+                disabled={!!active || talking}
+                onClick={() => {
+                  goHome(true);
+                  open("");
+                  load();
+                }}
+              >
+                <ArrowLeft /> {page}
+              </button>
+            )}
             {page === "Chat" ? (
               <select
                 aria-label="Chat model"

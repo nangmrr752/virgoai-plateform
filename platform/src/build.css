@@ -1,0 +1,375 @@
+/*
+ * Build area: library homes for Studio, Bots and Knowledge, plus Agents cards.
+ */
+.build {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.build-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px 20px;
+  align-items: center;
+}
+.build-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.build-title p {
+  margin-top: 2px;
+}
+.build-badge {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #16396e, #2454b8);
+  color: #f1c674;
+  box-shadow: var(--shadow-sm);
+}
+.build-badge svg {
+  width: 24px;
+  height: 24px;
+}
+.build-actions {
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.build-tools {
+  grid-column: 1 / -1;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.build-search {
+  position: relative;
+  display: block;
+  flex: 0 1 340px;
+}
+.build-search svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.build-search input {
+  min-height: 40px;
+  padding-left: 34px;
+}
+.build-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.build-chips button,
+.crumb {
+  min-height: 34px;
+  padding: 5px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.build-chips button:hover:not(:disabled),
+.crumb:hover:not(:disabled) {
+  transform: none;
+  color: var(--text);
+}
+.build-chips [aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+}
+[data-theme="dark"] .build-chips [aria-pressed="true"] {
+  border-color: var(--bar);
+  color: var(--bar);
+}
+.crumb {
+  flex: none;
+  gap: 6px;
+  color: var(--text);
+}
+.crumb svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Grid of cards */
+.build-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+.build-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 196px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 14px);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    box-shadow var(--base, 220ms) var(--ease-out, ease),
+    border-color var(--base, 220ms) ease,
+    transform var(--base, 220ms) var(--ease-out, ease);
+}
+.build-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+.build-card-top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.build-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 11px;
+  background: var(--soft);
+  color: var(--bar, var(--accent));
+}
+.build-card[data-type="Canvas"] .build-icon {
+  background: color-mix(in srgb, #7c3aed 14%, var(--surface));
+  color: #7c3aed;
+}
+.build-card[data-type="Steps"] .build-icon {
+  background: color-mix(in srgb, #0f9f6e 14%, var(--surface));
+  color: #0f8a60;
+}
+.build-card[data-type="Document"] .build-icon {
+  background: color-mix(in srgb, #c27c0e 14%, var(--surface));
+  color: #a86a08;
+}
+.build-card-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.build-card-title strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 1rem;
+}
+.build-card-title small {
+  font-size: 0.8rem;
+}
+.build-type {
+  font-weight: 650;
+  color: var(--text);
+}
+.build-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.build-note {
+  color: #18855f;
+}
+.build-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.build-card-actions button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+.build-card-actions button svg {
+  width: 16px;
+  height: 16px;
+}
+.build-card-actions button:not(.primary) {
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.build-remove {
+  margin-left: auto;
+  width: 36px;
+  padding: 0 !important;
+  color: var(--muted);
+}
+.build-remove:hover:not(:disabled) {
+  color: #d74d52;
+  border-color: #d74d52 !important;
+}
+.build-new {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border: 2px dashed color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--soft) 45%, var(--surface));
+  box-shadow: none;
+  font-weight: 500;
+}
+.build-new:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--soft) 80%, var(--surface));
+}
+.build-new strong {
+  font-size: 1rem;
+}
+.build-new small {
+  max-width: 230px;
+}
+.build-new-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+}
+.build-empty {
+  padding: 18px 2px;
+}
+
+/* Modal sheet */
+.build-sheet {
+  width: min(760px, 94vw);
+  max-height: 90dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+}
+.build-sheet.wide {
+  width: min(960px, 96vw);
+}
+.build-sheet[open] {
+  display: flex;
+  flex-direction: column;
+  animation: sheet-in var(--base, 220ms) var(--ease-out, ease);
+}
+.build-sheet::backdrop {
+  background: rgb(14 35 76 / 0.45);
+  backdrop-filter: blur(2px);
+}
+.build-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.build-sheet-head button {
+  margin-left: auto;
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
+  background: transparent;
+}
+.build-sheet-body {
+  padding: 18px;
+  overflow: auto;
+}
+.build-preview {
+  margin: 0;
+  white-space: pre-wrap;
+  font: inherit;
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+/* Agents use the same card language */
+.agent-card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+.agent-card {
+  transition:
+    box-shadow var(--base, 220ms) var(--ease-out, ease),
+    border-color var(--base, 220ms) ease,
+    transform var(--base, 220ms) var(--ease-out, ease);
+}
+.agent-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+@media (max-width: 760px) {
+  .build-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .build-actions {
+    justify-content: flex-start;
+  }
+  .build-search {
+    flex: 1 1 100%;
+  }
+  .build-badge {
+    width: 40px;
+    height: 40px;
+  }
+  .build-card:hover {
+    transform: none;
+  }
+}
+
+/* Phones: keep the sticky library head compact. */
+@media (max-width: 760px) {
+  .build-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .build-title p {
+    display: none;
+  }
+  .build-title h1 {
+    font-size: 1.3rem;
+  }
+  .build-actions {
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .build-actions button {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+  .build-actions button {
+    font-size: 0;
+    gap: 0;
+    padding: 8px 10px;
+  }
+  .build-title h1 {
+    white-space: nowrap;
+  }
+  .build-title {
+    min-width: 0;
+  }
+  .build-tools {
+    gap: 8px;
+  }
+  .build-tools > small {
+    display: none;
+  }
+}
