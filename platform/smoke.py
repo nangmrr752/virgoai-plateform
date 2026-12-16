@@ -16,7 +16,7 @@ with sync_playwright() as pw:
                             model='local-model').items():
         if page.locator(f'[name={name}]').count():
             page.fill(f'[name={name}]', value)
-    page.click('form button')
+    page.click('form button.primary')
     page.wait_for_selector('header')
     for width in (320, 390, 768, 1440):
         page.set_viewport_size({"width": width, "height": 800})
