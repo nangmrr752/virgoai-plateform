@@ -1,0 +1,14 @@
+FROM node:22-bookworm-slim AS runtime
+WORKDIR /tools
+COPY package*.json ./
+RUN npm ci --omit=dev --ignore-scripts
+FROM postgres:17-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends age awscli ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=runtime /tools/node_modules /tools/node_modules
+WORKDIR /tools
+COPY migrations migrations
+COPY schema.sql migrate.mjs offsite.sh restore-drill.sh drill-check.mjs ./
+ENV HOME=/tmp AWS_EC2_METADATA_DISABLED=true AWS_PAGER=""
+USER 999
+ENTRYPOINT ["sh","/tools/restore-drill.sh"]

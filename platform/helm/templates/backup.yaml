@@ -54,7 +54,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: pg-backup
-              image: {{ .Values.backup.image | quote }}
+              image: {{ if .Values.backup.offsite.enabled }}{{ required "backup.toolsImage required" .Values.backup.toolsImage | quote }}{{ else }}{{ .Values.backup.image | quote }}{{ end }}
               imagePullPolicy: IfNotPresent
               command:
                 - /bin/sh
@@ -69,13 +69,23 @@ spec:
                   pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl \
                     --exclude-table-data=public.sessions \
                     --exclude-table-data=public.challenges \
+                    --exclude-table-data=public.login_attempts \
+                    --exclude-table-data=public.inference_leases \
                     --file="$tmp"
                   pg_restore --list "$tmp" >/dev/null
                   mv "$tmp" "$final"
                   find /backups -type f -name 'virgo-*.dump' \
                     -mtime +"$RETENTION_DAYS" -delete
                   echo "Verified backup: $final"
+                  {{- if .Values.backup.offsite.enabled }}
+                  sh /tools/offsite.sh "$final"
+                  {{- end }}
               env:
+                {{- if .Values.backup.offsite.enabled }}
+                {{- include "virgo.storage" . | nindent 16 }}
+                - name: AGE_RECIPIENT
+                  value: {{ required "age recipient required" .Values.backup.offsite.recipient | quote }}
+                {{- end }}
                 - name: DATABASE_URL
                   valueFrom:
                     secretKeyRef:
@@ -85,6 +95,11 @@ spec:
                   value: {{ .Values.backup.retentionDays | quote }}
                 - name: PGCONNECT_TIMEOUT
                   value: "10"
+              {{- if .Values.backup.offsite.enabled }}
+              envFrom:
+                - secretRef:
+                    name: {{ required "upload secret required" .Values.backup.offsite.existingSecret | quote }}
+              {{- end }}
               securityContext:
                 runAsNonRoot: true
                 runAsUser: 999

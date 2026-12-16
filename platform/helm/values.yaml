@@ -22,6 +22,20 @@ backup:
   image: postgres:17-bookworm
   schedule: "0 2 * * *"
   retentionDays: 14
+  toolsImage: ""
+  offsite:
+    enabled: false
+    endpoint: ""
+    bucket: ""
+    prefix: virgo
+    recipient: ""
+    existingSecret: ""
+  drill:
+    identitySecret: ""
+    enabled: false
+    schedule: "0 4 1 * *"
+    existingSecret: ""
+    scratchSize: 20Gi
   storage:
     size: 20Gi
     storageClassName: ""

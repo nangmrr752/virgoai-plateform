@@ -160,3 +160,66 @@ the matching application image. Verify:
 Record the backup timestamp, image digest, migration versions, restore duration,
 validation results and follow-up actions. A backup is not considered proven
 until a restore exercise succeeds.
+
+## Encrypted off-site copies and recovery drills
+
+Build the separate tools image from the platform directory with
+`docker build -f Dockerfile.backup -t "$TOOLS_IMAGE" .`. Publish it to your
+registry and pin its digest in `backup.toolsImage`. It includes PostgreSQL 17
+clients. Use a compatible database version. Test with synthetic records first.
+
+Generate an age key pair on the recovery host with `age-keygen -o identity`.
+Keep the identity offline with a second protected copy. Supply only its public
+recipient to the backup deployment. Create a dedicated upload Secret with
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_DEFAULT_REGION`. Limit
+it to upload and object metadata reads for the chosen prefix. Use a separate
+bucket or prefix per installation. Example Helm overrides follow.
+
+```yaml
+backup:
+  enabled: true
+  toolsImage: registry.example.org/virgo-backup:tested
+  offsite:
+    enabled: true
+    endpoint: https://storage.example.org
+    bucket: example-backups
+    prefix: virgo/production
+    recipient: replace-with-age-public-recipient
+    existingSecret: virgo-upload
+```
+
+Allow space for the local dump and encrypted copy on the PVC. Encrypt the
+volume and restrict access. A failed upload or size check fails the job and
+leaves the verified local dump available. Alert on failed jobs. Configure
+retention at the bucket, for example with this 90-day lifecycle rule. Set
+noncurrent version retention separately on versioned buckets.
+
+```json
+{"Rules":[{"ID":"virgo","Status":"Enabled","Filter":{"Prefix":"virgo/production/"},"Expiration":{"Days":90}}]}
+```
+
+Run `sh /tools/restore-drill.sh` in the tools image on an isolated recovery
+host. Supply the matching `S3_ENDPOINT`, `S3_BUCKET`, `S3_PREFIX`, read-only
+AWS credentials with list and get access, and `AGE_IDENTITY` pointing to the
+mounted private key. Supply `PGHOST`, `PGUSER`, `PGPASSWORD` and optionally
+`PGPORT` for a dedicated disposable PostgreSQL server. The account needs
+CREATEDB and access to the postgres maintenance database. Never target a
+production server. Restored SQL can execute database code. Allow temporary
+space for both encrypted and decrypted archives.
+
+For monthly automation in a separate recovery environment, enable
+`backup.drill.enabled` with the same storage settings and tools image.
+Set `backup.drill.existingSecret` to the recovery environment Secret containing
+the AWS and PG variables and `backup.drill.identitySecret` to a separate
+Secret with the identity in its `key` field. Keep the private key out of
+the source cluster. Size `backup.drill.scratchSize` for both files.
+
+The drill checks the newest encrypted dump, applies migrations, requires
+nonempty people, resources and turns and an audit entry within 48 hours.
+Quiet installations may fail the freshness check. Check logs for the exit
+status and duration. After an interrupted job check for leftover drill_
+databases on the disposable server. Record each exercise below.
+
+| UTC date | Archive | Restore seconds | Recovery target | Result | Owner and follow-up |
+| --- | --- | --- | --- | --- | --- |
+| | | | | | |

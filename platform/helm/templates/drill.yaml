@@ -1,0 +1,59 @@
+{{- define "virgo.storage" -}}
+- name: S3_ENDPOINT
+  value: {{ required "storage endpoint required" .Values.backup.offsite.endpoint | quote }}
+- name: S3_BUCKET
+  value: {{ required "bucket required" .Values.backup.offsite.bucket | quote }}
+- name: S3_PREFIX
+  value: {{ .Values.backup.offsite.prefix | quote }}
+{{- end }}
+{{- if .Values.backup.drill.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-restore-drill
+spec:
+  schedule: {{ .Values.backup.drill.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: drill
+              image: {{ required "backup.toolsImage required" .Values.backup.toolsImage | quote }}
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                {{- include "virgo.storage" . | nindent 16 }}
+                - name: AGE_IDENTITY
+                  value: /identity/key
+              envFrom:
+                - secretRef:
+                    name: {{ required "drill secret required" .Values.backup.drill.existingSecret | quote }}
+              volumeMounts:
+                - name: identity
+                  mountPath: /identity
+                  readOnly: true
+                - name: scratch
+                  mountPath: /tmp
+          volumes:
+            - name: identity
+              secret:
+                secretName: {{ required "identity secret required" .Values.backup.drill.identitySecret | quote }}
+                defaultMode: 0440
+            - name: scratch
+              emptyDir:
+                sizeLimit: {{ .Values.backup.drill.scratchSize | quote }}
+{{- end }}

@@ -116,7 +116,7 @@ This alpha covers the features below. See the [roadmap](../ROADMAP.md) for outst
 | Studio, Bots and Agents | Conditional prompt workflows, published assistants, specialist agent definitions, bounded tools, personal memory, run history and one-level delegation, durable agent queue, tool-call approval | Branching canvas, external channels |
 | Voice | Silence-triggered turn taking, configurable transcription language | Duplex streaming, verified Khmer model quality |
 | Analytics | 7/30/90-day activity reports, module filters, monthly workspace token budgets, model usage and audit CSV export | Exact tokenization without provider usage metadata, external audit forwarding |
-| Operations | Checksummed migrations, scheduled Kubernetes backups, restore helper, hardened Docker/Compose runtime, configurable Helm probes and TLS ingress, desktop/mobile browser CI | Off-site backup export automation, recovery drills and external audit forwarding |
+| Operations | Checksummed migrations, scheduled Kubernetes backups, encrypted S3 exports, restore drills, hardened Docker/Compose runtime, configurable Helm probes and TLS ingress, desktop/mobile browser CI | External audit forwarding |
 
 ### Data and access
 
@@ -156,7 +156,7 @@ Set IMAGE to a pinned image reference. The chart exposes an internal Service on 
 
 For Compose, run `./backup.sh /path/to/private-backups` from this directory. The helper excludes active sessions and login challenges. Encrypt and protect archives, copy them off-host, and test restoration with `RESTORE_DATABASE_URL` and `CONFIRM_EMPTY_DATABASE=YES ./restore.sh /path/to/archive.dump` against a newly created empty test database. The restore helper uses a single transaction and does not drop existing objects.
 
-For Kubernetes, the chart includes an opt-in PostgreSQL backup CronJob. Set `backup.enabled=true`, configure a persistent volume size and schedule, and ensure the `virgo-config` Secret contains `DATABASE_URL`. Backups remain on the configured PVC; configure encrypted snapshots or off-cluster replication separately. See the [production runbook](../docs/production-runbook.md).
+For Kubernetes, the chart includes an opt-in PostgreSQL backup CronJob. Set `backup.enabled=true`, configure a persistent volume size and schedule, and ensure the `virgo-config` Secret contains `DATABASE_URL`. By default dumps stay on the PVC. For encrypted S3 copies and recovery tests, configure the optional tools image and separate upload and recovery Secrets. See the [production runbook](../docs/production-runbook.md).
 
 ### Production runtime settings
 

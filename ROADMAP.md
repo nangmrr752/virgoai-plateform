@@ -16,7 +16,7 @@ This page lists the work that is still outstanding in each area. For what is alr
 | Studio, Bots and Agents | Branching workflow canvas, external channels |
 | Voice | Duplex streaming, verified Khmer model quality |
 | Analytics | Exact tokenization without provider usage metadata, external audit forwarding |
-| Operations | Off-site backup export automation, recovery drills ([design](docs/design/production-readiness.md)) |
+| Operations | Prometheus metrics and alert rules ([design](docs/design/production-readiness.md)) |
 
 ## Proposing changes
 
