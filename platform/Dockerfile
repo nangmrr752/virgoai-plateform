@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -7,7 +7,7 @@ COPY src src
 COPY index.html ./
 RUN npm run build && npm prune --omit=dev
 
-FROM node:24.22.1-alpine3.23
+FROM node:26.14.0-alpine3.23
 LABEL org.opencontainers.image.title="Virgo AI Platform" \
       org.opencontainers.image.description="Self-hosted AI workspace platform"
 WORKDIR /app
