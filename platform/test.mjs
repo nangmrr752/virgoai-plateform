@@ -1012,6 +1012,82 @@ test("MCP client speaks Streamable HTTP over JSON and SSE", async (t) => {
 });
 
 test(
+  "setup model discovery requires the key and closes after setup",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await db.connect();
+    const schema = "test_" + randomUUID().replaceAll("-", "");
+    await db.query("create schema " + schema);
+    t.after(async () => {
+      await db.query("drop schema " + schema + " cascade");
+      await db.end();
+    });
+    let fail = false;
+    const model = createServer((req, res) => {
+      if (fail) {
+        res.writeHead(500);
+        return res.end();
+      }
+      res.end('{"data":[{"id":"llama3.1:8b"},{"id":"qwen2.5:7b"}]}');
+    });
+    await new Promise((resolve) => model.listen(0, "127.0.0.1", resolve));
+    t.after(() => model.close());
+    const origin = "http://127.0.0.1:32862";
+    const key = randomUUID();
+    const app = spawn(process.execPath, ["api.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        PORT: "32862",
+        METRICS_PORT: "32962",
+        ORIGIN: origin,
+        MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
+        MODEL_KEY: "",
+        SETUP_KEY: key,
+        PGOPTIONS: "-c search_path=" + schema,
+        DATABASE_URL: process.env.TEST_DATABASE_URL,
+      },
+    });
+    t.after(() => app.kill());
+    const request = (path, body) =>
+      fetch(origin + "/api/" + path, {
+        method: body ? "POST" : "GET",
+        headers: { origin, "content-type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    for (let i = 0; i < 50; i++) {
+      try {
+        await request("state");
+        break;
+      } catch {
+        await wait(100);
+      }
+    }
+    assert.equal((await request("setup/models", { key: "wrong" })).status, 403);
+    assert.deepEqual(await (await request("setup/models", { key })).json(), {
+      ok: true,
+      models: ["llama3.1:8b", "qwen2.5:7b"],
+    });
+    fail = true;
+    const unreachable = await (await request("setup/models", { key })).json();
+    assert.equal(unreachable.ok, false);
+    assert.match(unreachable.error, /HTTP 500/);
+    fail = false;
+    const signin = await request("signin", {
+      setup: true,
+      email: "owner@example.org",
+      key,
+      password: randomUUID(),
+      name: "Example",
+      model: "llama3.1:8b",
+    });
+    assert.equal(signin.status, 200);
+    assert.equal((await request("setup/models", { key })).status, 409);
+  },
+);
+
+test(
   "MCP admin routes register servers and pin discovered tools",
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {

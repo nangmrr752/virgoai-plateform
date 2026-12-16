@@ -330,6 +330,48 @@ async function consumeLoginAttempt(req, address) {
   return account;
 }
 
+// First-run helper: let the setup screen discover models before the
+// organization exists. The probe target is the configured MODEL_URL only
+// (never a caller-supplied URL), the installation key is required, and the
+// route closes permanently once setup completes.
+app.post("/api/setup/models", async (req, res) => {
+  await consumeLoginAttempt(req, "setup-models");
+  check(
+    !(await one("select id from org")),
+    "Already configured",
+    409,
+  );
+  const key = typeof req.body?.key === "string" ? req.body.key : "";
+  check(
+    timingSafeEqual(Buffer.from(digest(key)), Buffer.from(digest(SETUP_KEY))),
+    "Invalid installation key",
+  );
+  try {
+    const data = await (
+      await upstream("/models", undefined, AbortSignal.timeout(7000))
+    ).json();
+    const models = [
+      ...new Set(
+        (Array.isArray(data?.data) ? data.data : [])
+          .map((m) => m?.id)
+          .filter((id) => typeof id === "string" && id.trim())
+          .map((id) => id.trim().slice(0, 120)),
+      ),
+    ].slice(0, 50);
+    res.json({ ok: true, models });
+  } catch (error) {
+    res.json({
+      ok: false,
+      error:
+        error?.name === "TimeoutError"
+          ? "The model server did not answer within 7 seconds."
+          : error?.public
+            ? error.message
+            : "Cannot reach the model server.",
+    });
+  }
+});
+
 app.post("/api/signin", async (req, res) => {
   const b = req.body,
     e = email(b.email);

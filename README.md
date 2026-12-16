@@ -23,7 +23,12 @@ Self-hosted AI for teams, with a Khmer-inspired interface and support for local,
 
 ## Quick start
 
-Install Docker Compose and OpenSSL. Start a model server with a chat model available. The default endpoint is `http://host.docker.internal:11434/v1`. For other deployments add `MODEL_URL` to the private environment file before starting. See [`platform/.env.example`](platform/.env.example) for every setting; copy it to `platform/.env` and replace every placeholder, or generate the two required secrets as shown below.
+Install Docker Compose and OpenSSL. You also need a model server with a chat model available — either one you already run, or the bundled Ollama profile:
+
+- **Your own server (default):** start a model server such as Ollama on the Docker host. The default endpoint is `http://host.docker.internal:11434/v1`. For other deployments add `MODEL_URL` to the private environment file before starting.
+- **Bundled Ollama:** set `MODEL_URL=http://ollama:11434/v1` in `platform/.env`, start with `docker compose --profile ollama up -d --build`, then pull a model once with `docker compose exec ollama ollama pull llama3.1:8b`.
+
+See [`platform/.env.example`](platform/.env.example) for every setting; copy it to `platform/.env` and replace every placeholder, or generate the two required secrets as shown below.
 
 ```sh
 git clone https://github.com/nangmrr752/virgoai-plateform.git
@@ -33,7 +38,7 @@ test -e .env || printf 'DB_PASSWORD=%s\nSETUP_KEY=%s\n' "$(openssl rand -hex 32)
 docker compose up -d --build
 ```
 
-Open [localhost:3080](http://localhost:3080) on the Docker host. Enter the setup key from `platform/.env`, an organization name, administrator credentials and the exact model ID. Keep the setup key private. Make sure the inference endpoint is reachable from the application container.
+Open [localhost:3080](http://localhost:3080) on the Docker host. Enter the setup key from `platform/.env`, an organization name and administrator credentials. Use **Check model server** on the setup screen to confirm the model endpoint is reachable from the application container and pick a model ID from the list it returns; if it cannot connect, the screen explains how to fix it, and you can still create the organization and correct the model later in Admin → Models. Keep the setup key private.
 
 ## Documentation
 

@@ -305,6 +305,20 @@ section {
 .people select {
   margin-top: 4px;
 }
+.login .setup-check {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+.login .setup-check p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.login .setup-check p[role="alert"] {
+  color: var(--danger, #b3261e);
+}
 .conversation {
   max-width: 970px;
 }
