@@ -90,12 +90,12 @@ For a fresh disposable Compose stack with Python Playwright and Chromium, export
 
 ## Remaining work
 
-- Separate workspaces, groups, granular resource policies, MFA, provisioning and audit export.
-- Durable model/agent job queue, per-user quotas, GPU metrics and local speech services.
+- Multi-workspace membership, groups, granular resource policies, SCIM provisioning and direct LDAP.
+- Per-user quotas, GPU management and verified local Khmer speech services.
 - Indexed multilingual retrieval, citations, OCR and source synchronization.
-- Isolated repository runners, approvals, tests, screenshots and pull requests.
-- Visual workflows, versioning, scheduled triggers and bot channels.
-- Continuous log ingestion, incident tracking and reports.
+- Isolated repository runners, multi-file transactions, pull requests and merge.
+- Parallel model branches and external bot channels.
+- Alert routing, SIEM export, retention automation, incident assignment/SLA management and approved remediation execution.
 - Cluster acceptance tests, external audit forwarding, full accessibility and device testing.
 
 ## Optional speech
