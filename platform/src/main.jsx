@@ -581,6 +581,16 @@ function Workspace({ page, user, org, fail }) {
               ) : (
                 <pre>{x.body}</pre>
               )}
+              {kind === "Studio" && (
+                <div className="row wrap">
+                  <button onClick={() => creating(x)}>Edit a copy</button>
+                  <button className="primary" disabled={!!active} onClick={() => {
+                    choose(String(x.id));
+                    reset();
+                    open("");
+                  }}>Use workflow</button>
+                </div>
+              )}
               {kind === "Knowledge" &&
                 org.semantic &&
                 canWrite &&
@@ -636,8 +646,8 @@ function Workspace({ page, user, org, fail }) {
               .catch(fail);
           }}
         >
-          <input required name="title" placeholder="Title" />
-          <LibraryEditor kind={kind} fail={fail} />{" "}
+          <input required name="title" placeholder="Title" defaultValue={create.title ? create.title+" (copy)" : ""} />
+          <LibraryEditor kind={kind} fail={fail} initial={create.body ? (create.body.startsWith("virgo-flow:1\n") ? JSON.parse(create.body.slice(13)) : create.body.split(/\r?\n---\r?\n/).map(prompt=>({prompt,when:"",otherwise:""}))) : undefined} />{" "}
           <button className="primary">
             {kind === "Studio"
               ? "Save private workflow"

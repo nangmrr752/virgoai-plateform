@@ -190,7 +190,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1266,7 +1266,7 @@ test("shared admission and shutdown across replicas", { skip: !process.env.TEST_
     const child = spawn(process.execPath, ["api.mjs"], {
       stdio: "inherit",
       env: {
-        ...process.env, PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
+        ...process.env, METRICS_PORT: String(port+100), PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
         DATABASE_URL: process.env.TEST_DATABASE_URL, PGOPTIONS: "-c search_path=" + schema,
         MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
         INFERENCE_CAPACITY: String(capacity),
@@ -1309,6 +1309,10 @@ test("shared admission and shutdown across replicas", { skip: !process.env.TEST_
   assert.match(await held.text(), /"done":true/);
   const first = await chat(a, admin);
   assert.equal(first.status, 200);
+  const metrics = await (await fetch("http://127.0.0.1:32972/metrics")).text();
+  assert.match(metrics, /virgo_inference_active 1/);
+  assert.match(metrics, /virgo_login_throttled_total 1/);
+  assert.doesNotMatch(metrics, /example.org/);
   assert.equal((await chat(b, admin)).status, 429);
   assert.equal((await chat(b, user)).status, 429);
   await db.query("update inference_leases set expires_at=now()-interval '1 minute'");

@@ -5,6 +5,8 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- Studio canvas with conditional cards, zoom, reordering and private workflow copies.
+- Separate Prometheus listener, backup success reporting, optional ServiceMonitor and alert rules.
 - Optional age-encrypted S3 backups and monthly recovery drills verify restored data and migration history.
 - API replicas share PostgreSQL sign-in limits and chat leases. Set `INFERENCE_CAPACITY` to change the global limit of eight streams. Helm supports rolling updates, node spreading and a disruption budget for multiple replicas.
 - Chat can use approved MCP tools: choose them under Chat settings. The answer shows which tools were used, and each call is audited and counts toward the tool's daily limit. Tools that need a person to review each call stay in Agents.

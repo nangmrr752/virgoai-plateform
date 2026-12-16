@@ -80,6 +80,7 @@ spec:
                   {{- if .Values.backup.offsite.enabled }}
                   sh /tools/offsite.sh "$final"
                   {{- end }}
+                  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "insert into backup_runs default values on conflict (singleton) do update set succeeded_at=now()"
               env:
                 {{- if .Values.backup.offsite.enabled }}
                 {{- include "virgo.storage" . | nindent 16 }}

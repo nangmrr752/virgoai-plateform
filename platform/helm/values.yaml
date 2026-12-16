@@ -56,3 +56,9 @@ ingress:
         - path: /
           pathType: Prefix
   tls: []
+
+metrics:
+  port: 9464
+  annotations: false
+  serviceMonitor: false
+  rules: false

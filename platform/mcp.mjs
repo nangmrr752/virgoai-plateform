@@ -1,3 +1,4 @@
+import { toolMetric } from "./metrics.mjs";
 // Remote MCP server registration and tool discovery (design: docs/design/mcp-tools.md).
 import { createHash } from "node:crypto";
 
@@ -509,9 +510,11 @@ async function invokeTool(rows, mcp, args, { team, source }, env, clients) {
   try {
     result = toolResult(await client.callTool(mcp.tool, args));
   } catch (error) {
+    toolMetric(server.id, false, Date.now() - started);
     await recordCall(rows, mcp.id, team, source, false, Date.now() - started);
     throw error;
   }
+  toolMetric(server.id, !result?.error, Date.now() - started);
   await recordCall(rows, mcp.id, team, source, !result?.error, Date.now() - started);
   return result;
 }

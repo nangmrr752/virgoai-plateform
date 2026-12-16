@@ -1,3 +1,4 @@
+import { httpMetrics, serveMetrics, rejected, throttled, modelTimer } from "./metrics.mjs";
 import { project, integrations, repository } from "./integrations.mjs";
 import { installAgentRoutes } from "./agents.mjs";
 import { installSecurityRoutes } from "./security.mjs";
@@ -63,6 +64,7 @@ const vectors = process.env.EMBEDDING_MODEL
     })
   : null;
 const app = express();
+app.use(httpMetrics);
 if (process.env.TRUST_PROXY === "true") app.set("trust proxy", 1);
 const roles = {
   member: ["Chat", "Knowledge", "Bots", "Agents"],
@@ -310,6 +312,7 @@ async function consumeLoginAttempt(req, address) {
            from (select login_attempts.window_start <= now() - interval '60 seconds' as expired) w)
        returning count`, key,
     );
+    if (count > limit) throttled.inc();
     check(count <= limit, "Too many sign-in attempts. Wait one minute.", 429);
   }
   return account;
@@ -429,7 +432,17 @@ const agentQueue = installAgentRoutes({
   field,
   allow,
   event,
-  upstream,
+  upstream: async (...args) => {
+    const stop = modelTimer("Agents");
+    try {
+      const response = await upstream(...args);
+      stop(false);
+      return response;
+    } catch (error) {
+      stop(true);
+      throw error;
+    }
+  },
   reserveUsage,
   releaseUsage,
   estimateTokens,
@@ -873,6 +886,7 @@ async function acquireLease(person) {
          and (select count(*) from inference_leases) < $4`,
       [id, person, hostname(), capacity],
     );
+    if (!result.rowCount) rejected.inc();
     check(result.rowCount, "Inference capacity reached. Try again shortly.", 429);
     await client.query("commit");
     return id;
@@ -976,7 +990,7 @@ app.post("/api/chat/:mod", async (req, res) => {
     ) + MAX_RESPONSE_TOKENS * steps.length,
   );
   const lease = await acquireLease(person);
-  let reservationId;
+  let reservationId, stopModel;
   const start = Date.now(),
     abort = new AbortController(),
     signal = AbortSignal.any([abort.signal, AbortSignal.timeout(180000)]);
@@ -999,6 +1013,7 @@ app.post("/api/chat/:mod", async (req, res) => {
   }, 20000);
   try {
     reservationId = await reserveUsage(req.user, reservedTokens);
+    stopModel = modelTimer(mod);
     let answer = "";
     // With tools selected, let the model call them first (not streamed), then
     // stream its answer with the tool results in context.
@@ -1201,7 +1216,9 @@ app.post("/api/chat/:mod", async (req, res) => {
       elapsed,
     );
     await event(req, mod, "completed", elapsed);
+    stopModel(false);
   } catch (e) {
+    stopModel?.(true);
     if (reservationId) await event(req, mod, "failed");
     throw e;
   } finally {
@@ -1233,6 +1250,7 @@ server.requestTimeout = 190000;
 server.maxRequestsPerSocket = 1000;
 
 let shuttingDown = false;
+const metricsServer = serveMetrics(pool, () => !shuttingDown);
 let poolShutdown;
 function endPool() {
   if (!poolShutdown) poolShutdown = pool.end();
@@ -1255,6 +1273,7 @@ function shutdown(signal) {
   forceTimer.unref();
   clearInterval(cleanup);
   stopListening = () => server.close(async (error) => {
+    metricsServer?.close();
     clearTimeout(forceTimer);
     await workersDone;
     await endPool();

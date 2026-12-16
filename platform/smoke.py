@@ -38,6 +38,17 @@ with sync_playwright() as pw:
                 expect(page.locator('.composer')).to_be_hidden()
                 tabs.get_by_text('Chat', exact=True).click()
                 expect(page.locator('.composer')).to_be_visible()
+            if module == 'Studio':
+                page.get_by_text("Manage", exact=True).click()
+                page.get_by_text("New workflow", exact=True).click()
+                page.locator(".flow textarea").fill("Summarize")
+                page.get_by_text("Add step", exact=True).click()
+                page.locator(".flow input:not([type=hidden])").fill("review")
+                page.locator(".flow textarea").first.fill("Review")
+                page.locator(".flow textarea").last.fill("Finish")
+                page.click('[aria-label="Move earlier"]')
+                expect(page.locator(".graph .block").first).to_contain_text("Condition")
+                assert page.locator(".flow").evaluate("e => e.scrollWidth <= e.clientWidth")
             if module == 'Overview':
                 page.screenshot(path=f'/tmp/virgo-{width}.png')
             if module == 'Chat':

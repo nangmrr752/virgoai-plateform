@@ -1,0 +1,112 @@
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.flow .row {
+  gap: 6px;
+}
+.flow button {
+  min-height: 44px;
+  padding: 8px 11px;
+}
+.flow label {
+  display: grid;
+  gap: 6px;
+}
+.flow textarea {
+  min-height: 96px;
+}
+.board {
+  overflow: auto;
+  cursor: grab;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: radial-gradient(var(--line) 1.25px, transparent 1.4px) 0 0/15px
+    15px var(--bg);
+}
+.graph {
+  display: flex;
+  align-items: center;
+  padding: 22px 10px;
+  margin: auto;
+  min-height: 198px;
+  user-select: none;
+}
+.graph .block {
+  flex: 0 0 190px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: left;
+  gap: 8px;
+  padding: 14px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  box-shadow: 0 5px 16px #14244b12;
+  cursor: grab;
+}
+.graph .block[aria-pressed="true"] {
+  outline: 2px solid #5487ed;
+  outline-offset: 2px;
+}
+.block b,
+.terminal {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.block b svg {
+  color: #6593ed;
+}
+.block span,
+.block small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+}
+.graph .wire {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 28px;
+  color: var(--muted);
+}
+.terminal {
+  flex: 0 0 56px;
+  flex-direction: column;
+  font-size: 12px;
+  font-weight: 700;
+}
+.terminal svg {
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #193b76;
+  color: #ffda86;
+}
+.area-Studio:has(.flow) {
+  max-width: none;
+}
+.flow .row button {
+  min-width: 44px;
+}
+.area-Studio .panel:has(.flow) .filter {
+  display: none;
+}
+.area-Studio .panel:has(.flow) > .stack > .row:first-child {
+  justify-content: flex-end;
+}
+.area-Studio .panel:has(.flow) .stack {
+  gap: 12px;
+}
+.graph .block span:nth-of-type(2) {
+  border-left: 3px solid #df9940;
+  padding-left: 6px;
+}
+.graph .block:has(small) span:first-of-type {
+  border-left: 3px solid #26b394;
+  padding-left: 6px;
+}

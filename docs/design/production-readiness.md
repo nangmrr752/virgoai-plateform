@@ -1,6 +1,6 @@
 # Design: production readiness
 
-Status: **Steps 1 and 2 implemented**. Step 3 remains proposed.
+Status: **Steps 1 to 3 implemented**.
 
 ## Summary
 

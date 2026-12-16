@@ -223,3 +223,27 @@ databases on the disposable server. Record each exercise below.
 | UTC date | Archive | Restore seconds | Recovery target | Result | Owner and follow-up |
 | --- | --- | --- | --- | --- | --- |
 | | | | | | |
+
+## Monitoring
+
+Scrape GET /metrics on the API pod's separate metrics port (9464). Limit
+access with network policy. The HTTP ingress does not route to that port.
+Use either `metrics.annotations=true` for pod discovery or
+`metrics.serviceMonitor=true` for Prometheus Operator. The latter requires
+the ServiceMonitor CRD. Enable `metrics.rules=true` with the ServiceMonitor
+and PrometheusRule CRD. Ensure the operator selects these objects and keeps
+the namespace and virgo_release labels. Route alerts through Alertmanager.
+
+The rules cover unavailable targets, sustained pool waits, queue age over
+five minutes, model error ratios above 10% for ten minutes and, when the
+backup job is enabled, no successful backup within 26 hours. Adjust for
+non-daily schedules. Deploy migration 0008 before updating backup jobs.
+The job needs insert and update rights on backup_runs. It records success
+after configured upload checks. Verify recovery separately.
+
+Aggregate shared gauges (leases, queues, approvals and backup timestamp)
+with max across replicas. Sum rates for local counters. Chat model timings
+cover the whole admitted workflow including tools and persistence. Agent
+timings cover each upstream request through response headers. MCP labels
+use numeric server IDs. No prompts, query strings or account labels are
+included. Probe readiness independently for end-to-end service checks.

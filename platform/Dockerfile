@@ -14,7 +14,7 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=3080
 COPY --from=build --chown=node:node /app/dist dist
 COPY --from=build --chown=node:node /app/node_modules node_modules
-COPY --chown=node:node api.mjs agents.mjs security.mjs features.mjs capabilities.mjs integrations.mjs mcp.mjs schema.sql migrate.mjs ./
+COPY --chown=node:node api.mjs metrics.mjs agents.mjs security.mjs features.mjs capabilities.mjs integrations.mjs mcp.mjs schema.sql migrate.mjs ./
 COPY --chown=node:node migrations ./migrations
 USER node
 EXPOSE 3080

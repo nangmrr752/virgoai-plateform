@@ -1,0 +1,59 @@
+{{- if .Values.metrics.serviceMonitor }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-metrics
+  labels:
+    virgo-metrics: {{ .Release.Name }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: server
+  ports:
+    - name: metrics
+      port: {{ .Values.metrics.port }}
+      targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector:
+    matchLabels:
+      virgo-metrics: {{ .Release.Name }}
+  endpoints:
+    - port: metrics
+      relabelings:
+        - targetLabel: virgo_release
+          replacement: {{ .Release.Name | quote }}
+{{- end }}
+{{- if .Values.metrics.rules }}
+{{- if not .Values.metrics.serviceMonitor }}{{ fail "metrics.rules requires metrics.serviceMonitor" }}{{ end }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  groups:
+    - name: virgo
+      rules:
+        {{- $labels := printf "namespace=%q,virgo_release=%q" .Release.Namespace .Release.Name }}
+        {{- if .Values.backup.enabled }}
+        - alert: VirgoBackupOverdue
+          expr: time() - max(virgo_backup_last_success_timestamp{ {{ $labels }} }) > 93600
+          for: 5m
+        {{- end }}
+        - alert: VirgoQueueDelayed
+          expr: max(virgo_agent_queue_oldest_seconds{ {{ $labels }} }) > 300
+        - alert: VirgoModelErrors
+          expr: sum(rate(virgo_model_errors_total{ {{ $labels }} }[5m])) / sum(rate(virgo_model_request_duration_seconds_count{ {{ $labels }} }[5m])) > 0.1
+          for: 10m
+        - alert: VirgoUnavailable
+          expr: up{ {{ $labels }} } == 0 or absent(up{ {{ $labels }} }) or virgo_ready{ {{ $labels }} } == 0
+          for: 2m
+        - alert: VirgoDatabaseWaiting
+          expr: virgo_db_pool_waiting{ {{ $labels }} } > 0
+          for: 5m
+{{- end }}

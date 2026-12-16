@@ -26,7 +26,12 @@ spec:
         app.kubernetes.io/name: virgo
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: server
-      {{- with .Values.podAnnotations }}
+      {{- $annotations := deepCopy .Values.podAnnotations }}
+      {{- if .Values.metrics.annotations }}
+      {{- $_ := set $annotations "prometheus.io/scrape" "true" }}
+      {{- $_ := set $annotations "prometheus.io/port" (toString .Values.metrics.port) }}
+      {{- end }}
+      {{- with $annotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -78,7 +83,12 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.existingSecret }}
+          env:
+            - name: METRICS_PORT
+              value: {{ .Values.metrics.port | quote }}
           ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
             - name: http
               containerPort: 3080
               protocol: TCP

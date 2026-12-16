@@ -199,6 +199,8 @@ jobs:
           sh -n platform/restore-drill.sh
           node --check platform/drill-check.mjs
           helm template virgo platform/helm --set backup.enabled=true,backup.toolsImage=tools:test,backup.offsite.enabled=true,backup.offsite.endpoint=https://example.org,backup.offsite.bucket=test,backup.offsite.recipient=example,backup.offsite.existingSecret=upload,backup.drill.enabled=true,backup.drill.identitySecret=identity,backup.drill.existingSecret=restore
+      - name: Render monitoring resources
+        run: helm template virgo platform/helm --set metrics.serviceMonitor=true,metrics.rules=true,backup.enabled=true
       - name: Render optional TLS ingress
         run: helm template virgo platform/helm --set-string image=virgo:test --set ingress.enabled=true --set ingress.className=nginx
       - name: Check single and multiple replicas

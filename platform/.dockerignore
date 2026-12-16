@@ -20,3 +20,4 @@
 !offsite.sh
 !restore-drill.sh
 !drill-check.mjs
+!metrics.mjs

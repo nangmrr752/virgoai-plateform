@@ -1,8 +1,9 @@
+import Flow from "./flow";
 import clean from "dompurify";
 import React, { useState } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import { Star, ArrowUp, ArrowDown, X } from "lucide-react";
+import { Star } from "lucide-react";
 
 export async function extract(file, limit) {
   if (!file) return "";
@@ -147,109 +148,8 @@ export function Answer({ turn, fail, edit, preview }) {
     </div>
   );
 }
-export function LibraryEditor({ kind, fail }) {
-  const blank = () => ({ prompt: "", when: "", otherwise: "" });
-  const [steps, set] = useState([blank()]);
-  const update = (i, key, value) =>
-    set(steps.map((v, j) => (i === j ? { ...v, [key]: value } : v)));
-  if (kind === "Studio")
-    return (
-      <div className="stack">
-        {steps.map((s, i) => (
-          <div
-            key={i}
-            className="node"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              const v = e.dataTransfer.getData("application/virgo-step");
-              if (!/^[0-4]$/.test(v) || !steps[+v]) return;
-              const a = steps.slice();
-              a.splice(i, 0, a.splice(+v, 1)[0]);
-              set(a);
-            }}
-          >
-            <div className="row">
-              <strong
-                className="grip"
-                draggable
-                onDragStart={(e) =>
-                  e.dataTransfer.setData("application/virgo-step", String(i))
-                }
-              >
-                ⠿ Step {i + 1}
-              </strong>
-              {[-1, 1].map((d) => (
-                <button
-                  type="button"
-                  key={d}
-                  disabled={steps[i + d] === undefined}
-                  aria-label={d < 0 ? "Move earlier" : "Move later"}
-                  onClick={() => {
-                    const a = steps.slice();
-                    a[i] = a[i + d];
-                    a[i + d] = s;
-                    set(a);
-                  }}
-                >
-                  {d < 0 ? <ArrowUp /> : <ArrowDown />}
-                </button>
-              ))}
-              <button
-                type="button"
-                disabled={steps.length === 1}
-                aria-label="Remove step"
-                onClick={() => set(steps.filter((_, n) => n !== i))}
-              >
-                <X />
-              </button>
-            </div>
-            <label>
-              {i ? "If previous output contains" : "If input contains"}
-              <input
-                maxLength={120}
-                placeholder="Optional · leave blank to always run"
-                value={s.when}
-                onChange={(e) => update(i, "when", e.target.value)}
-              />
-            </label>
-            <strong>{s.when.trim() ? "Then" : "Instruction"}</strong>
-            <textarea
-              required
-              value={s.prompt}
-              placeholder={
-                i
-                  ? "Transform the previous output…"
-                  : "Describe the first task…"
-              }
-              onChange={(e) => update(i, "prompt", e.target.value)}
-            />
-            {s.when.trim() && (
-              <label>
-                Otherwise
-                <textarea
-                  required
-                  value={s.otherwise}
-                  onChange={(e) => update(i, "otherwise", e.target.value)}
-                />
-              </label>
-            )}
-          </div>
-        ))}
-        <input
-          type="hidden"
-          name="body"
-          value={"virgo-flow:1\n" + JSON.stringify(steps)}
-        />
-        <button
-          type="button"
-          disabled={steps.length >= 5}
-          onClick={() => set([...steps, blank()])}
-        >
-          Add step
-        </button>
-      </div>
-    );
+export function LibraryEditor({ kind, fail, initial }) {
+  if (kind === "Studio") return <Flow initial={initial} />;
   return (
     <>
       <label>

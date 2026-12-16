@@ -13,10 +13,10 @@ This page lists the work that is still outstanding in each area. For what is alr
 | Access | Multi-workspace membership, SCIM provisioning, direct LDAP |
 | Coder | Multi-file transactions, pull requests and merge |
 | Security | Alert routing, SIEM export, retention automation, SLA management, approved remediation execution |
-| Studio, Bots and Agents | Branching workflow canvas, external channels |
+| Studio, Bots and Agents | Independent multi-step branches, external channels |
 | Voice | Duplex streaming, verified Khmer model quality |
 | Analytics | Exact tokenization without provider usage metadata, external audit forwarding |
-| Operations | Prometheus metrics and alert rules ([design](docs/design/production-readiness.md)) |
+| Operations | Production monitoring validation ([design](docs/design/production-readiness.md)) |
 
 ## Proposing changes
 

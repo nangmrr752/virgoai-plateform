@@ -253,3 +253,21 @@ For test, build and screenshot actions, set CODER_EXECUTOR_URL and CODER_EXECUTO
 - GPU_METRICS_URL accepts a private HTTPS DCGM exporter metrics endpoint. The dashboard shows GPU utilization, framebuffer usage and temperature when exported. Refresh manually.
 - Chat voice language supports the configured server default, automatic detection, English and Khmer. Set TTS_VOICE_EN and TTS_VOICE_KM to valid IDs on your speech service. Both fall back to TTS_VOICE. Khmer quality depends on your speech models. Playback starts when enough text has arrived. Recording pauses during replies.
 - In Studio drag a step by its header to reorder it, or use the up and down controls for touch or keyboard input. Conditions still execute in the displayed order.
+
+### Studio canvas
+
+In Studio choose **Manage → New workflow**. Select a model card to edit its
+instruction, add another step, or duplicate the selected one. Drag cards to
+change execution order or use the arrow buttons on touch screens. Scroll the
+board horizontally and zoom out for an overview. Each condition matches
+case-insensitive text in the input or previous output. Yes and No select
+different instructions and both continue to the next step. A workflow has up
+to five steps. Save it privately, expand its entry and choose **Use workflow**
+to supply an input. **Edit a copy** preserves the original.
+
+### Prometheus
+
+The API listens separately on `METRICS_PORT` (9464 by default, 0 disables
+the listener outside Helm). Restrict network access to trusted scrapers.
+See [monitoring](../docs/production-runbook.md#monitoring) before enabling
+Prometheus Operator resources.
