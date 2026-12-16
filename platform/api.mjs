@@ -4,6 +4,7 @@ import { httpMetrics, serveMetrics, rejected, throttled, modelTimer } from "./me
 import { project, integrations, repository } from "./integrations.mjs";
 import { installAgentRoutes } from "./agents.mjs";
 import { installSecurityRoutes } from "./security.mjs";
+import { installSettingsRoutes } from "./settings.mjs";
 import { installMcpRoutes, usableTools, callApprovedTool } from "./mcp.mjs";
 import {
   semanticIndex,
@@ -425,6 +426,7 @@ const allow = (mod) => (req, res, next) => {
 };
 app.use("/api/admin", allow("Admin"));
 integrations(app, allow, event);
+installSettingsRoutes(app, { rows, one, event, check });
 installMcpRoutes({ app, rows, one, check, event });
 const agentQueue = installAgentRoutes({
   app,

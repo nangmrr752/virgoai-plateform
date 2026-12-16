@@ -47,6 +47,7 @@ services:
       PGDATABASE: ${DB_NAME:-postgres}
       PG_POOL_MAX: ${PG_POOL_MAX:-20}
       SETUP_KEY: ${SETUP_KEY:?Set SETUP_KEY}
+      SETTINGS_KEY: ${SETTINGS_KEY:-}
       ORIGIN: ${ORIGIN:-http://localhost:3080}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       MODEL_URL: ${MODEL_URL:-http://host.docker.internal:11434/v1}

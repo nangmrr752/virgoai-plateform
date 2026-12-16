@@ -46,12 +46,14 @@ import {
 } from "lucide-react";
 import { ThreadList, Suggestions, Steps, Typing } from "./chatui.jsx";
 import { Library, Sheet } from "./build.jsx";
+import { AdminNav, Settings as SettingsSection, settingsSections } from "./admin.jsx";
 import "./style.css";
 import "./refresh.css";
 import "./polish.css";
 import "./layout.css";
 import "./chat.css";
 import "./build.css";
+import "./admin.css";
 const icons = {
   Overview: LayoutDashboard,
   Chat: MessagesSquare,
@@ -160,7 +162,7 @@ function Login({ setup, sso, reload }) {
   );
 }
 function Admin({ user, org, reload, fail }) {
-  const [tab, switchTab] = useState("Models");
+  const [tab, switchTab] = useState("People");
   const [data, set] = useState(),
     [models, list] = useState([]),
     [usage, setUsage] = useState(null),
@@ -183,28 +185,29 @@ function Admin({ user, org, reload, fail }) {
     }
   }
   return (
-    <section className="stack">
+    <section className="admin-console">
       <div className="page-head">
-      <h1>Organization settings</h1>
-      <nav className="tabs" aria-label="Settings sections">
-        {["Models", "People", "Integrations", "Usage", "Audit"].map((name) => (
-          <button
-            key={name}
-            aria-pressed={name === tab}
-            onClick={() => {
-              switchTab(name);
-              notice("");
-            }}
-          >
-            {name}
-          </button>
-        ))}
-      </nav>
+        <h1>Admin</h1>
+        <p>Organization, AI, access and integrations.</p>
       </div>
+      <div className="admin-body">
+      <AdminNav
+        tab={tab}
+        go={(name) => {
+          switchTab(name);
+          notice("");
+          if (name === "Audit" || name === "People") load();
+        }}
+      />
+      <div className="admin-main stack">
+      <h2 className="admin-title">{tab}</h2>
+      {settingsSections.includes(tab) && (
+        <SettingsSection key={tab} section={tab} api={api} fail={fail} />
+      )}
       <div className="stack" hidden={tab !== "Models"}>
         <Runtime api={api} fail={fail} />
       </div>
-      {tab === "Integrations" && (
+      {tab === "MCP tools" && (
         <McpServers api={api} fail={fail} teams={data?.teams || []} />
       )}
       {msg && <span role="status">{msg}</span>}
@@ -403,6 +406,8 @@ function Admin({ user, org, reload, fail }) {
           </div>
         </>
       )}
+      </div>
+      </div>
     </section>
   );
 }

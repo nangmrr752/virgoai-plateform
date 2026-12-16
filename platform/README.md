@@ -183,6 +183,10 @@ Set `replicas` to the desired API count. Use the same PostgreSQL primary and set
 
 `AGENT_WORKERS` and `PG_POOL_MAX` apply per replica. Read the rollout instructions before scaling. Use the scheduled backup CronJob, off-cluster encrypted backup replication and the restore steps in [the production runbook](../docs/production-runbook.md).
 
+### Admin settings and secret storage
+
+Admin › Providers, Sign-in, Two-step, Notifications, Source control and Connectors store integration settings in PostgreSQL. Secret fields (passwords, tokens, API keys, Teams webhook URLs) are encrypted with AES-256-GCM, bound to their entry, under `SETTINGS_KEY`: 32 bytes as 64 hex characters or base64, for example `openssl rand -hex 32`. Keep the key outside the database and its backups, and back it up separately: without it, saved secrets cannot be read and must be entered again. Without `SETTINGS_KEY`, settings without secrets still save. Secrets are write-only: the API reports only that a value is saved, and the audit log records which fields changed, never their values. Webhook test messages carry `X-Virgo-Signature: sha256=<HMAC of the body>` when a signing secret is set. Entries marked Stored are validated and kept for upcoming runtime support; entries marked Live are used now.
+
 ## Optional capabilities
 
 ### Semantic retrieval

@@ -5,6 +5,7 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- Admin console with grouped sections: People, Usage, Audit, Models, Providers, Sign-in, Two-step, Notifications, Source control, Connectors and MCP tools. Settings for AI providers, LDAP, authenticator apps, Duo, webhook, Microsoft Teams, Telegram, SMTP, GitHub, GitLab, Elasticsearch, OpenTelemetry, SIEM/syslog and Imperva are validated and stored; secret fields are encrypted with AES-256-GCM under `SETTINGS_KEY`, are never returned to the browser, and only field names reach the audit log. Webhook (HMAC-signed), Teams and Telegram can send a test now; the other integrations are stored for the runtime work that follows. Set `SETTINGS_KEY` to save secrets.
 - Cancel queued or pending Studio runs, even while an automation is paused, with race-safe transitions and an audit event. Run history is paginated and filterable, with totals counted across all pages, so every pending review stays reachable.
 - Refined interface polish: shared design tokens, smoother controls and focus states, a frosted header, and subtle page, card and message motion that respects reduced-motion settings.
 - Studio schedules, webhook triggers, approval checkpoints, two-stage workflow automation, parallel source reads and private run history.

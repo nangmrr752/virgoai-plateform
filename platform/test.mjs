@@ -192,7 +192,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1658,4 +1658,117 @@ test("Studio run cancellation, races and paginated history across replicas", { s
   assert.deepEqual(foreign.runs, []);
   assert.equal(foreign.totals.pending, 0);
   assert.equal((await b(base + "/runs/" + oldest, null, people.rival)).status, 403);
+});
+
+test("Admin settings encrypt secrets, never return them and send signed tests", { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async (t) => {
+  const { createHmac } = await import("node:crypto");
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  await db.query("create schema " + schema);
+  await db.query("set search_path=" + schema);
+  const received = [];
+  const hook = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    received.push({ body, signature: req.headers["x-virgo-signature"] });
+    res.end("ok");
+  });
+  await new Promise((resolve) => hook.listen(0, "127.0.0.1", resolve));
+  const apps = [];
+  t.after(async () => {
+    for (const { child } of apps) child.kill("SIGKILL");
+    await Promise.all(apps.map((a) => a.done));
+    hook.close();
+    await db.query("drop schema " + schema + " cascade");
+    await db.end();
+  });
+  const key = randomUUID();
+  async function start(port, settingsKey) {
+    const origin = "http://127.0.0.1:" + port;
+    const child = spawn(process.execPath, ["api.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env, METRICS_PORT: String(port + 100), PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
+        DATABASE_URL: process.env.TEST_DATABASE_URL, PGOPTIONS: "-c search_path=" + schema,
+        MODEL_URL: "http://127.0.0.1:9/v1", SETTINGS_KEY: settingsKey,
+      },
+    });
+    apps.push({ child, done: new Promise((resolve) => child.once("exit", resolve)) });
+    const request = (path, body, cookie = "") => realFetch(origin + "/api/" + path, {
+      method: body ? "POST" : "GET",
+      headers: { origin, cookie, "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000),
+    });
+    for (let i = 0; i < 200; i++) {
+      if ((await realFetch(origin + "/health/ready").catch(() => null))?.ok) return request;
+      await wait(50);
+    }
+    assert.fail("Server did not become ready");
+  }
+  const a = await start(32891, "ab".repeat(32));
+  const signin = await a("signin", { setup: true, key, name: "Test", model: "local", email: "owner@example.org", password: "owner-password-1" });
+  assert.equal(signin.status, 200);
+  const owner = signin.headers.get("set-cookie").split(";")[0];
+  const signingSecret = "whsec-" + randomUUID();
+  const hookUrl = "http://127.0.0.1:" + hook.address().port + "/hook";
+
+  // Validation: Teams needs https, credentials may not hide in URLs, unknown kinds fail.
+  assert.equal((await a("admin/settings", { kind: "teams", name: "ops", secrets: { webhook_url: "http://example.org/x" } }, owner)).status, 400);
+  assert.equal((await a("admin/settings", { kind: "elastic", name: "logs", config: { url: "https://u:p@es.example.org" } }, owner)).status, 400);
+  assert.equal((await a("admin/settings", { kind: "nope", name: "x" }, owner)).status, 400);
+  assert.equal((await a("admin/settings", { kind: "duo", config: { api_host: "h", client_id: "c" } }, owner)).status, 400, "required secret");
+
+  assert.equal((await a("admin/settings", { kind: "webhook", name: "ops", config: { url: hookUrl }, secrets: { signing_secret: signingSecret } }, owner)).status, 200);
+  const listed = await (await a("admin/settings", undefined, owner)).text();
+  assert.ok(!listed.includes(signingSecret), "secret must not be returned");
+  const item = JSON.parse(listed).items.find((x) => x.kind === "webhook");
+  assert.deepEqual(item.secrets, { signing_secret: true });
+  assert.equal(item.config.url, hookUrl);
+  const stored = (await db.query("select secrets,key_id from settings where kind='webhook'")).rows[0];
+  assert.match(stored.secrets, /^v1:/);
+  assert.ok(!stored.secrets.includes(signingSecret) && !Buffer.from(stored.secrets.split(":")[3], "base64").toString().includes(signingSecret));
+
+  // A test send is signed with the stored secret.
+  const sent = await a("admin/settings/test", { kind: "webhook", name: "ops" }, owner);
+  assert.equal(sent.status, 200);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].signature, "sha256=" + createHmac("sha256", signingSecret).update(received[0].body).digest("hex"));
+  assert.equal(JSON.parse(received[0].body).event, "virgo.test");
+
+  // Saving without the secret keeps it; clearing removes it.
+  assert.equal((await a("admin/settings", { kind: "webhook", name: "ops", config: { url: hookUrl }, enabled: false }, owner)).status, 200);
+  await a("admin/settings/test", { kind: "webhook", name: "ops" }, owner);
+  assert.ok(received[1].signature, "secret kept when left blank");
+  assert.equal((await a("admin/settings", { kind: "webhook", name: "ops", config: { url: hookUrl }, clear: ["signing_secret"] }, owner)).status, 200);
+  assert.equal((await db.query("select secrets from settings where kind='webhook'")).rows[0].secrets, null);
+  await a("admin/settings/test", { kind: "webhook", name: "ops" }, owner);
+  assert.equal(received[2].signature, undefined);
+
+  // Ciphertext is bound to its row: moving it to another entry fails to open.
+  await a("admin/settings", { kind: "webhook", name: "ops", config: { url: hookUrl }, secrets: { signing_secret: signingSecret } }, owner);
+  await a("admin/settings", { kind: "webhook", name: "other", config: { url: hookUrl } }, owner);
+  await db.query("update settings set secrets=(select secrets from settings where name='ops'),key_id=(select key_id from settings where name='ops') where name='other'");
+  assert.notEqual((await a("admin/settings/test", { kind: "webhook", name: "other" }, owner)).status, 200);
+  assert.equal(received.length, 3, "tampered entry sent nothing");
+
+  // The audit trail names changed fields but never their values.
+  const audit = (await db.query("select action from audit_log where module='Admin'")).rows.map((r) => r.action).join("\n");
+  assert.match(audit, /secrets changed: signing_secret/);
+  assert.ok(!audit.includes(signingSecret));
+
+  // Members cannot read or change settings.
+  assert.equal((await a("admin/user", { email: "member@example.org", password: "member-password-1", role: "member" }, owner)).status, 200);
+  const member = (await a("signin", { email: "member@example.org", password: "member-password-1" })).headers.get("set-cookie").split(";")[0];
+  assert.equal((await a("admin/settings", undefined, member)).status, 403);
+  assert.equal((await a("admin/settings", { kind: "mfa", config: { enforce: "off" } }, member)).status, 403);
+
+  // Without SETTINGS_KEY, secrets cannot be saved but plain settings can.
+  const b = await start(32892, "");
+  const owner2 = (await b("signin", { email: "owner@example.org", password: "owner-password-1" })).headers.get("set-cookie").split(";")[0];
+  assert.equal((await b("admin/settings", { kind: "telegram", name: "x", config: { chat_id: "1" }, secrets: { bot_token: "t" } }, owner2)).status, 409);
+  assert.equal((await b("admin/settings", { kind: "mfa", config: { enforce: "admins" } }, owner2)).status, 200);
+  const view = await (await b("admin/settings", undefined, owner2)).json();
+  assert.equal(view.encryption.enabled, false);
+  assert.equal(view.items.find((x) => x.name === "ops").locked, true);
 });
