@@ -6,6 +6,7 @@ import { SecurityDashboard } from "./security.jsx";
 import {
   SlidersHorizontal,
   Wrench,
+  Sparkles,
   Search,
   FileText,
   PanelLeft,
@@ -42,10 +43,12 @@ import {
   History,
   Trash2,
 } from "lucide-react";
+import { ThreadList, Suggestions, Steps, Typing } from "./chatui.jsx";
 import "./style.css";
 import "./refresh.css";
 import "./polish.css";
 import "./layout.css";
+import "./chat.css";
 const icons = {
   Overview: LayoutDashboard,
   Chat: MessagesSquare,
@@ -416,6 +419,7 @@ function Workspace({ page, user, org, fail }) {
   const [graph, canvas] = useState(null);
   const [automating, automate] = useState(false);
   const [trace, progress] = useState([]);
+  const [live, setLive] = useState([]);
   const [result, outcome] = useState("");
   const [create, creating] = useState(false);
   const [config, settings] = useState(false);
@@ -462,6 +466,27 @@ function Workspace({ page, user, org, fail }) {
       );
     else log.scrollTop = log.scrollHeight;
   }, [turns, pending]);
+  useEffect(() => {
+    if (!draft) {
+      const box = document.querySelector(".composer textarea");
+      if (box) box.style.height = "";
+    }
+  }, [draft]);
+  function openThread(t) {
+    return api(path + "?thread=" + t.thread)
+      .then((data) => {
+        reset();
+        id(t.thread);
+        show(data);
+        choose("");
+        const prev = data.at(-1)?.model;
+        if ([org.models.Chat, ...(org.models.choices || [])].includes(prev))
+          pick(prev);
+      })
+      .catch(fail);
+  }
+  const organize = (data) =>
+    api(path + "/organize", data).then(recent).catch(fail);
   function reset() {
     progress([]);
     show([]);
@@ -478,6 +503,7 @@ function Workspace({ page, user, org, fail }) {
     run(ctrl);
     update("");
     progress([]);
+    setLive([]);
     setStep(1);
     outcome("Running");
     open("");
@@ -504,7 +530,11 @@ function Workspace({ page, user, org, fail }) {
           const packet = JSON.parse(line);
           if (packet.error) throw Error(packet.error);
           if (packet.node) progress(path => [...path,packet]);
-          if (packet.tool) update("Using " + packet.tool + "…");
+          if (packet.tool)
+            setLive((steps) => [
+              ...steps.map((x) => ({ ...x, state: "done" })),
+              { label: packet.tool, state: "running" },
+            ]);
           if (packet.step) {
             setStep(packet.step);
             meta = {
@@ -688,9 +718,18 @@ function Workspace({ page, user, org, fail }) {
         <div className="card">{manager}</div>
       </section>
     );
+  const sidebar = page === "Chat" || page === "Coder";
+  const empty = !turns.length && !active && !panel;
+  const focusComposer = () =>
+    requestAnimationFrame(() => document.querySelector(".composer textarea")?.focus());
   return (
     <section
-      className={"conversation area-" + page + (panel ? " panel-open" : "")}
+      className={
+        "conversation area-" +
+        page +
+        (panel ? " panel-open" : "") +
+        (sidebar ? " has-threads" : "")
+      }
     >
       {page === "Coder" && (
         <nav className="tabs coding" aria-label="Coder views">
@@ -706,7 +745,21 @@ function Workspace({ page, user, org, fail }) {
         </nav>
       )}
       <div className={"desk " + (view === "Code" ? "coding-active" : "")}>
-        <div className="thread">
+        {sidebar && (
+          <ThreadList
+            label={page === "Coder" ? "Coder sessions" : "Conversations"}
+            threads={threads}
+            current={turns.length ? thread : null}
+            busy={!!active || talking}
+            create={() => {
+              reset();
+              focusComposer();
+            }}
+            select={openThread}
+            save={organize}
+          />
+        )}
+        <div className={"thread" + (empty ? " is-empty" : "")}>
           <div className="row tools">
             {page === "Chat" ? (
               <select
@@ -750,7 +803,7 @@ function Workspace({ page, user, org, fail }) {
             >
               <History />
             </button>
-            <button disabled={!!active || talking} onClick={reset}>
+            <button className="tools-new" disabled={!!active || talking} onClick={reset}>
               <Plus />
               New
             </button>
@@ -917,32 +970,7 @@ function Workspace({ page, user, org, fail }) {
               {panel === "edit" ? (
                 manager
               ) : threads.length ? (
-                <Archive
-                  threads={threads}
-                  save={(data) =>
-                    api(path + "/organize", data)
-                      .then(recent)
-                      .catch(fail)
-                  }
-                  select={(t) =>
-                    api(path + "?thread=" + t.thread)
-                      .then((data) => {
-                        reset();
-                        id(t.thread);
-                        show(data);
-                        choose("");
-                        const prev = data.at(-1)?.model;
-                        if (
-                          [
-                            org.models.Chat,
-                            ...(org.models.choices || []),
-                          ].includes(prev)
-                        )
-                          pick(prev);
-                      })
-                      .catch(fail)
-                  }
-                />
+                <Archive threads={threads} save={organize} select={openThread} />
               ) : (
                 "No conversations yet"
               )}
@@ -964,39 +992,63 @@ function Workspace({ page, user, org, fail }) {
                         ? "Attach a source file for a text review."
                         : "Conversations are saved to your account."}
                 </p>
+                <Suggestions
+                  page={page}
+                  use={(text) => {
+                    edit(text);
+                    focusComposer();
+                  }}
+                />
               </div>
             )}
             {turns.map((t, i) => (
-              <article key={i}>
+              <article key={i} className="turn">
                 <pre className="bubble">{t.prompt}</pre>
-                <Answer
-                  preview={page === "Coder"}
-                  turn={t}
-                  edit={edit}
-                  fail={fail}
-                />
-                {!!t.tools?.length && (
-                  <small className="muted used-tools">
-                    Used{" "}
-                    {t.tools
-                      .map((x) => x.tool + (x.ok ? "" : " (failed)"))
-                      .join(", ")}
-                  </small>
-                )}
-                {page === "Chat" && org.tts && t.answer.length <= 4096 && (
-                  <Voice
-                    language={lang}
-                    key={thread + lang}
-                    text={t.answer}
-                    fail={fail}
-                  />
-                )}
+                <div className="turn-ai">
+                  <span className="avatar" aria-hidden="true">
+                    <Sparkles />
+                  </span>
+                  <div className="turn-body">
+                    <Steps
+                      items={(t.tools || []).map((x) => ({
+                        label: x.tool,
+                        state: x.ok ? "done" : "failed",
+                      }))}
+                    />
+                    <Answer
+                      preview={page === "Coder"}
+                      turn={t}
+                      edit={edit}
+                      fail={fail}
+                    />
+                    {page === "Chat" && org.tts && t.answer.length <= 4096 && (
+                      <Voice
+                        language={lang}
+                        key={thread + lang}
+                        text={t.answer}
+                        fail={fail}
+                      />
+                    )}
+                  </div>
+                </div>
               </article>
             ))}
             {active && (
-              <article>
+              <article className="turn" aria-busy="true">
                 <pre className="bubble">{prompt}</pre>
-                <pre>{pending || "Working · Step " + step}</pre>
+                <div className="turn-ai">
+                  <span className="avatar" aria-hidden="true">
+                    <Sparkles />
+                  </span>
+                  <div className="turn-body">
+                    <Steps items={live} />
+                    {pending ? (
+                      <pre className="streaming">{pending}</pre>
+                    ) : (
+                      <Typing label={"Working · step " + step} />
+                    )}
+                  </div>
+                </div>
               </article>
             )}
           </div>
@@ -1007,8 +1059,13 @@ function Workspace({ page, user, org, fail }) {
           <form className="card composer" onSubmit={send}>
             <textarea
               disabled={!!active || talking}
-              rows="2"
+              rows="1"
               aria-label="Message"
+              onInput={(e) => {
+                const box = e.currentTarget;
+                box.style.height = "auto";
+                box.style.height = Math.min(box.scrollHeight, 240) + "px";
+              }}
               placeholder={"Message Virgo " + page}
               value={prompt}
               maxLength="32000"
@@ -1089,12 +1146,16 @@ function Workspace({ page, user, org, fail }) {
               )}
             </div>
           </form>
+          <small className="composer-hint">
+            Enter to send · Shift + Enter for a new line · Virgo can make
+            mistakes, so check important answers.
+          </small>
         </div>
         {page === "Coder" && (
           <div className="workbench">
             <div className="row">
               <CodeXml />
-              <h2>Developer tools</h2>
+              <h2>Workspace</h2>
             </div>{" "}
             {page === "Coder" && (
               <Playground

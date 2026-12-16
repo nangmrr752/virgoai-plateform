@@ -1,0 +1,504 @@
+/*
+ * Chat and Coder conversation design.
+ * Chat follows familiar assistant layouts; Coder reads like a terminal session.
+ */
+:root {
+  --mono:
+    ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+/* Conversation sidebar */
+.conversation.has-threads {
+  padding: 0;
+}
+.has-threads .desk {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  gap: 0;
+}
+.area-Coder.has-threads .desk {
+  grid-template-columns: 256px minmax(0, 1.2fr) minmax(340px, 1fr);
+}
+.has-threads .thread {
+  padding: 14px var(--page-pad) 10px;
+}
+.threads {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 16px 12px 12px;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 70%, var(--bg));
+}
+.threads-new {
+  justify-content: flex-start;
+}
+.threads-search {
+  position: relative;
+  display: block;
+}
+.threads-search svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.threads-search input {
+  padding-left: 34px;
+  min-height: 40px;
+  font-size: 0.9rem;
+}
+.threads-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
+.threads-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+.threads-group > small {
+  padding: 6px 10px 4px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.threads-empty {
+  padding: 10px;
+  font-size: 0.88rem;
+}
+.thread-item {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  transition: background-color var(--fast, 140ms) ease;
+}
+.thread-item:hover,
+.thread-item:focus-within {
+  background: var(--soft);
+}
+.thread-item[aria-current] {
+  background: color-mix(in srgb, var(--accent) 13%, var(--soft));
+}
+.thread-item[aria-current] .thread-open {
+  font-weight: 650;
+}
+.thread-open {
+  flex: 1;
+  justify-content: flex-start;
+  min-height: 38px;
+  padding: 8px 10px;
+  background: transparent;
+  font-weight: 500;
+  font-size: 0.9rem;
+  text-align: left;
+}
+.thread-open:hover:not(:disabled) {
+  background: transparent;
+  transform: none;
+}
+.thread-open svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.thread-open span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.thread-actions {
+  display: flex;
+  opacity: 0;
+  transition: opacity var(--fast, 140ms) ease;
+}
+.thread-item:hover .thread-actions,
+.thread-item:focus-within .thread-actions,
+.thread-actions [aria-pressed="true"] {
+  opacity: 1;
+}
+.thread-actions button {
+  min-height: 32px;
+  width: 32px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.thread-actions button:hover:not(:disabled) {
+  color: var(--text);
+  transform: none;
+}
+.thread-actions svg {
+  width: 15px;
+  height: 15px;
+}
+.has-threads .tools [aria-label="History"] {
+  display: none;
+}
+
+/* Messages */
+.log article.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 0;
+}
+.turn > .bubble {
+  align-self: flex-end;
+  max-width: min(80%, 640px);
+  margin: 0;
+  padding: 10px 15px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--soft);
+  font: inherit;
+  white-space: pre-wrap;
+}
+.turn-ai {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #16396e, #2454b8);
+  color: #f1c674;
+  margin-top: 2px;
+}
+.avatar svg {
+  width: 16px;
+  height: 16px;
+}
+.turn-body {
+  min-width: 0;
+}
+.turn-body .markdown {
+  padding: 0;
+}
+.turn-body .markdown > .row:last-child {
+  gap: 4px;
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity var(--base, 220ms) ease;
+}
+.turn:hover .markdown > .row:last-child,
+.turn:focus-within .markdown > .row:last-child,
+.log article.turn:last-child .markdown > .row:last-child {
+  opacity: 1;
+}
+.turn-body .markdown > .row:last-child button {
+  min-height: 32px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.turn-body .markdown > .row:last-child button:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--text);
+  transform: none;
+}
+.streaming {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+}
+.streaming::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  animation: caret 1s steps(1) infinite;
+}
+.typing {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+}
+.typing i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: dot 1.2s ease-in-out infinite;
+}
+.typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.typing small {
+  margin-left: 8px;
+  font-size: 0.82rem;
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.steps svg {
+  width: 16px;
+  height: 16px;
+}
+.steps [data-state="done"] svg {
+  color: #18855f;
+}
+.steps [data-state="failed"] svg {
+  color: #d74d52;
+}
+.steps [data-state="running"] {
+  color: var(--text);
+}
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
+/* Empty state: welcome, suggestions and composer sit together in the middle. */
+.thread.is-empty {
+  justify-content: center;
+}
+.thread.is-empty .log {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.thread.is-empty > .tools {
+  margin-bottom: auto;
+}
+.thread.is-empty > .composer {
+  margin-bottom: auto;
+}
+.thread.is-empty .welcome {
+  padding-top: 0;
+}
+.suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: min(100%, 640px);
+  margin: 26px auto 4px;
+}
+.suggestions button {
+  justify-content: flex-start;
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+}
+.suggestions button:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: var(--shadow-sm);
+}
+
+/* Composer */
+.composer {
+  border-radius: 22px;
+  padding: 10px 12px 10px 14px;
+  gap: 6px;
+}
+.composer textarea {
+  min-height: 28px;
+  max-height: 240px;
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  resize: none;
+  box-shadow: none;
+}
+.composer textarea:focus {
+  box-shadow: none;
+}
+.composer .primary {
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 50%;
+}
+.composer .attach {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid var(--line);
+  font-size: 0.86rem;
+}
+.composer-hint {
+  display: block;
+  width: 100%;
+  max-width: var(--read, 880px);
+  margin: 6px auto 0;
+  text-align: center;
+  font-size: 0.74rem;
+}
+.thread.is-empty .composer-hint,
+.panel-open .composer-hint {
+  display: none;
+}
+
+/* Coder: a terminal-style session */
+.area-Coder .turn > .bubble {
+  align-self: stretch;
+  max-width: none;
+  padding: 8px 14px;
+  border-radius: 0 10px 10px 0;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--soft) 70%, transparent);
+  font-family: var(--mono);
+  font-size: 0.88rem;
+}
+.area-Coder .turn > .bubble::before {
+  content: "› ";
+  color: var(--accent);
+  font-weight: 700;
+}
+.area-Coder .avatar {
+  border-radius: 8px;
+  background: #0f1a2e;
+  color: #7ee2b8;
+}
+.area-Coder .steps li {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+.area-Coder .markdown pre,
+.area-Coder .streaming {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+.markdown pre {
+  border-radius: 10px;
+}
+.area-Coder .markdown pre {
+  background: #0f1a2e;
+  color: #e6edf7;
+  padding: 14px 16px;
+  overflow: auto;
+}
+.area-Coder .markdown code {
+  font-family: var(--mono);
+}
+.area-Coder .workbench {
+  margin: 0;
+  border-radius: 0;
+  border-width: 0 0 0 1px;
+  padding: 16px var(--page-pad);
+  background: color-mix(in srgb, var(--surface) 80%, var(--bg));
+}
+.area-Coder.has-threads .workbench {
+  box-shadow: none;
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+
+/* Narrower screens: the history button replaces the sidebar. */
+@media (max-width: 1280px) {
+  .area-Coder.has-threads .desk {
+    grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr);
+  }
+  .area-Coder .threads {
+    display: none;
+  }
+  .area-Coder.has-threads .tools [aria-label="History"] {
+    display: flex;
+  }
+}
+@media (max-width: 1100px) {
+  .has-threads .desk {
+    display: flex;
+  }
+  .threads {
+    display: none;
+  }
+  .has-threads .tools [aria-label="History"] {
+    display: flex;
+  }
+}
+@media (max-width: 760px) {
+  .has-threads .thread {
+    padding: 10px 12px 8px;
+  }
+  .suggestions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .suggestions button:nth-child(n + 3) {
+    display: none;
+  }
+  .composer-hint {
+    display: none;
+  }
+  .turn > .bubble {
+    max-width: 88%;
+  }
+  .turn-ai {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .avatar {
+    display: none;
+  }
+}
+
+.area-Coder .turn > .bubble {
+  width: 100%;
+}
+.thread.is-empty > .composer {
+  width: min(100%, 720px);
+}
+@media (min-width: 1101px) {
+  .has-threads .tools-new {
+    display: none;
+  }
+}
+@media (min-width: 1101px) and (max-width: 1280px) {
+  .area-Coder.has-threads .tools-new {
+    display: flex;
+  }
+}
