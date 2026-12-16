@@ -6,6 +6,7 @@ import { installAgentRoutes } from "./agents.mjs";
 import { installSecurityRoutes } from "./security.mjs";
 import { installSettingsRoutes } from "./settings.mjs";
 import { installNotifications } from "./notify.mjs";
+import { installMfa } from "./mfa.mjs";
 import { installMcpRoutes, usableTools, callApprovedTool } from "./mcp.mjs";
 import {
   semanticIndex,
@@ -255,7 +256,7 @@ app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
     req.headers.cookie?.match(/(?:^|; )virgo=([a-f0-9]{64})/)?.[1] || "",
   );
   req.user = await one(
-    "select id,email,role,team from people join sessions on person=id where token=$1 and expires>now() and role!='disabled'",
+    "select id,email,role,team,hash is not null local,totp_enabled_at is not null mfa_on from people join sessions on person=id where token=$1 and expires>now() and role!='disabled'",
     req.token,
   );
   if (req.user) {
@@ -266,6 +267,8 @@ app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
   }
   next();
 });
+const mfa = installMfa({ app, rows, one, check, event, session, consumeLoginAttempt });
+app.use("/api", mfa.gate);
 app.get("/api/state", async (req, res) => {
   const org = await one("select name,models from org");
   res.json({
@@ -349,6 +352,8 @@ app.post("/api/signin", async (req, res) => {
       "Incorrect credentials",
       401,
     );
+    const ticket = await mfa.challenge(user);
+    if (ticket) return res.json({ mfa: true, ticket });
   }
   await rows("delete from login_attempts where key=$1", account);
   await session(res, user.id);
@@ -497,7 +502,7 @@ installSecurityRoutes({
 });
 app.get("/api/admin", async (req, res) =>
   res.json({
-    people: await rows("select id,email,role,team from people order by id"),
+    people: await rows("select id,email,role,team,totp_enabled_at is not null mfa from people order by id"),
     roles: Object.keys(roles),
     teams: (await rows("select name from teams order by name")).map(
       (t) => t.name,

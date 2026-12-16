@@ -192,7 +192,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1851,4 +1851,101 @@ test("Notifications announce approvals, incidents and triage once across replica
   const log = await (await a("admin/notifications", undefined, owner)).json();
   assert.equal(log.length, 3);
   for (const n of log) assert.ok(n.results.every((r) => r.status === 200 && r.name !== "off"));
+});
+
+test("Two-step sign-in with authenticator codes, recovery codes and policy", { skip: !process.env.TEST_DATABASE_URL, timeout: 90000 }, async (t) => {
+  const { totp, fromBase32 } = await import("./mfa.mjs");
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  await db.query("create schema " + schema);
+  await db.query("set search_path=" + schema);
+  const apps = [];
+  t.after(async () => {
+    for (const { child } of apps) child.kill("SIGKILL");
+    await Promise.all(apps.map((a) => a.done));
+    await db.query("drop schema " + schema + " cascade");
+    await db.end();
+  });
+  const key = randomUUID();
+  const port = 32897, origin = "http://127.0.0.1:" + port;
+  const child = spawn(process.execPath, ["api.mjs"], {
+    stdio: "inherit",
+    env: {
+      ...process.env, METRICS_PORT: String(port + 100), PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
+      DATABASE_URL: process.env.TEST_DATABASE_URL, PGOPTIONS: "-c search_path=" + schema,
+      MODEL_URL: "http://127.0.0.1:9/v1", SETTINGS_KEY: "ef".repeat(32),
+    },
+  });
+  apps.push({ child, done: new Promise((resolve) => child.once("exit", resolve)) });
+  const call = (path, body, cookie = "") => realFetch(origin + "/api/" + path, {
+    method: body ? "POST" : "GET",
+    headers: { origin, cookie, "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000),
+  });
+  for (let i = 0; i < 200 && !(await realFetch(origin + "/health/ready").catch(() => null))?.ok; i++) await wait(50);
+  const cookieOf = (r) => r.headers.get("set-cookie")?.split(";")[0];
+  const code = (secret, offset = 0) => totp(fromBase32(secret), Math.floor(Date.now() / 30000) + offset);
+  const owner = cookieOf(await call("signin", { setup: true, key, name: "Test", model: "local", email: "owner@example.org", password: "owner-password-1" }));
+
+  // Enrol: wrong code refused, right code turns it on and returns 10 recovery codes.
+  const setup = await (await call("account/mfa/setup", {}, owner)).json();
+  assert.match(setup.uri, /^otpauth:\/\/totp\/Virgo%20AI:owner%40example\.org\?secret=[A-Z2-7]{32}&/);
+  assert.equal((await call("account/mfa/enable", { code: "000000" }, owner)).status, 400);
+  const enabled = await (await call("account/mfa/enable", { code: code(setup.secret) }, owner)).json();
+  assert.equal(enabled.codes.length, 10);
+  const row = (await db.query("select totp_secret,totp_pending from people where email='owner@example.org'")).rows[0];
+  assert.match(row.totp_secret, /^v1:/);
+  assert.ok(!row.totp_secret.includes(setup.secret) && row.totp_pending === null);
+  assert.equal((await call("state", undefined, owner)).status, 200, "enrolling session stays signed in");
+
+  // Password alone no longer signs in.
+  const first = await call("signin", { email: "owner@example.org", password: "owner-password-1" });
+  const { mfa, ticket } = await first.json();
+  assert.equal(mfa, true);
+  assert.equal(cookieOf(first), undefined);
+  assert.equal((await call("signin/mfa", { ticket, code: "123456" })).status, 401);
+  assert.equal((await call("signin/mfa", { ticket: "f".repeat(64), code: code(setup.secret, 1) })).status, 401);
+  // The enrolment code's step is used, so the next step's code signs in.
+  const ok = await call("signin/mfa", { ticket, code: code(setup.secret, 1) });
+  assert.equal(ok.status, 200);
+  const owner2 = cookieOf(ok);
+  assert.equal((await (await call("state", undefined, owner2)).json()).user.mfa, true);
+  // The same code cannot be used again, and a used ticket is gone.
+  assert.equal((await call("signin/mfa", { ticket, code: code(setup.secret, 1) })).status, 401);
+  const again = (await (await call("signin", { email: "owner@example.org", password: "owner-password-1" })).json()).ticket;
+  assert.equal((await call("signin/mfa", { ticket: again, code: code(setup.secret, 1) })).status, 401, "replayed code");
+  // Recovery codes work once, in any format.
+  assert.equal((await call("signin/mfa", { ticket: again, recovery: enabled.codes[0].toUpperCase().replace("-", " ") })).status, 200);
+  const third = (await (await call("signin", { email: "owner@example.org", password: "owner-password-1" })).json()).ticket;
+  assert.equal((await call("signin/mfa", { ticket: third, recovery: enabled.codes[0] })).status, 401);
+  // Five wrong codes end the ticket.
+  for (let i = 0; i < 4; i++) await call("signin/mfa", { ticket: third, code: "000000" });
+  assert.equal((await call("signin/mfa", { ticket: third, recovery: enabled.codes[1] })).status, 429);
+
+  // Policy "everyone": a password account without two-step can only enrol.
+  assert.equal((await call("admin/user", { email: "member@example.org", password: "member-password-1", role: "member" }, owner2)).status, 200);
+  assert.equal((await call("admin/settings", { kind: "mfa", config: { enforce: "everyone" } }, owner2)).status, 200);
+  await wait(5200); // policy cache
+  const member = cookieOf(await call("signin", { email: "member@example.org", password: "member-password-1" }));
+  const state = await (await call("state", undefined, member)).json();
+  assert.equal(state.user.mfaSetupRequired, true);
+  assert.equal((await call("metrics", undefined, member)).status, 403);
+  assert.equal((await call("account/mfa", undefined, member)).status, 200);
+  const mSetup = await (await call("account/mfa/setup", {}, member)).json();
+  assert.equal((await call("account/mfa/enable", { code: code(mSetup.secret) }, member)).status, 200);
+  assert.equal((await call("metrics", undefined, member)).status, 200, "enrolled member is let through");
+  // Required: cannot be turned off.
+  assert.equal((await call("account/mfa/disable", { code: code(mSetup.secret, 1) }, member)).status, 409);
+
+  // An administrator reset clears it and signs the person out.
+  const memberId = (await db.query("select id from people where email='member@example.org'")).rows[0].id;
+  assert.equal((await call("admin/user/mfa-reset", { id: memberId }, owner2)).status, 200);
+  assert.equal((await call("state", undefined, member)).status, 200);
+  assert.ok(!(await (await call("state", undefined, member)).json()).user, "signed out");
+  assert.equal((await db.query("select count(*)::int n from mfa_recovery where person=$1", [memberId])).rows[0].n, 0);
+  const audit = (await db.query("select action from audit_log")).rows.map((r) => r.action).join("\n");
+  assert.match(audit, /Turned on two-step sign-in/);
+  assert.match(audit, /Reset two-step sign-in for member@example.org/);
+  assert.match(audit, /Signed in with two-step \(recovery code\)/);
 });

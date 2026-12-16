@@ -110,7 +110,7 @@ export const catalog = {
   mfa: {
     section: "Two-step",
     label: "Authenticator app (TOTP)",
-    status: "stored",
+    status: "live",
     single: true,
     description:
       "Google Authenticator, Microsoft Authenticator or any TOTP app.",

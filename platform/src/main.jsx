@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { ThreadList, Suggestions, Steps, Typing } from "./chatui.jsx";
 import { Library, Sheet } from "./build.jsx";
+import { CodeStep, TwoStep } from "./account.jsx";
 import { AdminNav, Settings as SettingsSection, settingsSections } from "./admin.jsx";
 import "./style.css";
 import "./refresh.css";
@@ -103,13 +104,24 @@ function Brand() {
 }
 function Login({ setup, sso, reload }) {
   const [error, set] = useState("");
+  const [ticket, setTicket] = useState(null);
+  if (ticket)
+    return (
+      <main className="login">
+        <div className="card stack">
+          <Brand />
+          <CodeStep api={api} ticket={ticket} done={reload} back={() => setTicket(null)} />
+        </div>
+      </main>
+    );
   return (
     <main className="login">
       <form
         className="card stack"
         onSubmit={async (e) => {
           try {
-            await api("signin", { ...form(e), setup });
+            const r = await api("signin", { ...form(e), setup });
+            if (r?.mfa) return setTicket(r.ticket);
             await reload();
           } catch (e) {
             set(e.message);
@@ -285,6 +297,19 @@ function Admin({ user, org, reload, fail }) {
             {data.people.map((p) => (
               <label className="row" key={p.id}>
                 {p.email} · {p.team}
+                {p.mfa && <small className="admin-status live">2-step</small>}
+                {p.mfa && p.id !== user.id && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      confirm("Reset two-step sign-in for " + p.email + "? They will be signed out and can set it up again.") &&
+                        save("user/mfa-reset", { id: p.id });
+                    }}
+                  >
+                    Reset 2-step
+                  </button>
+                )}
                 <select
                   className="right"
                   disabled={p.id === user.id}
@@ -1301,7 +1326,8 @@ function App() {
     [collapsed, compact] = useState(() => matchMedia("(max-width: 1100px)").matches),
     [drawer, open] = useState(false),
     [error, warn] = useState(""),
-    [dark, theme] = useState(localStorage.theme === "dark");
+    [dark, theme] = useState(localStorage.theme === "dark"),
+    [account, setAccount] = useState(false);
   const fail = (e) => warn(e.message);
   const reload = () => api("state").then(set);
   useEffect(() => {
@@ -1330,6 +1356,20 @@ function App() {
   }
   if (!state) return <p>{error || "Opening Virgo…"}</p>;
   if (!state.user) return <Login {...state} reload={reload} />;
+  if (state.user.mfaSetupRequired)
+    return (
+      <main className="login">
+        <div className="card stack">
+          <Brand />
+          <h1>Set up two-step sign-in</h1>
+          <TwoStep api={api} fail={fail} onChange={reload} forced />
+          {error && <span role="alert">{error}</span>}
+          <button className="link-button" onClick={() => api("logout", {}).then(() => location.reload())}>
+            Sign out
+          </button>
+        </div>
+      </main>
+    );
   const props = { ...state, page, go, reload, fail };
   return (
     <div className={collapsed ? "shell collapsed" : "shell"}>
@@ -1359,9 +1399,12 @@ function App() {
               </button>
             ),
         )}
-        <small className="account">
-          {state.user.email} · {state.user.role}
-        </small>
+        <button className="account" title="Account and two-step sign-in" onClick={() => (setAccount(true), open(false))}>
+          <small>
+            {state.user.email} · {state.user.role}
+            {state.user.mfa && " · 2-step on"}
+          </small>
+        </button>
         <button
           aria-label="Sign out"
           onClick={() =>
@@ -1373,6 +1416,11 @@ function App() {
           <LogOut /> <span>Sign out</span>
         </button>
       </aside>
+      {account && (
+        <Sheet title="Account · two-step sign-in" close={() => setAccount(false)}>
+          <TwoStep api={api} fail={fail} onChange={reload} />
+        </Sheet>
+      )}
       <main>
         <header className="row">
           <button
