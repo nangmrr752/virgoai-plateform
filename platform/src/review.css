@@ -14,7 +14,8 @@ aside button.account {
   border-radius: 12px;
   color: inherit;
 }
-.avatar {
+aside .avatar,
+.people-who .avatar {
   display: grid;
   place-items: center;
   width: 32px;
@@ -69,13 +70,6 @@ aside .account-text small {
 }
 .suggestions {
   width: min(100%, 720px);
-}
-.area-Coder .thread > .tools > small:first-child,
-.area-Coder .thread > .tools > span:first-child {
-  padding: 3px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 0.78rem;
 }
 
 /* Coder workspace: disclosure panels as tidy cards. */

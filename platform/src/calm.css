@@ -1,0 +1,586 @@
+/*
+ * Calm conversation and console styling (loaded last).
+ * Chat, Bots and Studio: one quiet surface, serif replies, controls inside
+ * the composer. Coder: a terminal. Security: lighter, less boxed.
+ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- Chat, Bots, Studio ---------- */
+.conversation:not(.area-Coder) {
+  --calm-bg: #f8f7f4;
+  --calm-line: #e7e4dc;
+  --calm-user: #eeebe4;
+  --calm-ink: #1f2a3d;
+  --serif:
+    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia,
+    serif;
+  background: var(--calm-bg);
+}
+[data-theme="dark"] .conversation:not(.area-Coder) {
+  --calm-bg: #111a2b;
+  --calm-line: #26344d;
+  --calm-user: #1d2a42;
+  --calm-ink: #e6ebf3;
+}
+.conversation:not(.area-Coder) .threads {
+  background: var(--calm-bg);
+  border-right: 1px solid var(--calm-line);
+}
+.conversation:not(.area-Coder) .threads .primary {
+  justify-content: flex-start;
+  background: transparent;
+  color: var(--calm-ink);
+  border: 1px solid var(--calm-line);
+  box-shadow: none;
+  font-weight: 600;
+}
+.conversation:not(.area-Coder) .threads .primary svg {
+  color: var(--accent);
+}
+.conversation:not(.area-Coder) .threads .primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--calm-line) 50%, transparent);
+  transform: none;
+}
+.conversation:not(.area-Coder) .threads [aria-current="true"],
+.conversation:not(.area-Coder) .threads .active {
+  background: color-mix(in srgb, var(--calm-line) 75%, transparent);
+  color: var(--calm-ink);
+}
+
+/* Toolbar: a few quiet icons */
+.conversation:not(.area-Coder)
+  .thread
+  > .tools
+  button:not(.crumb):not(.tools-new) {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+.conversation:not(.area-Coder) .thread > .tools button:hover:not(:disabled) {
+  color: var(--calm-ink);
+  background: color-mix(in srgb, var(--calm-line) 55%, transparent);
+  transform: none;
+}
+
+/* Greeting */
+.conversation:not(.area-Coder) .welcome h1 {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(1.9rem, 2.6vw, 2.5rem);
+  letter-spacing: -0.01em;
+  color: var(--calm-ink);
+}
+.conversation:not(.area-Coder) .welcome .module-icon {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: none;
+  color: #d39a2c;
+}
+.conversation:not(.area-Coder) .welcome p {
+  font-size: 1rem;
+}
+
+/* Messages */
+.conversation:not(.area-Coder) .turn > .bubble {
+  background: var(--calm-user);
+  color: var(--calm-ink);
+  border: 0;
+  border-radius: 18px;
+  padding: 10px 16px;
+  font-size: 0.98rem;
+  box-shadow: none;
+}
+.conversation:not(.area-Coder) .turn-ai .avatar {
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  border: 1px solid var(--calm-line);
+  color: #d39a2c;
+  box-shadow: none;
+}
+.conversation:not(.area-Coder) .turn-body .markdown {
+  font-family: var(--serif);
+  font-size: 1.06rem;
+  line-height: 1.72;
+  color: var(--calm-ink);
+}
+.conversation:not(.area-Coder)
+  .turn-body
+  .markdown
+  :is(h1, h2, h3, h4, strong, b) {
+  font-weight: 650;
+}
+.conversation:not(.area-Coder) .markdown pre {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #1c2333;
+  color: #e4e9f2;
+  box-shadow: none;
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+.conversation:not(.area-Coder) .markdown :not(pre) > code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--calm-line) 70%, transparent);
+  font-size: 0.88em;
+}
+.conversation:not(.area-Coder) .markdown table,
+.area-Coder .markdown table {
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-family: var(--font, system-ui, sans-serif);
+  font-size: 0.92rem;
+  background: transparent;
+  box-shadow: none;
+}
+.conversation:not(.area-Coder) .markdown :is(th, td) {
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--calm-line);
+  text-align: left;
+}
+.conversation:not(.area-Coder) .markdown th {
+  font-weight: 650;
+  border-bottom-width: 2px;
+}
+.conversation:not(.area-Coder) .markdown :is(div, figure):has(> table) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* Composer with controls inside */
+.conversation:not(.area-Coder) .composer {
+  background: var(--surface);
+  border: 1px solid var(--calm-line);
+  border-radius: 24px;
+  box-shadow: 0 6px 24px rgb(20 30 50 / 0.06);
+  padding: 12px 12px 10px 16px;
+}
+.conversation:not(.area-Coder) .composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--calm-line));
+  box-shadow: 0 6px 24px rgb(20 30 50 / 0.09);
+}
+.composer textarea {
+  font-size: 1rem;
+}
+.composer .row {
+  align-items: center;
+  gap: 6px;
+}
+.composer .attach {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid var(--calm-line, var(--line));
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+.composer .attach:hover {
+  color: var(--text);
+}
+.composer-model {
+  max-width: 220px;
+  min-height: 34px;
+  padding: 4px 28px 4px 10px;
+  border: 0;
+  border-radius: 10px;
+  background-color: transparent;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+small.composer-model {
+  padding: 4px 6px;
+  cursor: default;
+}
+.composer-model:hover:not(:disabled) {
+  background-color: color-mix(
+    in srgb,
+    var(--calm-line, var(--line)) 55%,
+    transparent
+  );
+  color: var(--text);
+}
+.composer .send {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 12px;
+}
+.composer .row > .send:first-of-type:not(.right) {
+  margin-left: 0;
+}
+.composer .row > :not(.composer-model) + .send {
+  margin-left: auto;
+}
+
+/* Suggestions: chips under the composer */
+.thread > .suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: min(100%, 720px);
+  margin: 14px auto 0;
+}
+.thread > .suggestions button {
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid var(--calm-line, var(--line));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+.thread > .suggestions button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: none;
+  transform: none;
+}
+.thread.is-empty > .suggestions {
+  margin-bottom: auto;
+}
+.thread.is-empty > .composer {
+  margin-bottom: 0;
+}
+
+/* ---------- Coder: a terminal ---------- */
+.area-Coder {
+  --term-bg: #0c1322;
+  --term-line: #1f2b44;
+  --term-ink: #d5deeb;
+  --term-dim: #7c8aa5;
+  --term-accent: #f1c674;
+  --term-ok: #7ee2a8;
+  --mono:
+    ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas,
+    monospace;
+}
+.area-Coder .thread {
+  background: var(--term-bg);
+  color: var(--term-ink);
+  font-family: var(--mono);
+}
+.area-Coder .thread > .tools {
+  margin: 0 0 4px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--term-line);
+}
+.area-Coder .thread > .tools button {
+  background: transparent;
+  border: 0;
+  color: var(--term-dim);
+}
+.area-Coder .thread > .tools button:hover:not(:disabled) {
+  background: #16213a;
+  color: var(--term-ink);
+  transform: none;
+}
+.term-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--term-dim);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+.term-title i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #3a4660;
+}
+.term-title i:nth-child(1) {
+  background: #e0605a;
+}
+.term-title i:nth-child(2) {
+  background: #e5b74a;
+}
+.term-title i:nth-child(3) {
+  background: #5cc26f;
+}
+.term-title span {
+  margin-left: 8px;
+}
+.area-Coder .welcome h1 {
+  font-family: var(--mono);
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--term-ink);
+}
+.area-Coder .welcome h1::before {
+  content: "✻ ";
+  color: var(--term-accent);
+}
+.area-Coder .welcome p {
+  color: var(--term-dim);
+  font-size: 0.9rem;
+}
+.area-Coder .welcome .module-icon {
+  display: none;
+}
+.area-Coder .turn > .bubble {
+  background: transparent;
+  border: 0;
+  border-left: 0;
+  padding: 4px 0;
+  color: #f3f6fb;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  box-shadow: none;
+}
+.area-Coder .turn > .bubble::before {
+  content: "› ";
+  color: var(--term-accent);
+  font-weight: 700;
+}
+.area-Coder .turn-ai .avatar {
+  display: none;
+}
+.area-Coder .turn-ai {
+  position: relative;
+  padding-left: 18px;
+}
+.area-Coder .turn-ai::before {
+  content: "●";
+  position: absolute;
+  left: 0;
+  top: 2px;
+  color: var(--term-ok);
+  font-size: 0.75rem;
+}
+.area-Coder .turn-body .markdown {
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  line-height: 1.65;
+  color: var(--term-ink);
+}
+.area-Coder .turn-body .markdown :is(strong, b, h1, h2, h3, h4) {
+  color: #ffffff;
+}
+.area-Coder .markdown pre {
+  background: #111b2f;
+  border: 1px solid var(--term-line);
+  border-radius: 8px;
+  color: #dfe7f3;
+}
+.area-Coder .markdown :not(pre) > code {
+  color: var(--term-accent);
+  background: transparent;
+}
+.area-Coder .markdown :is(th, td) {
+  padding: 6px 12px;
+  border: 1px solid var(--term-line);
+  color: var(--term-ink);
+  background: transparent;
+}
+.area-Coder .markdown :is(div, figure):has(> table) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.area-Coder .markdown .row button {
+  background: transparent;
+  color: var(--term-dim);
+  border: 1px solid var(--term-line);
+}
+.area-Coder .composer {
+  position: relative;
+  background: #0f182b;
+  border: 1px solid #2a3957;
+  border-radius: 10px;
+  box-shadow: none;
+  padding: 10px 10px 8px 30px;
+}
+.area-Coder .composer::before {
+  content: "›";
+  position: absolute;
+  left: 13px;
+  top: 12px;
+  color: var(--term-accent);
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.area-Coder .composer:focus-within {
+  border-color: #46608f;
+}
+.area-Coder .composer textarea {
+  background: transparent;
+  color: #f3f6fb;
+  font-family: var(--mono);
+  font-size: 0.92rem;
+}
+.area-Coder .composer textarea::placeholder {
+  color: var(--term-dim);
+}
+.area-Coder .composer .attach {
+  border-color: #2a3957;
+  color: var(--term-dim);
+}
+.area-Coder .composer-hint {
+  color: var(--term-dim);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+}
+.area-Coder .thread > .suggestions button {
+  border-color: var(--term-line);
+  color: var(--term-dim);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  border-radius: 8px;
+}
+.area-Coder .thread > .suggestions button:hover:not(:disabled) {
+  background: #16213a;
+  color: var(--term-ink);
+}
+.area-Coder .steps {
+  color: var(--term-dim);
+}
+.area-Coder .threads {
+  border-right: 1px solid var(--line);
+}
+
+/* ---------- Security: lighter, less boxed ---------- */
+.security-console h1 {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.security-console .sc-stats span,
+.security-console .sc-feed {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--soft) 70%, var(--surface));
+  font-weight: 500;
+}
+.security-console .sc-pane {
+  border-color: color-mix(in srgb, var(--line) 75%, transparent);
+  box-shadow: none;
+}
+.security-console .sc-incident {
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left-width: 3px;
+  border-left-style: solid;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  padding: 10px 12px;
+}
+.security-console .sc-incident:hover {
+  background: color-mix(in srgb, var(--soft) 65%, transparent);
+  transform: none;
+}
+.security-console .sc-incident[aria-current="true"],
+.security-console .sc-incident[aria-pressed="true"],
+.security-console .sc-incident.active {
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  box-shadow: none;
+}
+.security-console .sc-incident strong {
+  font-weight: 600;
+}
+.security-console .sc-detail-head h2 {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.security-console .tabs {
+  gap: 4px;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.security-console .tabs button {
+  min-height: 38px;
+  margin-bottom: -1px;
+  padding: 6px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+.security-console .tabs button[aria-pressed="true"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  background: transparent;
+}
+.security-console .tabs button:hover:not(:disabled) {
+  transform: none;
+  color: var(--text);
+}
+.security-console .sc-detail article {
+  border-color: color-mix(in srgb, var(--line) 75%, transparent);
+  box-shadow: none;
+  background: transparent;
+}
+.security-console .sc-detail-head button:not(.primary),
+.security-console .sc-actions button:not(.on) {
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+/* Fixes after preview */
+.composer .row > .composer-model {
+  flex: 0 0 auto;
+  width: auto;
+}
+.area-Coder .turn-ai {
+  display: block;
+}
+.area-Coder .thread > .tools > .term-title {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: 0.8rem;
+}
+.conversation .threads .primary {
+  justify-content: flex-start;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  font-weight: 600;
+}
+.conversation .threads .primary svg {
+  color: var(--accent);
+}
+section.security-console .sc-detail .tabs button,
+section.security-console .sc-detail .tabs button[aria-pressed="true"] {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+section.security-console .sc-detail .tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+section.security-console .sc-detail .tabs {
+  box-shadow: none;
+}

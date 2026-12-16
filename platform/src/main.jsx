@@ -56,6 +56,7 @@ import "./chat.css";
 import "./build.css";
 import "./admin.css";
 import "./review.css";
+import "./calm.css";
 const icons = {
   Overview: LayoutDashboard,
   Chat: MessagesSquare,
@@ -935,21 +936,13 @@ function Workspace({ page, user, org, fail }) {
                 <ArrowLeft /> {page}
               </button>
             )}
-            {page === "Chat" ? (
-              <select
-                aria-label="Chat model"
-                disabled={!!active || talking}
-                value={model}
-                onChange={(e) => pick(e.target.value)}
-              >
-                {[
-                  ...new Set([org.models.Chat, ...(org.models.choices || [])]),
-                ].map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            ) : (
-              <small>{org.models[page] || org.models.Chat}</small>
+            {page === "Coder" && (
+              <span className="term-title" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <span>virgo-coder — {org.models.Coder || org.models.Chat}</span>
+              </span>
             )}
             {page === "Chat" && !!chatTools.length && (
               <button
@@ -1154,7 +1147,13 @@ function Workspace({ page, user, org, fail }) {
             {!turns.length && !active && !panel && (
               <div className="welcome">
                 <Icon className="module-icon" />
-                <h1>{tips[page]}</h1>
+                <h1>
+                  {page === "Chat"
+                    ? (new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening") +
+                      ", " +
+                      user.email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+                    : tips[page]}
+                </h1>
                 <p>
                   {library && page !== "Chat" && !items.length
                     ? canWrite
@@ -1166,13 +1165,6 @@ function Workspace({ page, user, org, fail }) {
                         ? "Attach a source file for a text review."
                         : "Conversations are saved to your account."}
                 </p>
-                <Suggestions
-                  page={page}
-                  use={(text) => {
-                    edit(text);
-                    focusComposer();
-                  }}
-                />
               </div>
             )}
             {turns.map((t, i) => (
@@ -1257,9 +1249,9 @@ function Workspace({ page, user, org, fail }) {
               }}
             />
             <div className="row">
-              <label className="attach">
+              <label className="attach" title="Attach a file">
                 <Paperclip />
-                Attach
+                <span className="sr-only">Attach</span>
                 <input
                   type="file"
                   disabled={!!active || talking}
@@ -1294,12 +1286,27 @@ function Workspace({ page, user, org, fail }) {
                   fail={fail}
                 />
               )}
+              {page === "Chat" ? (
+                <select
+                  className="composer-model right"
+                  aria-label="Chat model"
+                  disabled={!!active || talking}
+                  value={model}
+                  onChange={(e) => pick(e.target.value)}
+                >
+                  {[...new Set([org.models.Chat, ...(org.models.choices || [])])].map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              ) : (
+                page !== "Coder" && <small className="composer-model right">{org.models[page] || org.models.Chat}</small>
+              )}
               {active && !talking ? (
                 <button
                   key="stop"
                   type="button"
                   aria-label="Stop"
-                  className="primary right"
+                  className="primary send"
                   onClick={() => active.abort()}
                 >
                   <Square />
@@ -1307,7 +1314,7 @@ function Workspace({ page, user, org, fail }) {
               ) : (
                 <button
                   key="send"
-                  className="primary right"
+                  className="primary send"
                   aria-label="Send"
                   disabled={
                     talking ||
@@ -1320,6 +1327,15 @@ function Workspace({ page, user, org, fail }) {
               )}
             </div>
           </form>
+          {empty && (
+            <Suggestions
+              page={page}
+              use={(text) => {
+                edit(text);
+                focusComposer();
+              }}
+            />
+          )}
           <small className="composer-hint">
             Enter to send · Shift + Enter for a new line · Virgo can make
             mistakes, so check important answers.
