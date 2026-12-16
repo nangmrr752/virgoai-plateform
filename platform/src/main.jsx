@@ -103,14 +103,18 @@ function Brand() {
   );
 }
 function Login({ setup, sso, reload }) {
-  const [error, set] = useState("");
+  const [error, set] = useState(() => {
+    const e = new URLSearchParams(location.search).get("signin_error") || "";
+    if (e) history.replaceState(null, "", location.pathname + location.hash);
+    return e;
+  });
   const [ticket, setTicket] = useState(null);
   if (ticket)
     return (
       <main className="login">
         <div className="card stack">
           <Brand />
-          <CodeStep api={api} ticket={ticket} done={reload} back={() => setTicket(null)} />
+          <CodeStep api={api} ticket={ticket.ticket} methods={ticket.methods || ["totp"]} done={reload} back={() => setTicket(null)} />
         </div>
       </main>
     );
@@ -121,7 +125,7 @@ function Login({ setup, sso, reload }) {
         onSubmit={async (e) => {
           try {
             const r = await api("signin", { ...form(e), setup });
-            if (r?.mfa) return setTicket(r.ticket);
+            if (r?.mfa) return setTicket(r);
             await reload();
           } catch (e) {
             set(e.message);

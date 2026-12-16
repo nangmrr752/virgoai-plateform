@@ -207,6 +207,7 @@ function parseToolArgs(raw, check) {
 
 export function installAgentRoutes({
   app,
+  confirm = async () => false,
   rows,
   one,
   pool,
@@ -925,6 +926,7 @@ export function installAgentRoutes({
     const id = Number(req.params.approvalId) || 0;
     const found = await one(decidable + " and a.id=$4", req.user.id, req.user.role === "admin", req.user.team, id);
     check(found, "Approval not found or already decided", 404);
+    if (decision === "approve") await confirm(req, `Approve ${found.tool} for agent ${found.agent}`);
     const updated = await one(
       "update agent_approvals set status=$2,decided_by=$3,decided_at=now() where id=$1 and status='pending' returning run_id",
       id,

@@ -3,10 +3,35 @@ import QRCode from "qrcode";
 import { ShieldCheck, Copy, Download } from "lucide-react";
 
 // Second sign-in step: authenticator code or a one-time recovery code.
-export function CodeStep({ api, ticket, done, back }) {
+export function CodeStep({ api, ticket, methods = ["totp"], done, back }) {
   const [recovery, useRecovery] = useState(false);
   const [error, set] = useState("");
   const [busy, setBusy] = useState(false);
+  const duo = methods.includes("duo");
+  const startDuo = async () => {
+    setBusy(true);
+    set("");
+    try {
+      location.assign((await api("signin/duo", { ticket })).url);
+    } catch (err) {
+      set(err.message);
+      setBusy(false);
+    }
+  };
+  if (!methods.includes("totp"))
+    return (
+      <div className="stack">
+        <h1>Two-step sign-in</h1>
+        <p>Your organization uses Duo. Continue to approve this sign-in with Duo Push, a passcode or another Duo method.</p>
+        {error && <span role="alert">{error}</span>}
+        <button className="primary" disabled={busy} onClick={startDuo} autoFocus>
+          <ShieldCheck /> {busy ? "Opening Duo…" : "Continue with Duo"}
+        </button>
+        <button type="button" className="link-button" onClick={back}>
+          Back to sign-in
+        </button>
+      </div>
+    );
   return (
     <form
       className="stack"
@@ -50,6 +75,11 @@ export function CodeStep({ api, ticket, done, back }) {
       <button className="primary" disabled={busy}>
         {busy ? "Checking…" : "Verify"}
       </button>
+      {duo && (
+        <button type="button" disabled={busy} onClick={startDuo}>
+          <ShieldCheck /> Use Duo instead
+        </button>
+      )}
       <button type="button" className="link-button" onClick={() => (useRecovery(!recovery), set(""))}>
         {recovery ? "Use the authenticator app instead" : "Use a recovery code"}
       </button>

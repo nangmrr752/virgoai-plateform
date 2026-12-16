@@ -86,7 +86,7 @@ const intro = {
   "Sign-in":
     "Directory sign-in. Settings are validated and stored; LDAP sign-in is enabled in a following release.",
   "Two-step":
-    "Authenticator-app policy is enforced now: people set it up from their account (click your email in the sidebar). Duo settings are stored for a following release.",
+    "Authenticator apps and Duo are enforced at sign-in. People set up an authenticator from their account (click your email in the sidebar). Duo Push can also confirm approvals.",
   Notifications:
     "Webhook, Teams and Telegram receive agent approval requests, new high and critical incidents and AI triage awaiting approval. Choose per destination which to send.",
   "Source control":

@@ -7,6 +7,7 @@ import { installSecurityRoutes } from "./security.mjs";
 import { installSettingsRoutes } from "./settings.mjs";
 import { installNotifications } from "./notify.mjs";
 import { installMfa } from "./mfa.mjs";
+import { createDuo } from "./duo.mjs";
 import { installMcpRoutes, usableTools, callApprovedTool } from "./mcp.mjs";
 import {
   semanticIndex,
@@ -267,7 +268,9 @@ app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
   }
   next();
 });
-const mfa = installMfa({ app, rows, one, check, event, session, consumeLoginAttempt });
+// settingsStore is created further down; Duo only reads it at request time.
+const duo = createDuo({ read: (...a) => settingsStore.read(...a) });
+const mfa = installMfa({ app, rows, one, check, event, session, consumeLoginAttempt, duo });
 app.use("/api", mfa.gate);
 app.get("/api/state", async (req, res) => {
   const org = await one("select name,models from org");
@@ -352,8 +355,8 @@ app.post("/api/signin", async (req, res) => {
       "Incorrect credentials",
       401,
     );
-    const ticket = await mfa.challenge(user);
-    if (ticket) return res.json({ mfa: true, ticket });
+    const second = await mfa.challenge(user);
+    if (second) return res.json({ mfa: true, ...second });
   }
   await rows("delete from login_attempts where key=$1", account);
   await session(res, user.id);
@@ -444,6 +447,7 @@ app.get("/api/admin/notifications", async (req, res) =>
 installMcpRoutes({ app, rows, one, check, event });
 const agentQueue = installAgentRoutes({
   app,
+  confirm: (req, summary) => duo.confirm(req.user, summary),
   rows,
   one,
   pool,
@@ -485,6 +489,7 @@ const agentQueue = installAgentRoutes({
 });
 installSecurityRoutes({
   app,
+  confirm: (req, summary) => duo.confirm(req.user, summary),
   rows,
   one,
   pool,
@@ -943,7 +948,7 @@ async function acquireLease(person) {
   }
 }
 app.post("/api/chat/:mod", (req,res)=>runChat(req,res));
-const stopStudio = installAutomations({app,one,rows,check,allow,field,event,access,runChat});
+const stopStudio = installAutomations({app,one,rows,check,allow,field,event,access,runChat,confirm:(req,summary)=>duo.confirm(req.user,summary)});
 async function runChat(req, res) {
   const mod = req.params.mod,
     person = req.user.id,

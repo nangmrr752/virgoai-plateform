@@ -192,7 +192,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1948,4 +1948,137 @@ test("Two-step sign-in with authenticator codes, recovery codes and policy", { s
   assert.match(audit, /Turned on two-step sign-in/);
   assert.match(audit, /Reset two-step sign-in for member@example.org/);
   assert.match(audit, /Signed in with two-step \(recovery code\)/);
+});
+
+test("Duo Universal Prompt sign-in and Duo Push approvals fail closed", { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async (t) => {
+  const { signJwt, verifyJwt, signAuthApi } = await import("./duo.mjs");
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  await db.query("create schema " + schema);
+  await db.query("set search_path=" + schema);
+  const CLIENT = "DIWEBSDKCLIENT0000001", SECRET = "websdk-secret-" + "x".repeat(26), IKEY = "DIAUTHAPI00000000001", SKEY = "authapi-secret-" + "y".repeat(25);
+  const duo = { healthy: true, push: "allow", wrongUser: false, codes: new Map(), pushes: [] };
+  let duoBase;
+  const form = async (req) => { let b = ""; for await (const c of req) b += c; return b; };
+  const stub = createServer(async (req, res) => {
+    const json = (o, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
+    const body = await form(req);
+    const f = Object.fromEntries(new URLSearchParams(body));
+    if (req.url === "/oauth/v1/health_check") {
+      verifyJwt(f.client_assertion, SECRET);
+      return duo.healthy ? json({ stat: "OK" }) : json({ stat: "FAIL" }, 500);
+    }
+    if (req.url === "/oauth/v1/token") {
+      const a = verifyJwt(f.client_assertion, SECRET);
+      assert.equal(a.aud, duoBase + "/oauth/v1/token");
+      const grant = duo.codes.get(f.code);
+      if (!grant) return json({ error: "invalid_grant" }, 400);
+      duo.codes.delete(f.code);
+      return json({
+        id_token: signJwt({ iss: duoBase + "/oauth/v1/token", aud: CLIENT, exp: Math.floor(Date.now() / 1000) + 300, nonce: grant.nonce,
+          preferred_username: duo.wrongUser ? "someone@example.org" : grant.uname, auth_result: { result: "allow" } }, SECRET),
+      });
+    }
+    if (req.url === "/auth/v2/auth") {
+      const params = Object.fromEntries(new URLSearchParams(body));
+      const { authorization } = signAuthApi({ ikey: IKEY, skey: SKEY, host: req.headers.host, method: "POST", path: "/auth/v2/auth", params, date: req.headers.date });
+      if (authorization !== req.headers.authorization) return json({ stat: "FAIL", message: "Invalid signature" }, 401);
+      duo.pushes.push(params);
+      return json({ stat: "OK", response: { result: duo.push, status_msg: duo.push === "allow" ? "Success" : "Login request denied" } });
+    }
+    json({ stat: "FAIL" }, 404);
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  duoBase = "http://127.0.0.1:" + stub.address().port;
+  const apps = [];
+  t.after(async () => {
+    for (const { child } of apps) child.kill("SIGKILL");
+    await Promise.all(apps.map((a) => a.done));
+    stub.close();
+    await db.query("drop schema " + schema + " cascade");
+    await db.end();
+  });
+  const key = randomUUID(), port = 32899, origin = "http://127.0.0.1:" + port;
+  const child = spawn(process.execPath, ["api.mjs"], {
+    stdio: "inherit",
+    env: { ...process.env, METRICS_PORT: String(port + 100), PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
+      DATABASE_URL: process.env.TEST_DATABASE_URL, PGOPTIONS: "-c search_path=" + schema, MODEL_URL: "http://127.0.0.1:9/v1",
+      SETTINGS_KEY: "12".repeat(32), DUO_TEST_BASE: duoBase },
+  });
+  apps.push({ child, done: new Promise((resolve) => child.once("exit", resolve)) });
+  const call = (path, body, cookie = "") => realFetch(origin + "/api/" + path, {
+    method: body ? "POST" : "GET", redirect: "manual",
+    headers: { origin, cookie, "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000),
+  });
+  for (let i = 0; i < 200 && !(await realFetch(origin + "/health/ready").catch(() => null))?.ok; i++) await wait(50);
+  const cookieOf = (r) => r.headers.get("set-cookie")?.split(";")[0];
+  const owner = cookieOf(await call("signin", { setup: true, key, name: "Test", model: "local", email: "owner@example.org", password: "owner-password-1" }));
+
+  const base = { api_host: "api-test1.duosecurity.com", username: "email", client_id: CLIENT, auth_ikey: IKEY };
+  assert.equal((await call("admin/settings", { kind: "duo", config: { ...base, api_host: "duo.attacker.example" }, secrets: { client_secret: SECRET } }, owner)).status, 400);
+  assert.equal((await call("admin/settings", { kind: "duo", config: { ...base, approvals: true }, secrets: { client_secret: SECRET } }, owner)).status, 400, "approvals need Auth API keys");
+  assert.equal((await call("admin/settings", { kind: "duo", config: { ...base, sign_in: true, approvals: true }, secrets: { client_secret: SECRET, auth_skey: SKEY } }, owner)).status, 200);
+
+  // Password sign-in now asks for Duo, then Duo's redirect completes it.
+  async function startDuo() {
+    const r = await (await call("signin", { email: "owner@example.org", password: "owner-password-1" })).json();
+    assert.deepEqual(r.methods, ["duo"]);
+    const start = await call("signin/duo", { ticket: r.ticket });
+    if (start.status !== 200) return { status: start.status };
+    const url = new URL((await start.json()).url);
+    assert.equal(url.origin + url.pathname, duoBase + "/oauth/v1/authorize");
+    const claims = verifyJwt(url.searchParams.get("request"), SECRET);
+    assert.equal(claims.duo_uname, "owner@example.org");
+    assert.equal(claims.redirect_uri, origin + "/api/signin/duo/callback");
+    const code = "code-" + randomUUID();
+    duo.codes.set(code, { uname: claims.duo_uname, nonce: claims.nonce });
+    return { state: claims.state, code };
+  }
+  const flow = await startDuo();
+  const back = await call("signin/duo/callback?state=" + flow.state + "&duo_code=" + flow.code);
+  assert.equal(back.status, 303);
+  assert.equal(back.headers.get("location"), "/");
+  const duoSession = cookieOf(back);
+  assert.equal((await (await call("state", undefined, duoSession)).json()).user.email, "owner@example.org");
+  // A callback works once.
+  const replay = await call("signin/duo/callback?state=" + flow.state + "&duo_code=" + flow.code);
+  assert.match(replay.headers.get("location"), /signin_error=/);
+  assert.equal(cookieOf(replay), undefined);
+  // Duo approving a different user is refused.
+  duo.wrongUser = true;
+  const other = await startDuo();
+  const wrong = await call("signin/duo/callback?state=" + other.state + "&duo_code=" + other.code);
+  assert.match(wrong.headers.get("location"), /signin_error=/);
+  assert.equal(cookieOf(wrong), undefined);
+  duo.wrongUser = false;
+  // Duo down: sign-in does not continue.
+  duo.healthy = false;
+  assert.equal((await startDuo()).status, 503);
+  duo.healthy = true;
+
+  // Approvals need a Duo Push; a denial leaves the decision pending.
+  const person = (await db.query("select id from people limit 1")).rows[0].id;
+  const incident = (await db.query("insert into security_incidents(team,group_key,source,title,severity) values('General','g','elastic','Brute force','high') returning id")).rows[0].id;
+  const triage = (await db.query("insert into security_triage(incident_id,team,created_by,model,summary,root_cause,recommendation) values($1,'General',$2,'local','s','r','n') returning id", [incident, person])).rows[0].id;
+  duo.push = "deny";
+  const denied = await call("security/triage/" + triage + "/decision", { decision: "approved" }, duoSession);
+  assert.equal(denied.status, 403);
+  assert.match((await denied.json()).error, /Duo did not confirm/);
+  assert.equal((await db.query("select status from security_triage where id=$1", [triage])).rows[0].status, "pending_approval");
+  duo.push = "allow";
+  assert.equal((await call("security/triage/" + triage + "/decision", { decision: "approved" }, duoSession)).status, 200);
+  assert.equal((await db.query("select status from security_triage where id=$1", [triage])).rows[0].status, "approved");
+  assert.equal(duo.pushes.length, 2);
+  assert.equal(duo.pushes[1].username, "owner@example.org");
+  assert.equal(duo.pushes[1].factor, "push");
+  assert.match(decodeURIComponent(duo.pushes[1].pushinfo), /incident #\d+/);
+  // Rejecting needs no push.
+  const t2 = (await db.query("insert into security_triage(incident_id,team,created_by,model,summary,root_cause,recommendation) values($1,'General',$2,'local','s','r','n') returning id", [incident, person])).rows[0].id;
+  assert.equal((await call("security/triage/" + t2 + "/decision", { decision: "rejected" }, duoSession)).status, 200);
+  assert.equal(duo.pushes.length, 2);
+  const audit = (await db.query("select action from audit_log")).rows.map((r) => r.action).join("\n");
+  assert.match(audit, /Signed in with two-step \(Duo\)/);
+  assert.match(audit, /Duo sign-in refused: Duo approved a different user/);
 });

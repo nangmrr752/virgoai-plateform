@@ -72,6 +72,7 @@ function parseTriage(content, eventIds) {
 
 export function installSecurityRoutes({
   app,
+  confirm = async () => false,
   rows,
   one,
   pool,
@@ -415,6 +416,7 @@ export function installSecurityRoutes({
     );
     check(triage, "Triage record not found in this workspace", 404);
     check(triage.status === "pending_approval", "This triage decision has already been recorded", 409);
+    if (decision === "approved") await confirm(req, `Approve AI triage for incident #${triage.incident_id}`);
     await rows(
       "update security_triage set status=$1,decided_by=$2,decided_at=now() where id=$3",
       decision,

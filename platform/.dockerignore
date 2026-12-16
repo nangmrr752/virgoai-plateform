@@ -15,6 +15,7 @@
 !settings.mjs
 !notify.mjs
 !mfa.mjs
+!duo.mjs
 !schema.sql
 !migrate.mjs
 !migrations/

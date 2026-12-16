@@ -126,19 +126,24 @@ export const catalog = {
   duo: {
     section: "Two-step",
     label: "Duo Security",
-    status: "stored",
+    status: "live",
     single: true,
-    description: "Duo push for sign-in and for approving sensitive actions.",
+    description:
+      "Duo Universal Prompt at sign-in (Web SDK application) and Duo Push to confirm approvals (Auth API application).",
     fields: [
-      text("api_host", "API hostname", {
-        required: true,
-        placeholder: "api-xxxxxxxx.duosecurity.com",
-      }),
-      text("client_id", "Client ID (integration key)", { required: true }),
-      secret("client_secret", "Client secret", { required: true }),
-      flag("sign_in", "Use for sign-in"),
-      flag("approvals", "Use for agent and Studio approvals"),
+      text("api_host", "API hostname", { required: true, pattern: "^api-[a-z0-9]+\\.duosecurity\\.com$", placeholder: "api-xxxxxxxx.duosecurity.com" }),
+      select("username", "Duo username", ["email", "email local part"], { required: true }),
+      flag("sign_in", "Require Duo at sign-in for password accounts"),
+      text("client_id", "Web SDK client ID"),
+      secret("client_secret", "Web SDK client secret"),
+      flag("approvals", "Confirm approvals with Duo Push"),
+      text("auth_ikey", "Auth API integration key"),
+      secret("auth_skey", "Auth API secret key"),
     ],
+    requires: (c, s) =>
+      (c.sign_in && !(c.client_id && s.client_secret) && "Duo sign-in needs the Web SDK client ID and secret") ||
+      (c.approvals && !(c.auth_ikey && s.auth_skey) && "Duo approvals need the Auth API integration key and secret key") ||
+      null,
   },
   webhook: {
     section: "Notifications",
@@ -370,6 +375,7 @@ export function validate(kind, input = {}, given = {}) {
       )
         bad(f.label + " is too long");
       const v = raw.trim();
+      if (f.pattern && !new RegExp(f.pattern, "i").test(v)) bad(f.label + " looks wrong");
       if (f.type === "select" && !f.options.includes(v))
         bad("Choose a valid " + f.label.toLowerCase());
       if (f.type === "url" || f.https) {
@@ -512,6 +518,8 @@ export function installSettingsRoutes(
         (f.type === "secret" ? !merged[f.name] : config[f.name] === undefined)
       )
         bad(f.label + " is required");
+    const conflict = spec.requires?.(config, merged);
+    if (conflict) bad(conflict);
     const hasSecrets = Object.keys(merged).length > 0;
     check(
       !hasSecrets || key,

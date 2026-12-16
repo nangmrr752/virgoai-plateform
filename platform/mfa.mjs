@@ -59,7 +59,7 @@ export function verify(secret, code, lastStep = 0, now = Date.now()) {
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const normalizeRecovery = (c) => String(c || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-export function installMfa({ app, rows, one, check, event, session, consumeLoginAttempt, issuer = "Virgo AI", env = process.env }) {
+export function installMfa({ app, rows, one, check, event, session, consumeLoginAttempt, duo, issuer = "Virgo AI", env = process.env }) {
   const key = loadKey(env.SETTINGS_KEY);
   const aad = (id) => "totp\n" + id;
   const unseal = (row) => {
@@ -90,11 +90,14 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
   // Called by /api/signin after the password matched. Returns a ticket when
   // a second step is needed, otherwise null.
   async function challenge(user) {
-    if (!user.totp_secret) return null;
+    const methods = [];
+    if (user.totp_secret) methods.push("totp");
+    if (await duo.signInEnabled()) methods.push("duo");
+    if (!methods.length) return null;
     const ticket = randomBytes(32).toString("hex");
     await rows("delete from mfa_tickets where expires<now()");
     await rows("insert into mfa_tickets(token,person,expires) values($1,$2,now()+interval '5 minutes')", sha(ticket), user.id);
-    return ticket;
+    return { ticket, methods };
   }
 
   // Adds enrolment state to req.user; blocks everything but enrolment while
@@ -103,7 +106,8 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
     if (!req.user) return next();
     const p = await policy();
     req.user.mfa = req.user.mfa_on;
-    req.user.mfaSetupRequired = requiredFor(p, req.user.role) && req.user.local && !req.user.mfa_on;
+    req.user.mfaSetupRequired =
+      requiredFor(p, req.user.role) && req.user.local && !req.user.mfa_on && !(await duo.signInEnabled());
     delete req.user.mfa_on;
     delete req.user.local;
     if (req.user.mfaSetupRequired && !/^\/(state|logout|account\/mfa(\/.*)?)$/.test(req.path))
@@ -140,6 +144,49 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
     await session(res, user.id);
     await event({ user }, "Admin", "Signed in with two-step (" + how + ")");
     res.json({ ok: true });
+  });
+
+  // Duo Universal Prompt: the browser is sent to Duo and comes back to the
+  // callback with a code; the ticket's random state ties the two together.
+  app.post("/api/signin/duo", async (req, res) => {
+    const ticket = typeof req.body.ticket === "string" ? sha(req.body.ticket) : "";
+    const state = randomBytes(24).toString("hex"), nonce = randomBytes(24).toString("hex");
+    const t = await one(
+      "update mfa_tickets set duo_state=$2,duo_nonce=$3,attempts=attempts+1 where token=$1 and expires>now() and attempts<5 returning person",
+      ticket, state, nonce,
+    );
+    check(t, "Sign-in expired. Enter your password again.", 401);
+    const user = await one("select email from people where id=$1 and role!='disabled'", t.person);
+    check(user, "Sign-in expired. Enter your password again.", 401);
+    let url;
+    try {
+      url = await duo.startSignIn(user.email, state, nonce);
+    } catch {
+      check(false, "Duo is unavailable right now, so sign-in can't continue. Try again shortly.", 503);
+    }
+    res.json({ url });
+  });
+
+  app.get("/api/signin/duo/callback", async (req, res) => {
+    const fail = (message) => res.redirect(303, "/?signin_error=" + encodeURIComponent(message));
+    const state = typeof req.query.state === "string" ? req.query.state : "";
+    const code = typeof req.query.duo_code === "string" ? req.query.duo_code : "";
+    if (!state || !code) return fail("Duo sign-in was cancelled.");
+    // Deleting claims the ticket, so a callback can only be used once.
+    const t = await one("delete from mfa_tickets where duo_state=$1 and expires>now() returning person,duo_nonce", state);
+    if (!t) return fail("Sign-in expired. Enter your password again.");
+    const user = await one("select * from people where id=$1 and role!='disabled'", t.person);
+    if (!user) return fail("Sign-in expired. Enter your password again.");
+    try {
+      await duo.finishSignIn(code, user.email, t.duo_nonce);
+    } catch (e) {
+      await event({ user }, "Admin", "Duo sign-in refused: " + e.message);
+      return fail("Duo did not approve this sign-in.");
+    }
+    await rows("delete from login_attempts where key=$1", "account:" + createHash("sha256").update(user.email.toLowerCase()).digest("hex"));
+    await session(res, user.id);
+    await event({ user }, "Admin", "Signed in with two-step (Duo)");
+    res.redirect(303, "/");
   });
 
   app.get("/api/account/mfa", async (req, res) => {

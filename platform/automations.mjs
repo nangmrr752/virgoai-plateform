@@ -35,6 +35,7 @@ export function installAutomations({
   event,
   access,
   runChat,
+  confirm = async () => false,
 }) {
   const base = "/api/studio-automation";
   app.use(base, allow("Studio"));
@@ -174,6 +175,7 @@ export function installAutomations({
         check(false, "This run is already " + run.status + ".", 409);
       }
     } else if (action === "approve" || action === "reject") {
+      if (action === "approve") await confirm(req, "Approve Studio run #" + args[0]);
       result = await one(
         `update studio_runs s set status=$3,updated=now() from studio_automations a where a.id=s.automation and s.id=$1 and a.person=$2 and s.status='pending' and (a.enabled or $3='rejected') returning s.id`,
         ...args,
