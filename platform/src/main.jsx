@@ -55,6 +55,7 @@ import "./layout.css";
 import "./chat.css";
 import "./build.css";
 import "./admin.css";
+import "./review.css";
 const icons = {
   Overview: LayoutDashboard,
   Chat: MessagesSquare,
@@ -287,78 +288,112 @@ function Admin({ user, org, reload, fail }) {
       </form>
       {data && (
         <>
-          <div className="card stack people" hidden={tab !== "People"}>
-            <h2>People & access</h2>
-            <form className="row" onSubmit={(e) => save("team", form(e))}>
-              <input
-                required
-                maxLength={60}
-                name="name"
-                placeholder="New workspace"
-              />
-              <button>Create workspace</button>
-            </form>
-            {data.people.map((p) => (
-              <label className="row" key={p.id}>
-                {p.email} · {p.team}
-                {p.mfa && <small className="admin-status live">2-step</small>}
-                {p.mfa && p.id !== user.id && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      confirm("Reset two-step sign-in for " + p.email + "? They will be signed out and can set it up again.") &&
-                        save("user/mfa-reset", { id: p.id });
-                    }}
-                  >
-                    Reset 2-step
-                  </button>
-                )}
-                <select
-                  className="right"
-                  disabled={p.id === user.id}
-                  value={p.role}
-                  onChange={(e) =>
-                    save("user", { id: p.id, role: e.target.value })
-                  }
-                >
-                  {data.roles.map((r) => (
-                    <option key={r}>{r}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            <form
-              className="stack"
-              onSubmit={(e) => {
-                const f = e.currentTarget;
-                save("user", form(e));
-                f.reset();
-              }}
-            >
-              <h3>Add account</h3>
-              <input name="email" type="email" placeholder="Email" required />
-              <input
-                name="password"
-                type="password"
-                minLength="12"
-                placeholder="Password (leave blank for SSO)"
-              />
-              <label>
-                Workspace
-                <select name="team" defaultValue="General">
-                  {data.teams.map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-                </select>
-              </label>
-              <select name="role">
-                {data.roles.map((r) => (
-                  <option key={r}>{r}</option>
+          <div className="stack" hidden={tab !== "People"}>
+            <div className="card people-card">
+              <div className="row wrap people-head">
+                <h2>Accounts</h2>
+                <small className="right">{data.people.length} people</small>
+              </div>
+              <div className="people-table" role="table" aria-label="Accounts">
+                <div className="people-row people-th" role="row">
+                  <span role="columnheader">Account</span>
+                  <span role="columnheader">Workspace</span>
+                  <span role="columnheader">Role</span>
+                  <span role="columnheader">Two-step</span>
+                </div>
+                {data.people.map((p) => (
+                  <div className="people-row" role="row" key={p.id}>
+                    <span role="cell" className="people-who">
+                      <span className="avatar" aria-hidden="true">{p.email[0].toUpperCase()}</span>
+                      <span className="people-email">
+                        {p.email}
+                        {p.id === user.id && <small> · you</small>}
+                      </span>
+                    </span>
+                    <span role="cell" className="people-team">{p.team}</span>
+                    <span role="cell">
+                      <select
+                        aria-label={"Role for " + p.email}
+                        disabled={p.id === user.id}
+                        value={p.role}
+                        onChange={(e) => save("user", { id: p.id, role: e.target.value })}
+                      >
+                        {data.roles.map((r) => (
+                          <option key={r}>{r}</option>
+                        ))}
+                      </select>
+                    </span>
+                    <span role="cell" className="people-mfa">
+                      {p.mfa ? <small className="admin-status live">On</small> : <small className="admin-status">Off</small>}
+                      {p.mfa && p.id !== user.id && (
+                        <button
+                          type="button"
+                          className="admin-link"
+                          onClick={() =>
+                            confirm("Reset two-step sign-in for " + p.email + "? They will be signed out and can set it up again.") &&
+                            save("user/mfa-reset", { id: p.id })
+                          }
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </span>
+                  </div>
                 ))}
-              </select>
-              <button className="primary">Create account</button>
-            </form>
+              </div>
+            </div>
+            <div className="people-forms">
+              <form
+                className="card admin-form-card"
+                onSubmit={(e) => {
+                  const f = e.currentTarget;
+                  save("user", form(e));
+                  f.reset();
+                }}
+              >
+                <h2>Add account</h2>
+                <div className="admin-form-grid">
+                  <label>
+                    Email
+                    <input name="email" type="email" placeholder="name@example.org" required />
+                  </label>
+                  <label>
+                    Password
+                    <input name="password" type="password" minLength="12" autoComplete="new-password" placeholder="Leave blank for SSO" />
+                  </label>
+                  <label>
+                    Workspace
+                    <select name="team" defaultValue="General">
+                      {data.teams.map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Role
+                    <select name="role" defaultValue="member">
+                      {data.roles.map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <button className="primary">Create account</button>
+              </form>
+              <form className="card admin-form-card" onSubmit={(e) => save("team", form(e))}>
+                <h2>Workspaces</h2>
+                <div className="team-chips">
+                  {data.teams.map((t) => (
+                    <span key={t}>{t}</span>
+                  ))}
+                </div>
+                <label>
+                  New workspace
+                  <input required maxLength={60} name="name" placeholder="e.g. Finance" />
+                </label>
+                <button>Create workspace</button>
+              </form>
+            </div>
           </div>
           <div className="card stack" hidden={tab !== "Usage"}>
             <div className="row wrap">
@@ -1404,10 +1439,14 @@ function App() {
             ),
         )}
         <button className="account" title="Account and two-step sign-in" onClick={() => (setAccount(true), open(false))}>
-          <small>
-            {state.user.email} · {state.user.role}
-            {state.user.mfa && " · 2-step on"}
-          </small>
+          <span className="avatar" aria-hidden="true">{state.user.email[0].toUpperCase()}</span>
+          <span className="account-text">
+            <strong>{state.user.email}</strong>
+            <small>
+              {state.user.role}
+              {state.user.mfa && " · 2-step on"}
+            </small>
+          </span>
         </button>
         <button
           aria-label="Sign out"

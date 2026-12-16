@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { BrainCircuit as Bot, Plus, Play, Save, Archive, Brain, History, Wrench, Trash2, ArrowLeft, RefreshCw } from "lucide-react";
+import { BrainCircuit as Bot, Plus, Play, Save, Archive, Brain, History, Wrench, Trash2, ArrowLeft, RefreshCw, Pencil } from "lucide-react";
 import "./agents.css";
 
 const FINISHED = new Set(["succeeded", "failed", "cancelled"]);
@@ -286,12 +286,19 @@ export function AgentWorkspace({ user, org, fail, api }) {
 
   return (
     <section className="stack agent-page">
-      <div className="row wrap page-head">
-        <div>
-          <h1>AI Agents</h1>
-          <p>Workspace specialists with controlled tools, private memory and traceable runs.</p>
+      <div className="page-head build-head">
+        <div className="build-title">
+          <span className="build-badge" aria-hidden="true"><Bot /></span>
+          <div>
+            <h1>Agents</h1>
+            <p>Workspace specialists with controlled tools, private memory and traceable runs.</p>
+          </div>
         </div>
-        {canBuild && <button className="primary right" onClick={newAgent}><Plus /> Create agent</button>}
+        {canBuild && !selected && (
+          <div className="row build-actions">
+            <button className="primary" onClick={newAgent}><Plus /> Create agent</button>
+          </div>
+        )}
       </div>
 
       {!selected && !!approvals.length && (
@@ -306,27 +313,32 @@ export function AgentWorkspace({ user, org, fail, api }) {
       {!selected && (
         <div className="agent-card-grid">
           {agents.map((agent) => (
-            <article className="card agent-card" key={agent.id}>
-              <div className="row">
-                <Bot className="agent-avatar" />
-                <span className="right agent-audience">{agent.audience === "all" ? "Workspace" : agent.audience}</span>
-              </div>
-              <h2>{agent.name}</h2>
-              <p>{agent.description || "Workspace AI specialist"}</p>
-              <div className="agent-meta">
-                <span>{agent.model}</span>
-                <span>{agent.tools.length} tools</span>
-                {agent.memory_enabled && <span>Personal memory</span>}
-                {agent.allow_delegation && <span>Delegation</span>}
-                {agent.require_approval && <span>Approval for each tool call</span>}
-              </div>
-              <button className="primary" onClick={() => choose(agent)}>Open agent</button>
-              {canBuild && (Number(agent.owner) === Number(user.id) || user.role === "admin") && (
-                <div className="row">
-                  <button onClick={() => editAgent(agent)}>Edit</button>
-                  <button className="right" onClick={() => archiveAgent(agent)}><Archive /> Archive</button>
+            <article className="build-card agent-card" key={agent.id}>
+              <div className="build-card-top">
+                <span className="build-icon" aria-hidden="true"><Bot /></span>
+                <div className="build-card-title">
+                  <strong title={agent.name}>{agent.name}</strong>
+                  <small>
+                    <span className="build-type">Agent</span> · {agent.model} · {agent.audience === "all" ? "Workspace" : agent.audience}
+                  </small>
                 </div>
-              )}
+              </div>
+              <p className="build-excerpt">{agent.description || "Workspace AI specialist"}</p>
+              <div className="agent-meta">
+                <span>{agent.tools.length} {agent.tools.length === 1 ? "tool" : "tools"}</span>
+                {agent.memory_enabled && <span>Memory</span>}
+                {agent.allow_delegation && <span>Delegation</span>}
+                {agent.require_approval && <span>Approval per tool call</span>}
+              </div>
+              <div className="build-card-actions">
+                <button className="primary" onClick={() => choose(agent)}><Play /> Open</button>
+                {canBuild && (Number(agent.owner) === Number(user.id) || user.role === "admin") && (
+                  <>
+                    <button onClick={() => editAgent(agent)}><Pencil /> Edit</button>
+                    <button className="build-remove" aria-label={"Archive " + agent.name} title="Archive" onClick={() => archiveAgent(agent)}><Archive /></button>
+                  </>
+                )}
+              </div>
             </article>
           ))}
           {!agents.length && (

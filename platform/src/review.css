@@ -1,0 +1,317 @@
+/*
+ * Page review fixes (loaded last): sidebar profile chip, Chat and Coder
+ * alignment, Security head, Agents cards and Admin › People.
+ */
+
+/* Sidebar profile chip */
+aside button.account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  color: inherit;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f1c674, #d99a2b);
+  color: #10234a;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+.account-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.account-text strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.85rem;
+}
+aside .account-text small {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: rgb(255 255 255 / 0.65);
+  font-size: 0.75rem;
+  text-transform: capitalize;
+}
+.collapsed aside .account-text {
+  display: none;
+}
+
+/* Chat, Bots and Studio: toolbar, suggestions and composer share one column. */
+.conversation:not(.area-Coder) .thread > .tools {
+  width: 100%;
+  max-width: var(--read, 880px);
+  margin-inline: auto;
+}
+.conversation .thread > .tools select {
+  flex: 0 1 260px;
+  width: auto;
+  max-width: 260px;
+  min-height: 38px;
+  padding-block: 6px;
+}
+.conversation:not(.area-Coder) .thread.is-empty > .composer,
+.conversation .thread.is-empty > .composer {
+  max-width: 720px;
+}
+.suggestions {
+  width: min(100%, 720px);
+}
+.area-Coder .thread > .tools > small:first-child,
+.area-Coder .thread > .tools > span:first-child {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.78rem;
+}
+
+/* Coder workspace: disclosure panels as tidy cards. */
+.workbench .lab {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.workbench .lab > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 650;
+}
+.workbench .lab > summary::-webkit-details-marker {
+  display: none;
+}
+.workbench .lab > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  rotate: -45deg;
+  transition: rotate var(--base, 200ms) ease;
+}
+.workbench .lab[open] > summary::after {
+  rotate: 45deg;
+}
+.workbench .lab[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+.workbench .lab > :not(summary) {
+  margin: 14px 16px;
+}
+
+/* Security: title and counters left, actions right, feeds below. */
+@media (min-width: 861px) {
+  .security-console .sc-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 20px;
+  }
+  .security-console .sc-title {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .security-console .sc-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    flex-wrap: nowrap;
+  }
+  .security-console .sc-feeds {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}
+
+/* Agents: library cards */
+.agent-page {
+  width: auto;
+}
+.agent-card .agent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-card .agent-meta span {
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.agent-card .build-icon {
+  background: color-mix(in srgb, #2563eb 12%, var(--surface));
+  color: #2454b8;
+}
+
+/* Admin › People */
+.people-card {
+  padding: 0;
+  overflow: hidden;
+}
+.people-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.people-head h2,
+.admin-form-card h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.people-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) 170px 150px;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.people-row:last-child {
+  border-bottom: 0;
+}
+.people-th {
+  padding-block: 8px;
+  background: color-mix(in srgb, var(--soft) 45%, var(--surface));
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.people-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.people-email {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.people-row select,
+.admin-form-grid select {
+  text-transform: capitalize;
+}
+.people-row select {
+  min-height: 36px;
+  padding-block: 5px;
+  text-transform: capitalize;
+}
+.people-mfa {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.people-mfa .admin-status {
+  margin: 0;
+}
+.people-forms {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.admin-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.admin-form-card > button {
+  align-self: flex-start;
+}
+.admin-form-card label,
+.admin-form-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.team-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.team-chips span {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--soft);
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+@media (max-width: 1100px) {
+  .people-forms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .people-th {
+    display: none;
+  }
+  .people-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "who role" "team mfa";
+    gap: 6px 10px;
+    padding: 12px 16px;
+  }
+  .people-who {
+    grid-area: who;
+  }
+  .people-row > [role="cell"]:nth-child(3) {
+    grid-area: role;
+  }
+  .people-team {
+    grid-area: team;
+    padding-left: 42px;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .people-mfa {
+    grid-area: mfa;
+    justify-content: flex-end;
+  }
+  .people-row select {
+    width: 130px;
+  }
+  .admin-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Empty conversations: toolbar lines up with the narrower composer. */
+.conversation:not(.area-Coder) .thread.is-empty > .tools {
+  max-width: 720px;
+}
+.admin-form-card input,
+.admin-form-card select,
+.admin-form-grid input,
+.admin-form-grid select {
+  font-weight: 400;
+}
+.agent-detail .tabs button {
+  padding: 7px 16px;
+}
