@@ -1,6 +1,6 @@
 # Design: MCP tools for agents
 
-Status: **Steps 1 to 3 implemented** (server registration, discovery, approval, agent use, limits, statistics and test calls). For agents, write tools now also work with a person's approval of each call through the [agent queue](agent-queues.md); MCP tools in Chat and Studio are still to come.
+Status: **Steps 1 to 3 implemented** (server registration, discovery, approval, agent use, limits, statistics and test calls). For agents, write tools also work with a person's approval of each call through the [agent queue](agent-queues.md). Chat can use approved tools that need no per-call review; Studio is still to come.
 
 ## Summary
 
@@ -144,7 +144,7 @@ All routes require Admin unless stated.
 1. **Done.** Migration, server registration API and Admin → Integrations screen with discovery. No agent use yet.
 2. **Done.** Approval, hash pinning, agent editor support and approved tools in runs, with argument validation and a per-call audit event. Write tools are callable only with the explicit "allow without human review" setting.
 3. **Done.** Per-tool daily limits for each workspace, call statistics in Admin (last 24 hours and 7 days), and a test call from Admin. The test call is a real call: it is audited, asks for confirmation on write tools, and does not count toward workspace limits.
-4. Later, after durable agent queues: human approval for write tools, and MCP tools in Chat and Studio.
+4. **Done for Agents and Chat.** Human approval for write tools in agent runs (see [agent queues](agent-queues.md)). In Chat, users pick approved tools under Chat settings; Chat offers only tools that need no per-call review (read tools, and write tools with "Allow without human review"), runs up to 3 tool rounds and 8 calls before streaming the answer, shows which tools were used, and audits each call. Chat calls count toward the daily limits. Studio is still to come.
 
 ## Open questions
 

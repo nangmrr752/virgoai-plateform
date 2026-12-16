@@ -3,6 +3,7 @@ import { AgentWorkspace } from "./agents.jsx";
 import { SecurityDashboard } from "./security.jsx";
 import {
   SlidersHorizontal,
+  Wrench,
   Search,
   FileText,
   PanelLeft,
@@ -414,6 +415,8 @@ function Workspace({ page, user, org, fail }) {
   const [indexStatus, indexed] = useState({});
   const [lang, language] = useState(localStorage.voiceLanguage || "default");
   const [model, pick] = useState(org.models.Chat);
+  const [toolOptions, setToolOptions] = useState([]);
+  const [chatTools, setChatTools] = useState([]);
   const path = "chat/" + page,
     kind = page === "Chat" ? "Knowledge" : page,
     library = kind === "Knowledge" || kind === "Studio" || kind === "Bots",
@@ -426,6 +429,15 @@ function Workspace({ page, user, org, fail }) {
   useEffect(() => {
     if (library) load();
     if (page !== "Knowledge") recent();
+    if (page === "Chat")
+      api("chat-tools")
+        .then((tools) => {
+          setToolOptions(tools);
+          setChatTools((chosen) =>
+            chosen.filter((name) => tools.some((tool) => tool.name === name)),
+          );
+        })
+        .catch(() => setToolOptions([]));
   }, []);
   const current = React.useRef(null);
   useEffect(() => () => current.current?.abort(), []);
@@ -459,7 +471,13 @@ function Workspace({ page, user, org, fail }) {
     try {
       const stream = await api(
         path,
-        { prompt, thread, model, resource: selected || null },
+        {
+          prompt,
+          thread,
+          model,
+          resource: selected || null,
+          ...(page === "Chat" && chatTools.length ? { tools: chatTools } : {}),
+        },
         ctrl.signal,
       );
       let meta = {},
@@ -472,9 +490,14 @@ function Workspace({ page, user, org, fail }) {
         for (const line of lines) {
           const packet = JSON.parse(line);
           if (packet.error) throw Error(packet.error);
+          if (packet.tool) update("Using " + packet.tool + "…");
           if (packet.step) {
             setStep(packet.step);
-            meta = { model: packet.model, sources: packet.sources };
+            meta = {
+              model: packet.model,
+              sources: packet.sources,
+              tools: packet.tools,
+            };
           }
           if (packet.text) {
             answer += packet.text;
@@ -668,6 +691,15 @@ function Workspace({ page, user, org, fail }) {
             ) : (
               <small>{org.models[page] || org.models.Chat}</small>
             )}
+            {page === "Chat" && !!chatTools.length && (
+              <button
+                className="tools-on"
+                aria-label={"Tools on: " + chatTools.join(", ")}
+                onClick={() => settings(!config)}
+              >
+                <Wrench /> {chatTools.length}
+              </button>
+            )}
             {page === "Chat" && (
               <button
                 aria-label="Chat settings"
@@ -779,6 +811,32 @@ function Workspace({ page, user, org, fail }) {
                 ))}
             </div>
           )}
+          {page === "Chat" && config && !!toolOptions.length && (
+            <fieldset className="chat-tools" disabled={!!active || talking}>
+              <legend>Tools</legend>
+              {toolOptions.map((tool) => (
+                <label key={tool.name} className="check" title={tool.description}>
+                  <input
+                    type="checkbox"
+                    checked={chatTools.includes(tool.name)}
+                    onChange={(e) =>
+                      setChatTools(
+                        e.target.checked
+                          ? [...chatTools, tool.name]
+                          : chatTools.filter((name) => name !== tool.name),
+                      )
+                    }
+                  />
+                  {tool.name}
+                  {tool.effect === "write" ? " · can change data" : ""}
+                </label>
+              ))}
+              <small className="muted">
+                Approved by your administrator. Tools that need a person to
+                review each call are available in Agents.
+              </small>
+            </fieldset>
+          )}
           {page === "Chat" && (org.stt || org.tts) && (
             <div className="row voice-options">
               <select
@@ -884,6 +942,14 @@ function Workspace({ page, user, org, fail }) {
                   edit={edit}
                   fail={fail}
                 />
+                {!!t.tools?.length && (
+                  <small className="muted used-tools">
+                    Used{" "}
+                    {t.tools
+                      .map((x) => x.tool + (x.ok ? "" : " (failed)"))
+                      .join(", ")}
+                  </small>
+                )}
                 {page === "Chat" && org.tts && t.answer.length <= 4096 && (
                   <Voice
                     language={lang}

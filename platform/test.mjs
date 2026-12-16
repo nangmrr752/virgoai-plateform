@@ -190,7 +190,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1137,6 +1137,28 @@ test(
     listing = await (await request("admin/mcp", null, admin)).json();
     assert.equal(search().calls_24h, 2, "test calls do not count toward limits");
     assert.equal((await review("search_tickets", { approved: true, effect: "read", daily_limit: null })).status, 200);
+
+    // Chat can call approved tools that need no per-call review.
+    const chatToolList = await (await request("chat-tools", null, admin)).json();
+    assert.deepEqual(chatToolList.map((tool) => tool.name), ["mcp.tickets.search_tickets"]);
+    const chatThread = randomUUID();
+    const chatCallsBefore = toolCalls.length;
+    const chatResponse = await request("chat/Chat", { prompt: "Any printer tickets?", thread: chatThread, tools: ["mcp.tickets.search_tickets"] }, admin);
+    assert.equal(chatResponse.status, 200);
+    const packets = (await chatResponse.text()).trim().split("\n").map((line) => JSON.parse(line));
+    assert.ok(packets.some((packet) => packet.tool === "mcp.tickets.search_tickets"));
+    assert.deepEqual(packets.find((packet) => packet.step).tools, [{ tool: "mcp.tickets.search_tickets", ok: true }]);
+    assert.equal(packets.filter((packet) => packet.text).map((packet) => packet.text).join(""), "Answer from Ticket 42: printer jam");
+    assert.ok(packets.at(-1).done);
+    assert.equal(toolCalls.length, chatCallsBefore + 1);
+    const savedTurns = await (await request("chat/Chat?thread=" + chatThread, null, admin)).json();
+    assert.deepEqual(savedTurns[0].tools, [{ tool: "mcp.tickets.search_tickets", ok: true }]);
+    assert.equal((await request("chat/Chat", { prompt: "x", thread: randomUUID(), tools: ["mcp.tickets.create_ticket"] }, admin)).status, 400);
+    assert.equal((await request("chat/Chat", { prompt: "x", thread: randomUUID(), tools: "all" }, admin)).status, 400);
+    const chatAudit = await db.query("select action from " + schema + ".audit_log where module='Chat' order by id");
+    assert.ok(chatAudit.rows.some((row) => /^MCP tool tickets\.search_tickets succeeded \(chat, read, args [a-f0-9]{16}\)$/.test(row.action)));
+    const chatCalls = await db.query("select count(*)::int n from " + schema + ".mcp_calls where source='chat'");
+    assert.equal(chatCalls.rows[0].n, 1);
 
     // Tool-call approval: the run waits, then continues once a person decides.
     const careful = await (await request("agents", agentBody(["mcp.tickets.search_tickets"], { name: "Careful helper", require_approval: true }), admin)).json();

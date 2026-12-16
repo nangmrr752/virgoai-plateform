@@ -736,3 +736,27 @@ section {
 .chart .legend span::before {
   color: #d69147;
 }
+.chat-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.chat-tools label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chat-tools input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+.chat-tools small {
+  flex-basis: 100%;
+}
+.used-tools {
+  display: block;
+  margin-top: 4px;
+}
