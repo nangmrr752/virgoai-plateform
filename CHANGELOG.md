@@ -4,6 +4,9 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 
 ## [Unreleased]
 
+### Added
+- First-run model setup help: the setup screen can check the configured model server (installation key required, available only before setup completes) and list its models so the default model ID can be picked instead of typed blind, with guidance when the server is unreachable. Docker Compose gains an optional bundled Ollama profile (`docker compose --profile ollama up -d` with `MODEL_URL=http://ollama:11434/v1`) for installs without an existing model server.
+
 ### Changed
 - Open-source repository cleanup: removed internal task briefs from the repository root, added `platform/.env.example`, Dependabot updates, an EditorConfig and CODEOWNERS, renamed the backup tools image definition to `platform/Dockerfile.backup-tools`, and corrected the platform README remaining-work list.
 

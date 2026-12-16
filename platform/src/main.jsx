@@ -116,6 +116,24 @@ function Login({ setup, sso, reload }) {
     return e;
   });
   const [ticket, setTicket] = useState(null);
+  const [setupKey, setSetupKey] = useState("");
+  const [model, setModel] = useState("");
+  const [probe, setProbe] = useState(null);
+  const [checking, setChecking] = useState(false);
+  async function checkModels() {
+    setChecking(true);
+    setProbe(null);
+    try {
+      const r = await api("setup/models", { key: setupKey });
+      setProbe(r);
+      if (r.ok && r.models.length && !r.models.includes(model))
+        setModel(r.models[0]);
+    } catch (e) {
+      setProbe({ ok: false, error: e.message });
+    } finally {
+      setChecking(false);
+    }
+  }
   if (ticket)
     return (
       <main className="login">
@@ -151,20 +169,69 @@ function Login({ setup, sso, reload }) {
           <>
             <label>
               Installation key
-              <input name="key" type="password" required />
+              <input
+                name="key"
+                type="password"
+                required
+                value={setupKey}
+                onChange={(e) => setSetupKey(e.target.value)}
+              />
             </label>
             <label>
               Organization
               <input name="name" required />
             </label>
             <label>
-              Default model ID
-              <input
-                name="model"
-                placeholder="Exact name from your local server"
-                required
-              />
+              Default model
+              {probe?.ok && probe.models.length ? (
+                <select
+                  name="model"
+                  required
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                >
+                  {probe.models.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  name="model"
+                  placeholder="Exact name from your local server"
+                  required
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                />
+              )}
             </label>
+            <div className="setup-check">
+              <button
+                type="button"
+                onClick={checkModels}
+                disabled={!setupKey || checking}
+              >
+                {checking ? "Checking…" : "Check model server"}
+              </button>
+              {probe &&
+                (probe.ok ? (
+                  <p role="status">
+                    {probe.models.length
+                      ? `Model server reachable — ${probe.models.length} model${probe.models.length === 1 ? "" : "s"} found. Choose your default above.`
+                      : "Model server reachable, but it has no models yet. Pull one first (for Ollama: ollama pull llama3.1:8b), then check again."}
+                  </p>
+                ) : (
+                  <p role="alert">
+                    {probe.error} Start Ollama (or your model server) on the
+                    Docker host, set MODEL_URL in platform/.env if it runs
+                    elsewhere, or use the bundled profile: docker compose
+                    --profile ollama up -d with MODEL_URL=http://ollama:11434/v1.
+                    You can still create the organization now and fix the
+                    model later in Admin → Models.
+                  </p>
+                ))}
+            </div>
           </>
         )}
         <label>
