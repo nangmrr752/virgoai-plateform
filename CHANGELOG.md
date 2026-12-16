@@ -4,6 +4,9 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 
 ## [Unreleased]
 
+### Changed
+- Open-source repository cleanup: removed internal task briefs from the repository root, added `platform/.env.example`, Dependabot updates, an EditorConfig and CODEOWNERS, renamed the backup tools image definition to `platform/Dockerfile.backup-tools`, and corrected the platform README remaining-work list.
+
 ### Added
 - Email over SMTP (STARTTLS, TLS or plain for internal relays): Admin › Notifications › Email sends a test to you, emails approval requests, new high and critical incidents and AI triage to a recipient list chosen per event, and emails Studio owners when one of their runs awaits approval. Studio approvals are only sent to the owner, never to shared channels. Uses nodemailer 10.
 - Duo Security: the Duo Universal Prompt as the second sign-in step for password accounts, and Duo Push to confirm approving agent tool calls, AI triage and Studio runs. Both fail closed: if Duo is unreachable or does not answer allow, nothing is signed in or approved. Duo's answers are verified (signed tokens, nonce, user, one-time state) and every outcome is audited. Configure it in Admin › Two-step with a Web SDK application for sign-in and an Auth API application for approvals.
