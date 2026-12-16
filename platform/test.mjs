@@ -190,7 +190,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1236,3 +1236,95 @@ test(
     assert.equal((await db.query("select count(*)::int n from " + schema + ".mcp_tools")).rows[0].n, 0);
   },
 );
+
+test("shared admission and shutdown across replicas", { skip: !process.env.TEST_DATABASE_URL, timeout: 30000 }, async (t) => {
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  await db.query("create schema " + schema);
+  await db.query("set search_path=" + schema);
+  const key = randomUUID();
+  const streams = [];
+  const model = createServer((req, res) => {
+    req.resume();
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    streams.push(res);
+    res.write('data: {"choices":[{"delta":{"content":"hello"}}]}\n\n');
+  });
+  await new Promise((resolve) => model.listen(0, "127.0.0.1", resolve));
+  const apps = [];
+  t.after(async () => {
+    for (const { child } of apps) child.kill("SIGKILL");
+    await Promise.all(apps.map((app) => app.done));
+    model.closeAllConnections();
+    model.close();
+    await db.query("drop schema " + schema + " cascade");
+    await db.end();
+  });
+  async function start(port, capacity) {
+    const origin = "http://127.0.0.1:" + port;
+    const child = spawn(process.execPath, ["api.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env, PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
+        DATABASE_URL: process.env.TEST_DATABASE_URL, PGOPTIONS: "-c search_path=" + schema,
+        MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
+        INFERENCE_CAPACITY: String(capacity),
+      },
+    });
+    const done = new Promise((resolve) => child.once("exit", resolve));
+    apps.push({ child, done });
+    const request = (path, body, cookie = "") => fetch(origin + path, {
+      method: body ? "POST" : "GET",
+      headers: { origin, cookie, "content-type": "application/json" },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(10000),
+    });
+    for (let i = 0; i < 100; i++) {
+      if ((await request("/health/ready").catch(() => null))?.ok) return request;
+      await wait(50);
+    }
+    assert.fail("Replica did not become ready");
+  }
+  const a = await start(32871, 2);
+  const b = await start(32872, 1);
+  const bad = { email: "invalid@example.org", password: randomUUID() };
+  for (let i = 0; i < 12; i++)
+    assert.equal((await (i % 2 ? a : b)("/api/signin", bad)).status, i < 10 ? 401 : 429);
+  assert.match((await db.query("select key from login_attempts where key like 'account:%'")).rows[0].key, /^account:[a-f0-9]{64}$/);
+  const session = async (body) => {
+    const response = await a("/api/signin", body);
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie").split(";")[0];
+  };
+  const admin = await session({ setup: true, key, name: "Test", model: "local", email: "owner@example.org", password: randomUUID() });
+  const member = { email: "member@example.org", password: randomUUID(), role: "member" };
+  assert.equal((await a("/api/admin/user", member, admin)).status, 200);
+  const user = await session(member);
+  const chat = (request, cookie) => request("/api/chat/Chat", { thread: randomUUID(), prompt: "Test" }, cookie);
+  // A has spare capacity, so this rejection can only be per-user.
+  const held = await chat(b, admin);
+  assert.equal(held.status, 200);
+  assert.equal((await chat(a, admin)).status, 429);
+  streams.shift().end("data: [DONE]\n\n");
+  assert.match(await held.text(), /"done":true/);
+  const first = await chat(a, admin);
+  assert.equal(first.status, 200);
+  assert.equal((await chat(b, admin)).status, 429);
+  assert.equal((await chat(b, user)).status, 429);
+  await db.query("update inference_leases set expires_at=now()-interval '1 minute'");
+  const second = await chat(b, user);
+  assert.equal(second.status, 200);
+  apps[0].child.kill("SIGTERM");
+  let ready;
+  for (let i = 0; i < 100; i++) {
+    ready = await a("/health/ready");
+    if (ready.status === 503) break;
+    await wait(20);
+  }
+  assert.equal(ready.status, 503);
+  assert.deepEqual(await ready.json(), { ok: false, shutting_down: true });
+  assert.equal((await a("/health/live")).status, 200);
+  for (const stream of streams) stream.end("data: [DONE]\n\n");
+  for (const response of [first, second]) assert.match(await response.text(), /"done":true/);
+  assert.equal(await apps[0].done, 0);
+});

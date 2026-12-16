@@ -75,9 +75,15 @@ ingress:
       secretName: virgo-ai-tls
 ```
 
-The deployment includes startup, readiness and liveness probes. Readiness checks PostgreSQL connectivity; model server availability must be monitored separately. The root filesystem is read-only and `/tmp` is a bounded ephemeral volume. Pod scheduling controls, pull secrets and resource limits should be set explicitly for the target cluster. The chart rejects replicas other than one because authentication throttling and in-flight inference admission still contain process-local state. Do not override that guard or manually scale the Deployment.
+The deployment includes startup, readiness and liveness probes. Readiness checks PostgreSQL connectivity; model server availability must be monitored separately. The root filesystem is read-only and `/tmp` is a bounded ephemeral volume. Pod scheduling controls, pull secrets and resource limits should be set explicitly for the target cluster.
 
-The API database pool defaults to 20 connections per replica. Tune `PG_POOL_MAX` together with the database's maximum connection budget; include all application, backup and migration clients when calculating capacity.
+### Rolling upgrades and replicas
+
+For the first upgrade from local limits, drain traffic and stop the old API pods before admitting traffic to the new version. Schedule downtime for this transition. Confirm migration 0007 has run and every replica uses the same PostgreSQL primary, secrets and `INFERENCE_CAPACITY` (default 8). Unlogged counters and leases reset after a database crash or failover. Drain existing streams before reopening traffic after failover.
+
+Set `replicas` to two or more for redundancy. Helm prefers different nodes and defaults to a disruption budget of one available pod when scaled out. Subsequent rolling upgrades allow one surge pod and zero unavailable pods. Watch rollout status and readiness. SIGTERM makes readiness fail while existing requests drain. Keep the 190-second grace period.
+
+Budget `PG_POOL_MAX × replicas` (default 20 per pod), plus surge and draining pods, migration clients, backups and administrative headroom below PostgreSQL's connection limit. Multiply `AGENT_WORKERS` by the active replica count when sizing model capacity. Chat leases are shared independently of agent workers.
 
 ## Scheduled Kubernetes backups
 
@@ -134,10 +140,6 @@ considering a recovered database usable.
 - Watch deployment restarts, migration failures, PostgreSQL storage, connection
   saturation, executor queue/concurrency, backup job failures and feed-ingestion
   health.
-- The application chart enforces one replica because sign-in throttling and
-  in-flight inference admission contain process-local state. Do not bypass the
-  Helm guard until all admission controls use shared state and multi-replica
-  acceptance tests pass.
 - Forward audit records to a separately administered, append-only destination
   if privileged database administrators must not be able to alter audit history.
 - Set an explicit log/data retention policy. Export required audit and incident

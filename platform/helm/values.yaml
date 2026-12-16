@@ -9,12 +9,12 @@ resources:
     cpu: "1"
     memory: 1Gi
 
-# Keep one replica until request throttling and admission limits use a shared
-# distributed store. The app schema and inference endpoints are external.
+# PG_POOL_MAX × replicas plus backup and migration clients must fit the database
+# connection limit. Allow for surge and draining pods. AGENT_WORKERS is per replica.
 replicas: 1
 
 podDisruptionBudget:
-  enabled: false
+  enabled: true
   minAvailable: 1
 
 backup:

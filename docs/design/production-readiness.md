@@ -1,14 +1,14 @@
 # Design: production readiness
 
-Status: **Proposed**, for review.
+Status: **Step 1 implemented**. Steps 2 and 3 remain proposals.
 
 ## Summary
 
 Make Virgo safe to run as more than one copy, so one crash, node drain or upgrade no longer takes it down for everyone. Also add backups that leave the cluster, a restore drill that proves they work, and metrics that show problems before users report them. Everything stays on PostgreSQL: no Redis or other new service.
 
-## Problem
+## Original problem
 
-The Helm chart refuses more than one replica (`platform/helm/templates/app.yaml`): "sign-in throttling and inference admission are process-local". With one replica:
+The original Helm chart refused more than one replica (`platform/helm/templates/app.yaml`): "sign-in throttling and inference admission are process-local". With one replica:
 
 - Every upgrade, node drain or crash is an outage. The PodDisruptionBudget (`minAvailable: 1`) can only block a drain, not keep the service up.
 - Long requests are cut off on restart. Chat streams can take up to 180 seconds and there is a 190-second stop grace period.
@@ -18,7 +18,7 @@ Backups go to a volume in the same cluster. The runbook says plainly that this i
 
 Health checks only say whether PostgreSQL answers. There are no numbers for queue depth, model latency, tool failures or sign-in throttling.
 
-## What is process-local today
+## State before step 1
 
 | State | Where | Effect with 2+ replicas | Plan |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ So only two things need to move. Everything else is already safe for several rep
 
 ## Design
 
-### Step 1: run more than one replica
+### Step 1: run more than one replica (implemented)
 
 **Sign-in throttling** moves to an unlogged table:
 
