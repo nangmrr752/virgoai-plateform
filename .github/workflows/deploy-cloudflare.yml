@@ -1,0 +1,33 @@
+# Deploys the Virgo AI Platform to Cloudflare (Worker + Container). Run it by hand from the Actions tab.
+# Needs repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts + Containers edit) and CLOUDFLARE_ACCOUNT_ID.
+name: Deploy to Cloudflare
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      # GitHub's runner has Docker, so Wrangler builds platform/Dockerfile (with its RUN steps) here and
+      # pushes the image to Cloudflare's registry.
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
