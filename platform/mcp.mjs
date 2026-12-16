@@ -452,6 +452,7 @@ export async function callApprovedTool(
   env = process.env,
   clients = new Map(),
   humanApproved = false,
+  source = "agent",
 ) {
   const current = await rows(
     `select 1 from mcp_tools t join mcp_servers s on s.id=t.server_id
@@ -466,7 +467,7 @@ export async function callApprovedTool(
   const limit = await rows(
     `select t.daily_limit,
             (select count(*)::int from mcp_calls c
-              where c.tool_id=t.id and c.team=$2 and c.source='agent'
+              where c.tool_id=t.id and c.team=$2 and c.source<>'admin_test'
                 and c.created_at > now() - interval '1 day') used
        from mcp_tools t where t.id=$1`,
     tool.mcp.id,
@@ -475,7 +476,7 @@ export async function callApprovedTool(
   if (limit[0]?.daily_limit != null && limit[0].used >= limit[0].daily_limit)
     fail("This MCP tool reached its daily limit for your workspace", 429);
   validateArguments(tool.parameters, args);
-  return invokeTool(rows, tool.mcp, args, { team, source: "agent" }, env, clients);
+  return invokeTool(rows, tool.mcp, args, { team, source }, env, clients);
 }
 
 /** Record one call to an MCP tool for limits and statistics. */
@@ -570,11 +571,11 @@ export function installMcpRoutes({
     const tools = await rows(
       `select t.id,t.server_id,t.name,t.description,t.input_schema,t.annotations,t.effect,t.approved,
               t.allow_unreviewed_write,t.daily_limit,t.schema_hash,t.discovered_at,
-              count(c.id) filter (where c.created_at > now() - interval '1 day' and c.source='agent')::int calls_24h,
-              count(c.id) filter (where c.created_at > now() - interval '1 day' and c.source='agent' and not c.ok)::int failures_24h,
-              round(avg(c.ms) filter (where c.created_at > now() - interval '1 day' and c.source='agent'))::int avg_ms_24h,
-              count(c.id) filter (where c.source='agent')::int calls_7d,
-              max(c.created_at) filter (where c.source='agent') last_call_at
+              count(c.id) filter (where c.created_at > now() - interval '1 day' and c.source<>'admin_test')::int calls_24h,
+              count(c.id) filter (where c.created_at > now() - interval '1 day' and c.source<>'admin_test' and not c.ok)::int failures_24h,
+              round(avg(c.ms) filter (where c.created_at > now() - interval '1 day' and c.source<>'admin_test'))::int avg_ms_24h,
+              count(c.id) filter (where c.source<>'admin_test')::int calls_7d,
+              max(c.created_at) filter (where c.source<>'admin_test') last_call_at
          from mcp_tools t
          left join mcp_calls c on c.tool_id=t.id and c.created_at > now() - interval '7 days'
         group by t.id
