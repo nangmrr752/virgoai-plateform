@@ -1290,19 +1290,11 @@ function App() {
         ) : page === "Agents" ? (
           <AgentWorkspace {...props} api={api} />
         ) : page === "Security" ? (
-          <>
-            <SecurityDashboard {...props} api={api} />
-            <section className="stack security-assistant">
-              <div
-                className="card"
-                role="region"
-                aria-labelledby="security-assistant-title"
-              >
-                <h2 id="security-assistant-title">Ask Virgo Security</h2>
-                <Workspace key={page} {...props} />
-              </div>
-            </section>
-          </>
+          <SecurityDashboard
+            {...props}
+            api={api}
+            assistant={<Workspace key={page} {...props} />}
+          />
         ) : (
           <Workspace key={page} {...props} />
         )}

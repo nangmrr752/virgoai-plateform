@@ -122,3 +122,13 @@ section > .page-head:first-child {
     min-width: 160px;
   }
 }
+
+/* The phone menu and its backdrop sit above sticky headers and panels. */
+@media (max-width: 760px) {
+  aside {
+    z-index: 41;
+  }
+  .veil {
+    z-index: 40;
+  }
+}
