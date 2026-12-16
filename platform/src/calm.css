@@ -1,7 +1,8 @@
 /*
  * Calm conversation and console styling (loaded last).
- * Chat, Bots and Studio: one quiet surface, serif replies, controls inside
- * the composer. Coder: a terminal. Security: lighter, less boxed.
+ * Chat, Bots and Studio share the platform surfaces and type (see the
+ * tokens in style.css); controls live inside the composer. Coder keeps
+ * monospace for code and prompts. Security: lighter, less boxed.
  */
 .sr-only {
   position: absolute;
@@ -13,24 +14,16 @@
 }
 
 /* ---------- Chat, Bots, Studio ---------- */
+/* Same tokens as Overview/Studio/Admin — no separate warm palette. */
 .conversation:not(.area-Coder) {
-  --calm-bg: #f8f7f4;
-  --calm-line: #e7e4dc;
-  --calm-user: #eeebe4;
-  --calm-ink: #1f2a3d;
-  --serif:
-    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia,
-    serif;
+  --calm-bg: var(--bg);
+  --calm-line: var(--line);
+  --calm-user: var(--soft);
+  --calm-ink: var(--text);
   background: var(--calm-bg);
-}
-[data-theme="dark"] .conversation:not(.area-Coder) {
-  --calm-bg: #111a2b;
-  --calm-line: #26344d;
-  --calm-user: #1d2a42;
-  --calm-ink: #e6ebf3;
 }
 .conversation:not(.area-Coder) .threads {
-  background: var(--calm-bg);
+  background: color-mix(in srgb, var(--surface) 70%, var(--bg));
   border-right: 1px solid var(--calm-line);
 }
 .conversation:not(.area-Coder) .threads .primary {
@@ -71,10 +64,9 @@
 
 /* Greeting */
 .conversation:not(.area-Coder) .welcome h1 {
-  font-family: var(--serif);
-  font-weight: 500;
-  font-size: clamp(1.9rem, 2.6vw, 2.5rem);
-  letter-spacing: -0.01em;
+  font-weight: 650;
+  font-size: clamp(1.7rem, 2.6vw, 2.15rem);
+  letter-spacing: -0.035em;
   color: var(--calm-ink);
 }
 .conversation:not(.area-Coder) .welcome .module-icon {
@@ -107,9 +99,8 @@
   box-shadow: none;
 }
 .conversation:not(.area-Coder) .turn-body .markdown {
-  font-family: var(--serif);
-  font-size: 1.06rem;
-  line-height: 1.72;
+  font-size: 1rem;
+  line-height: 1.65;
   color: var(--calm-ink);
 }
 .conversation:not(.area-Coder)
@@ -243,7 +234,7 @@ small.composer-model {
   padding: 7px 14px;
   border: 1px solid var(--calm-line, var(--line));
   border-radius: 999px;
-  background: transparent;
+  background: var(--surface);
   color: var(--muted);
   font-size: 0.88rem;
   font-weight: 500;
@@ -716,26 +707,23 @@ section.security-console .sc-detail .tabs {
   display: none;
 }
 
-/* ---------- Coder: Claude Code-style session ---------- */
+/* ---------- Coder: same surfaces, monospace for code ---------- */
 .area-Coder {
-  --code-bg: #fafaf9;
-  --code-line: #e7e5e4;
-  --code-ink: #1c1917;
+  --code-bg: var(--bg);
+  --code-line: var(--line);
+  --code-ink: var(--text);
   --mono:
     ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas,
     monospace;
 }
-[data-theme="dark"] .area-Coder {
-  --code-bg: #18181b;
-  --code-line: #2e2e33;
-  --code-ink: #ececee;
-}
 .area-Coder.has-threads .desk {
   grid-template-columns: 256px minmax(0, 1fr) minmax(300px, 340px);
 }
-.area-Coder .thread,
-.area-Coder .threads {
+.area-Coder .thread {
   background: var(--code-bg);
+}
+.area-Coder .threads {
+  background: color-mix(in srgb, var(--surface) 70%, var(--bg));
 }
 .area-Coder .threads {
   border-right: 1px solid var(--code-line);
@@ -847,23 +835,25 @@ section.security-console .sc-detail .tabs {
 .area-Coder .composer {
   background: var(--surface);
   border: 1px solid var(--code-line);
-  border-radius: 16px;
-  box-shadow: 0 4px 18px rgb(0 0 0 / 0.05);
-  padding: 12px 12px 10px 14px;
+  border-radius: 24px;
+  box-shadow: 0 6px 24px rgb(20 30 50 / 0.06);
+  padding: 12px 12px 10px 16px;
+}
+.area-Coder .composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--code-line));
+  box-shadow: 0 6px 24px rgb(20 30 50 / 0.09);
 }
 .area-Coder .composer textarea {
   font-size: 0.95rem;
 }
 .area-Coder .thread > .suggestions button {
-  border-radius: 10px;
-  font-family: var(--mono);
-  font-size: 0.8rem;
+  font-size: 0.88rem;
 }
 .area-Coder .composer-hint {
   font-size: 0.74rem;
 }
 .area-Coder .workbench {
-  background: var(--code-bg);
+  background: color-mix(in srgb, var(--surface) 70%, var(--bg));
   border-left: 1px solid var(--code-line);
 }
 
@@ -1134,7 +1124,7 @@ section.security-console .sc-detail .tabs {
 [data-theme="dark"] .area-Coder .turn > .bubble,
 [data-theme="dark"] .area-Coder .workbench .lab,
 [data-theme="dark"] .area-Coder .threads :is(input, .primary) {
-  background: #1f1f23;
+  background: var(--surface);
   border-color: var(--code-line);
 }
 /* Coder empty state: keep the composer centred with the heading */
