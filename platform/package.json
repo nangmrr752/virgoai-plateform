@@ -7,7 +7,16 @@
     "build": "vite build",
     "start": "node api.mjs"
   },
-  "keywords": [],
+  "keywords": [
+    "ai",
+    "self-hosted",
+    "chat",
+    "agents",
+    "knowledge-base",
+    "khmer",
+    "ollama",
+    "openai-compatible"
+  ],
   "author": "Virgo AI contributors",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -38,5 +47,12 @@
     "type": "git",
     "url": "git+https://github.com/nangmrr752/virgoai-plateform.git",
     "directory": "platform"
+  },
+  "homepage": "https://github.com/nangmrr752/virgoai-plateform#readme",
+  "bugs": {
+    "url": "https://github.com/nangmrr752/virgoai-plateform/issues"
+  },
+  "engines": {
+    "node": ">=22.23"
   }
 }
