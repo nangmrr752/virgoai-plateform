@@ -12,6 +12,7 @@
 !capabilities.mjs
 !integrations.mjs
 !mcp.mjs
+!settings.mjs
 !schema.sql
 !migrate.mjs
 !migrations/
