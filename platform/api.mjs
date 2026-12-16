@@ -5,6 +5,7 @@ import { project, integrations, repository } from "./integrations.mjs";
 import { installAgentRoutes } from "./agents.mjs";
 import { installSecurityRoutes } from "./security.mjs";
 import { installSettingsRoutes } from "./settings.mjs";
+import { installNotifications } from "./notify.mjs";
 import { installMcpRoutes, usableTools, callApprovedTool } from "./mcp.mjs";
 import {
   semanticIndex,
@@ -426,7 +427,15 @@ const allow = (mod) => (req, res, next) => {
 };
 app.use("/api/admin", allow("Admin"));
 integrations(app, allow, event);
-installSettingsRoutes(app, { rows, one, event, check });
+const settingsStore = installSettingsRoutes(app, { rows, one, event, check });
+const notifier = installNotifications({
+  rows,
+  readAll: settingsStore.readAll,
+  interval: Math.max(1000, Number(process.env.NOTIFY_INTERVAL_MS) || 15000),
+});
+app.get("/api/admin/notifications", async (req, res) =>
+  res.json(await rows("select source,ref_id,title,results,created from notification_log order by created desc limit 30")),
+);
 installMcpRoutes({ app, rows, one, check, event });
 const agentQueue = installAgentRoutes({
   app,

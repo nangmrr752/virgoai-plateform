@@ -88,7 +88,7 @@ const intro = {
   "Two-step":
     "Second-factor policy and Duo. Stored now; enforcement ships in a following release.",
   Notifications:
-    "Destinations for alerts and approvals. Webhook, Teams and Telegram can send a test now.",
+    "Webhook, Teams and Telegram receive agent approval requests, new high and critical incidents and AI triage awaiting approval. Choose per destination which to send.",
   "Source control":
     "Repositories for Coder and agents. Stored now; PROJECT_* environment settings still apply.",
   Connectors:
@@ -167,6 +167,7 @@ export function Settings({ section, api, fail }) {
           </div>
         );
       })}
+      {section === "Notifications" && <Deliveries api={api} fail={fail} />}
     </div>
   );
 }
@@ -275,7 +276,7 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
         if (f.type === "bool")
           return (
             <label className="admin-check" key={f.name}>
-              <input type="checkbox" name={f.name} defaultChecked={!!value} />{" "}
+              <input type="checkbox" name={f.name} defaultChecked={value === undefined ? !!f.default : value} />{" "}
               {f.label}
             </label>
           );
@@ -364,5 +365,49 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
         {note && <small role="status">{note}</small>}
       </div>
     </form>
+  );
+}
+
+function Deliveries({ api, fail }) {
+  const [list, setList] = useState(null);
+  const load = () => api("admin/notifications").then(setList).catch(fail);
+  useEffect(() => {
+    load();
+  }, []);
+  return (
+    <div className="card stack">
+      <div className="row wrap">
+        <div>
+          <h2>Recent deliveries</h2>
+          <small>
+            Sent automatically for agent approvals, new high and critical incidents and AI triage awaiting approval.
+            Checked every 15 seconds; each item is sent once.
+          </small>
+        </div>
+        <button className="right" onClick={load}>
+          Refresh
+        </button>
+      </div>
+      {list && !list.length && <small>Nothing sent yet.</small>}
+      {(list || []).map((n) => {
+        const ok = n.results.filter((r) => r.status >= 200 && r.status < 300).length;
+        return (
+          <div className="admin-entry row wrap" key={n.source + n.ref_id}>
+            <span className={"admin-dot" + (ok === n.results.length && ok ? " on" : "")} aria-hidden="true" />
+            <strong>{n.title}</strong>
+            <small className="right">
+              {n.results.length
+                ? ok + " of " + n.results.length + " delivered"
+                : "No destinations subscribed"}
+              {n.results
+                .filter((r) => !(r.status >= 200 && r.status < 300))
+                .map((r) => " · " + r.name + ": " + (r.error || "HTTP " + r.status))
+                .join("")}
+              {" · " + new Date(n.created).toLocaleString()}
+            </small>
+          </div>
+        );
+      })}
+    </div>
   );
 }

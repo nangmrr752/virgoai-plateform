@@ -192,7 +192,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1771,4 +1771,84 @@ test("Admin settings encrypt secrets, never return them and send signed tests", 
   const view = await (await b("admin/settings", undefined, owner2)).json();
   assert.equal(view.encryption.enabled, false);
   assert.equal(view.items.find((x) => x.name === "ops").locked, true);
+});
+
+test("Notifications announce approvals, incidents and triage once across replicas", { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async (t) => {
+  const { createHmac } = await import("node:crypto");
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  await db.query("create schema " + schema);
+  await db.query("set search_path=" + schema);
+  const inbox = { all: [], incidents: [] };
+  const hook = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    inbox[req.url.slice(1)].push({ body: JSON.parse(body), raw: body, signature: req.headers["x-virgo-signature"] });
+    res.end("ok");
+  });
+  await new Promise((resolve) => hook.listen(0, "127.0.0.1", resolve));
+  const apps = [];
+  t.after(async () => {
+    for (const { child } of apps) child.kill("SIGKILL");
+    await Promise.all(apps.map((a) => a.done));
+    hook.close();
+    await db.query("drop schema " + schema + " cascade");
+    await db.end();
+  });
+  const key = randomUUID();
+  async function start(port) {
+    const origin = "http://127.0.0.1:" + port;
+    const child = spawn(process.execPath, ["api.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env, METRICS_PORT: String(port + 100), PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
+        DATABASE_URL: process.env.TEST_DATABASE_URL, PGOPTIONS: "-c search_path=" + schema,
+        MODEL_URL: "http://127.0.0.1:9/v1", SETTINGS_KEY: "cd".repeat(32), NOTIFY_INTERVAL_MS: "1000",
+      },
+    });
+    apps.push({ child, done: new Promise((resolve) => child.once("exit", resolve)) });
+    const request = (path, body, cookie = "") => realFetch(origin + "/api/" + path, {
+      method: body ? "POST" : "GET",
+      headers: { origin, cookie, "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000),
+    });
+    for (let i = 0; i < 200; i++) {
+      if ((await realFetch(origin + "/health/ready").catch(() => null))?.ok) return request;
+      await wait(50);
+    }
+    assert.fail("Server did not become ready");
+  }
+  const a = await start(32895);
+  await start(32896); // a second replica competes for the same items
+  const signin = await a("signin", { setup: true, key, name: "Test", model: "local", email: "owner@example.org", password: "owner-password-1" });
+  const owner = signin.headers.get("set-cookie").split(";")[0];
+  const base = "http://127.0.0.1:" + hook.address().port;
+  assert.equal((await a("admin/settings", { kind: "webhook", name: "all", config: { url: base + "/all" }, secrets: { signing_secret: "sign-me" } }, owner)).status, 200);
+  assert.equal((await a("admin/settings", { kind: "webhook", name: "incidents-only", config: { url: base + "/incidents", approvals: false, triage: false, incidents: true } }, owner)).status, 200);
+  assert.equal((await a("admin/settings", { kind: "webhook", name: "off", enabled: false, config: { url: base + "/nowhere" } }, owner)).status, 200);
+
+  const person = (await db.query("select id from people limit 1")).rows[0].id;
+  const agent = (await db.query("insert into agents(team,owner,name,instructions,model) values('General',$1,'Deploy helper','x','local') returning id", [person])).rows[0].id;
+  const run = (await db.query("insert into agent_runs(agent_id,person,team,status,prompt,model) values($1,$2,'General','queued','p','local') returning id", [agent, person])).rows[0].id;
+  await db.query("insert into agent_approvals(run_id,tool_call_id,tool,arguments,reason) values($1,'c1','restart_service',$2,'This tool can change data')", [run, JSON.stringify({ token: "s3cr3t-arg" })]);
+  const incident = (await db.query("insert into security_incidents(team,group_key,source,title,severity) values('General','g1','elastic','Repeated failed admin logins','critical') returning id")).rows[0].id;
+  await db.query("insert into security_incidents(team,group_key,source,title,severity) values('General','g2','elastic','Low noise','low')");
+  await db.query("insert into security_incidents(team,group_key,source,title,severity,created_at) values('General','g3','elastic','Old outage','high',now()-interval '2 hours')");
+  await db.query("insert into security_triage(incident_id,team,created_by,model,summary,root_cause,recommendation,confidence) values($1,'General',$2,'local','s','r','n',0.8)", [incident, person]);
+
+  for (let i = 0; i < 100 && (inbox.all.length < 3 || inbox.incidents.length < 1); i++) await wait(100);
+  await wait(2500); // further ticks on both replicas must not resend
+  const events = inbox.all.map((m) => m.body.event).sort();
+  assert.deepEqual(events, ["approval.requested", "incident.created", "triage.awaiting_approval"]);
+  assert.deepEqual(inbox.incidents.map((m) => m.body.event), ["incident.created"]);
+  for (const m of inbox.all) assert.equal(m.signature, "sha256=" + createHmac("sha256", "sign-me").update(m.raw).digest("hex"));
+  assert.ok(!JSON.stringify(inbox).includes("s3cr3t-arg"), "tool arguments are never sent");
+  assert.ok(!JSON.stringify(inbox).includes("Old outage") && !JSON.stringify(inbox).includes("Low noise"));
+  const approval = inbox.all.find((m) => m.body.event === "approval.requested").body;
+  assert.match(approval.title, /Deploy helper wants to use restart_service/);
+  assert.match(approval.url, /#Agents$/);
+  const log = await (await a("admin/notifications", undefined, owner)).json();
+  assert.equal(log.length, 3);
+  for (const n of log) assert.ok(n.results.every((r) => r.status === 200 && r.name !== "off"));
 });

@@ -1307,6 +1307,17 @@ function App() {
   useEffect(() => {
     reload().catch(fail);
   }, []);
+  // Links such as /#Security (from notifications) open that page when allowed.
+  useEffect(() => {
+    if (!state?.user) return;
+    const follow = () => {
+      const k = decodeURIComponent(location.hash.slice(1));
+      if (k && (k === "Overview" || state.user.modules.includes(k))) go(k);
+    };
+    follow();
+    addEventListener("hashchange", follow);
+    return () => removeEventListener("hashchange", follow);
+  }, [state?.user?.id]);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     localStorage.theme = document.documentElement.dataset.theme;

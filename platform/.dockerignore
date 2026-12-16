@@ -13,6 +13,7 @@
 !integrations.mjs
 !mcp.mjs
 !settings.mjs
+!notify.mjs
 !schema.sql
 !migrate.mjs
 !migrations/

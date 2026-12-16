@@ -49,6 +49,12 @@ const number = (name, label, min, max, extra = {}) => ({
   ...extra,
 });
 
+const subscriptions = [
+  flag("approvals", "Send approval requests", { default: true }),
+  flag("incidents", "Send new high and critical incidents", { default: true }),
+  flag("triage", "Send AI triage awaiting approval", { default: true }),
+];
+
 // status "live": used by the platform now. "stored": saved and validated for
 // the runtime work that follows; the UI says so.
 export const catalog = {
@@ -145,6 +151,7 @@ export const catalog = {
     fields: [
       url("url", "URL", { required: true }),
       secret("signing_secret", "Signing secret"),
+      ...subscriptions,
     ],
   },
   teams: {
@@ -156,6 +163,7 @@ export const catalog = {
     description: "A Teams Workflows or incoming-webhook URL.",
     fields: [
       secret("webhook_url", "Webhook URL", { required: true, https: true }),
+      ...subscriptions,
     ],
   },
   telegram: {
@@ -168,6 +176,7 @@ export const catalog = {
     fields: [
       secret("bot_token", "Bot token", { required: true }),
       text("chat_id", "Chat ID", { required: true }),
+      ...subscriptions,
     ],
   },
   smtp: {
@@ -552,74 +561,18 @@ export function installSettingsRoutes(
     check(spec.test, "This setting has no test", 400);
     const s = await read(kind, name);
     check(s, "Save this setting first", 404);
-    const message =
-      "Virgo AI test notification from " +
-      req.user.email +
-      " at " +
-      new Date().toISOString();
-    let to,
-      body,
-      headers = { "content-type": "application/json", "user-agent": "VirgoAI" };
-    if (kind === "webhook") {
-      to = s.url;
-      body = JSON.stringify({
-        event: "virgo.test",
-        text: message,
-        sent: new Date().toISOString(),
-      });
-      if (s.signing_secret)
-        headers["x-virgo-signature"] =
-          "sha256=" +
-          createHmac("sha256", s.signing_secret).update(body).digest("hex");
-    } else if (kind === "teams") {
-      to = s.webhook_url;
-      body = JSON.stringify({
-        type: "message",
-        attachments: [
-          {
-            contentType: "application/vnd.microsoft.card.adaptive",
-            content: {
-              type: "AdaptiveCard",
-              version: "1.4",
-              body: [{ type: "TextBlock", text: message, wrap: true }],
-            },
-          },
-        ],
-      });
-    } else {
-      to =
-        "https://api.telegram.org/bot" +
-        encodeURIComponent(s.bot_token) +
-        "/sendMessage";
-      body = JSON.stringify({ chat_id: s.chat_id, text: message });
-    }
     const started = Date.now();
     let status;
     try {
-      const r = await fetch(to, {
-        method: "POST",
-        headers,
-        body,
-        redirect: "error",
-        signal: AbortSignal.timeout(10000),
+      status = await deliver(kind, s, {
+        event: "virgo.test",
+        title: "Test notification",
+        text: "Virgo AI test notification from " + req.user.email + ".",
       });
-      status = r.status;
-      await r.body?.cancel();
     } catch (e) {
-      await event(
-        req,
-        "Admin",
-        `Test of ${spec.label} "${name}" failed to connect`,
-      );
+      await event(req, "Admin", `Test of ${spec.label} "${name}" failed to connect`);
       // The target's error text is not echoed: it can contain the secret URL.
-      return res
-        .status(502)
-        .json({
-          error:
-            "Could not reach the destination (" +
-            (e.cause?.code || e.name) +
-            ")",
-        });
+      return res.status(502).json({ error: "Could not reach the destination (" + (e.cause?.code || e.name) + ")" });
     }
     await event(req, "Admin", `Tested ${spec.label} "${name}": HTTP ${status}`);
     check(
@@ -630,5 +583,59 @@ export function installSettingsRoutes(
     res.json({ ok: true, status, ms: Date.now() - started });
   });
 
-  return { read };
+  // Enabled entries of the given kinds, decrypted; unreadable entries are skipped.
+  async function readAll(kinds) {
+    const list = await rows("select kind,name from settings where enabled and kind = any($1::text[]) order by kind,name", kinds);
+    const out = [];
+    for (const x of list) {
+      try {
+        out.push({ kind: x.kind, name: x.name, ...(await read(x.kind, x.name)) });
+      } catch {}
+    }
+    return out;
+  }
+
+  return { read, readAll };
+}
+
+// Sends one message to a webhook, Teams or Telegram destination and returns
+// the HTTP status. msg: { event, title, text, url?, data? }.
+export async function deliver(kind, s, msg) {
+  const sent = new Date().toISOString();
+  const line = msg.title + (msg.text ? "\n" + msg.text : "") + (msg.url ? "\n" + msg.url : "");
+  let to,
+    body,
+    headers = { "content-type": "application/json", "user-agent": "VirgoAI" };
+  if (kind === "webhook") {
+    to = s.url;
+    body = JSON.stringify({ event: msg.event, title: msg.title, text: msg.text, url: msg.url, data: msg.data, sent });
+    if (s.signing_secret)
+      headers["x-virgo-signature"] = "sha256=" + createHmac("sha256", s.signing_secret).update(body).digest("hex");
+  } else if (kind === "teams") {
+    to = s.webhook_url;
+    const card = [
+      { type: "TextBlock", text: msg.title, weight: "Bolder", size: "Medium", wrap: true },
+      ...(msg.text ? [{ type: "TextBlock", text: msg.text, wrap: true }] : []),
+    ];
+    body = JSON.stringify({
+      type: "message",
+      attachments: [
+        {
+          contentType: "application/vnd.microsoft.card.adaptive",
+          content: {
+            type: "AdaptiveCard",
+            version: "1.4",
+            body: card,
+            ...(msg.url ? { actions: [{ type: "Action.OpenUrl", title: "Open in Virgo", url: msg.url }] } : {}),
+          },
+        },
+      ],
+    });
+  } else if (kind === "telegram") {
+    to = "https://api.telegram.org/bot" + encodeURIComponent(s.bot_token) + "/sendMessage";
+    body = JSON.stringify({ chat_id: s.chat_id, text: line, disable_web_page_preview: true });
+  } else throw new Error("Unsupported destination");
+  const r = await fetch(to, { method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(10000) });
+  await r.body?.cancel();
+  return r.status;
 }
