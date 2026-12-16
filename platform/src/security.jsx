@@ -133,7 +133,7 @@ export function SecurityDashboard({ user, fail, api }) {
 
   return (
     <section className="stack security-dashboard">
-      <div className="row wrap security-heading">
+      <div className="row wrap security-heading page-head">
         <div>
           <h1>Security Operations</h1>
           <p>Correlated DevOps events, incident tracking and human-reviewed AI triage.</p>

@@ -57,7 +57,7 @@ export function Overview({ user, org, go, fail, icons, api }) {
           <Plus /> Start a conversation
         </button>
       </div>
-      <div className="row wrap">
+      <div className="row wrap page-head">
         <h2>{user.role === "admin" ? "Workspace activity" : "My activity"}</h2>
         <select
           className="right compact"

@@ -45,6 +45,7 @@ import {
 import "./style.css";
 import "./refresh.css";
 import "./polish.css";
+import "./layout.css";
 const icons = {
   Overview: LayoutDashboard,
   Chat: MessagesSquare,
@@ -177,6 +178,7 @@ function Admin({ user, org, reload, fail }) {
   }
   return (
     <section className="stack">
+      <div className="page-head">
       <h1>Organization settings</h1>
       <nav className="tabs" aria-label="Settings sections">
         {["Models", "People", "Integrations", "Usage", "Audit"].map((name) => (
@@ -192,6 +194,7 @@ function Admin({ user, org, reload, fail }) {
           </button>
         ))}
       </nav>
+      </div>
       <div className="stack" hidden={tab !== "Models"}>
         <Runtime api={api} fail={fail} />
       </div>
@@ -678,8 +681,10 @@ function Workspace({ page, user, org, fail }) {
   if (page === "Knowledge")
     return (
       <section className="stack">
-        <h1>Shared knowledge</h1>
-        <p>Select a document or search accessible passages in Chat.</p>
+        <div className="page-head">
+          <h1>Shared knowledge</h1>
+          <p>Select a document or search accessible passages in Chat.</p>
+        </div>
         <div className="card">{manager}</div>
       </section>
     );
@@ -1122,7 +1127,7 @@ function Workspace({ page, user, org, fail }) {
 function App() {
   const [state, set] = useState(),
     [page, route] = useState("Overview"),
-    [collapsed, compact] = useState(false),
+    [collapsed, compact] = useState(() => matchMedia("(max-width: 1100px)").matches),
     [drawer, open] = useState(false),
     [error, warn] = useState(""),
     [dark, theme] = useState(localStorage.theme === "dark");

@@ -1,0 +1,124 @@
+/*
+ * Shared page layout — loaded last.
+ * Full-width pages, a fixed reading column for conversations,
+ * and sticky page heads that stay under the global header.
+ */
+:root {
+  --header-h: 65px;
+  --page-pad: clamp(16px, 2vw, 36px);
+  --page-max: 2200px;
+  --read: 880px;
+}
+@media (max-width: 760px) {
+  :root {
+    --header-h: 53px;
+    --page-pad: 16px;
+  }
+}
+
+header {
+  height: var(--header-h);
+}
+
+/* Pages use the full width beside the sidebar. */
+main > section,
+section.agent-page,
+section.security-dashboard,
+section.security-assistant {
+  width: 100%;
+  max-width: var(--page-max);
+  margin-inline: auto;
+  padding: var(--page-pad);
+}
+section.security-assistant {
+  padding-top: 0;
+}
+.conversation {
+  max-width: none;
+}
+
+/* Conversations: toolbar spans the page, messages and composer keep a reading column. */
+.conversation:not(.area-Coder) .log {
+  padding-inline: max(6px, calc((100% - var(--read)) / 2));
+}
+.conversation:not(.area-Coder) .thread > .composer,
+.conversation:not(.area-Coder) .thread > .context {
+  width: 100%;
+  max-width: var(--read);
+  margin-inline: auto;
+}
+.area-Coder .desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(360px, 1fr);
+}
+@media (max-width: 1040px) {
+  .area-Coder .desk {
+    display: flex;
+  }
+}
+
+/* Sticky page head: title, tabs and actions stay visible while content scrolls. */
+.page-head {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 4;
+  margin-inline: calc(-1 * var(--page-pad));
+  padding: 12px var(--page-pad);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+  -webkit-backdrop-filter: saturate(1.4) blur(10px);
+  border-bottom: 1px solid transparent;
+}
+section > .page-head:first-child {
+  margin-top: calc(-1 * var(--page-pad));
+  padding-top: calc(var(--page-pad) * 0.75);
+}
+.page-head h1 {
+  margin: 0;
+}
+.page-head > .tabs,
+.page-head > p {
+  margin-top: 10px;
+}
+.page-head.row {
+  display: flex;
+}
+/* Separator appears once the page has scrolled (progressive enhancement). */
+@supports (animation-timeline: scroll()) {
+  .page-head {
+    animation: head-lift linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: 0 48px;
+  }
+  @keyframes head-lift {
+    to {
+      border-bottom-color: var(--line);
+      box-shadow: 0 6px 16px -12px rgb(16 36 71 / 0.35);
+    }
+  }
+}
+@media (max-width: 760px) {
+  .page-head {
+    background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .page-head h1 {
+    font-size: 1.35rem;
+  }
+}
+
+/* Tabs and form actions keep their natural size on wide pages. */
+.page-head > .tabs {
+  width: max-content;
+  max-width: 100%;
+}
+@media (min-width: 761px) {
+  main:not(.login) form.card > button,
+  main:not(.login) form.stack > button:last-child,
+  main:not(.login) .card > button.primary:last-child {
+    align-self: flex-start;
+    width: auto;
+    min-width: 160px;
+  }
+}

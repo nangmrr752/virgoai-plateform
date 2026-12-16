@@ -199,7 +199,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
     const current = editingId ? agents.find((agent) => String(agent.id) === editingId) : null;
     return (
       <section className="stack agent-page">
-        <div className="row wrap">
+        <div className="row wrap page-head">
           <button type="button" onClick={() => setShowEditor(false)}><ArrowLeft /> Back</button>
           <h1>{current ? "Configure agent" : "Create agent"}</h1>
         </div>
@@ -286,7 +286,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
 
   return (
     <section className="stack agent-page">
-      <div className="row wrap">
+      <div className="row wrap page-head">
         <div>
           <h1>AI Agents</h1>
           <p>Workspace specialists with controlled tools, private memory and traceable runs.</p>
