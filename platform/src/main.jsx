@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import "./style.css";
 import "./refresh.css";
+import "./polish.css";
 const icons = {
   Overview: LayoutDashboard,
   Chat: MessagesSquare,
