@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Play,
   Pause,
@@ -7,17 +7,57 @@ import {
   ChevronDown,
   Check,
   X,
+  Ban,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import "./automation.css";
 const base = "studio-automation";
+const states = [
+  "pending",
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "rejected",
+  "cancelled",
+];
 export default function Automation({ api, items, fail }) {
-  const [{ configs, runs }, update] = useState({ configs: [], runs: [] });
+  const [{ configs }, update] = useState({ configs: [] });
+  const [history, record] = useState({ runs: [], next: null, totals: null });
   const [token, key] = useState(null),
     [workflow, select] = useState(""),
     [followup, next] = useState(""),
     [detail, view] = useState(null),
-    [busy, setBusy] = useState(false);
-  const reload = () => api(base).then(update).catch(fail);
+    [busy, setBusy] = useState(false),
+    [working, mark] = useState(null),
+    [filter, setFilter] = useState({ status: "", workflow: "" }),
+    [pages, setPages] = useState([null]),
+    [loaded, setLoaded] = useState(false),
+    [notice, say] = useState("");
+  const cursor = pages.at(-1);
+  // Refs let the polling timer read the current filter, page and open review.
+  const live = useRef({});
+  live.current = { filter, cursor, detail };
+  const loadHistory = () => {
+    const { filter, cursor } = live.current;
+    const q = new URLSearchParams({ limit: "20" });
+    if (filter.status) q.set("status", filter.status);
+    if (filter.workflow) q.set("workflow", filter.workflow);
+    if (cursor) q.set("before", cursor);
+    return api(base + "/runs?" + q).then((h) => {
+      record(h);
+      setLoaded(true);
+      const open = live.current.detail;
+      const fresh = open && h.runs.find((r) => r.id === open.id);
+      if (fresh && fresh.updated !== open.updated)
+        api(base + "/runs/" + open.id)
+          .then(view)
+          .catch(fail);
+    });
+  };
+  const reload = () =>
+    Promise.all([api(base).then(update), loadHistory()]).catch(fail);
   useEffect(() => {
     reload();
     const timer = setInterval(() => {
@@ -25,6 +65,36 @@ export default function Automation({ api, items, fail }) {
     }, 5000);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    loadHistory().catch(fail);
+  }, [filter, cursor]);
+  const refine = (change) => {
+    setFilter((f) => ({ ...f, ...change }));
+    setPages([null]);
+    view(null);
+  };
+  const cancel = async (run) => {
+    if (
+      busy ||
+      !confirm(
+        "Cancel this run? Its stages will not start, and you cannot undo this.",
+      )
+    )
+      return;
+    setBusy(true);
+    mark(run.id);
+    say("");
+    try {
+      await api(base + "/" + run.id, { action: "cancel" });
+      say("Run cancelled.");
+    } catch (e) {
+      fail(e);
+    } finally {
+      mark(null);
+      setBusy(false);
+      await reload();
+    }
+  };
   const existing = configs.find((c) => String(c.workflow) === workflow);
   const action = async (id, action, data) => {
     if (busy) return;
@@ -32,7 +102,7 @@ export default function Automation({ api, items, fail }) {
     try {
       const result = await api(id ? base + "/" + id : base, data || { action });
       key(result.token || null);
-      view(null);
+      if (id && (action === "approve" || action === "reject")) view(null);
       await reload();
       if (!id) {
         select("");
@@ -55,8 +125,8 @@ export default function Automation({ api, items, fail }) {
       <div className="va-totals">
         {[
           ["Active", configs.filter((c) => c.enabled).length],
-          ["In review", runs.filter((r) => r.status === "pending").length],
-          ["Failed", runs.filter((r) => r.status === "failed").length],
+          ["In review", history.totals?.pending ?? "–"],
+          ["Failed", history.totals?.failed ?? "–"],
         ].map(([name, num]) => (
           <div key={name}>
             <small>{name}</small>
@@ -222,13 +292,59 @@ export default function Automation({ api, items, fail }) {
           )}
         </div>
       ))}
-      <h3>Recent runs</h3>
-      <small>Up to 40 runs · pending first · refreshes every 5 seconds</small>
-      {!runs.length && <p>No runs yet.</p>}
-      {runs.map((r) => (
-        <div className="va-box" key={r.id}>
+      <div className="row wrap va-head">
+        <h3>Run history</h3>
+        <small className="right" aria-live="polite">
+          {notice}
+        </small>
+      </div>
+      <div className="va-filters">
+        <label>
+          Status
+          <select
+            value={filter.status}
+            onChange={(e) => refine({ status: e.target.value })}
+          >
+            <option value="">All statuses</option>
+            {states.map((s) => (
+              <option key={s} value={s}>
+                {s[0].toUpperCase() + s.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Workflow
+          <select
+            value={filter.workflow}
+            onChange={(e) => refine({ workflow: e.target.value })}
+          >
+            <option value="">All workflows</option>
+            {configs.map((c) => (
+              <option key={c.id} value={c.workflow}>
+                {c.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {!loaded && <p className="va-loading">Loading runs…</p>}
+      {loaded && !history.runs.length && (
+        <p>
+          {filter.status || filter.workflow
+            ? "No runs match these filters."
+            : "No runs yet."}
+        </p>
+      )}
+      {history.runs.map((r) => (
+        <div
+          className="va-box"
+          key={r.id}
+          data-open={detail?.id === r.id || undefined}
+        >
           <button
             className="va-run"
+            aria-expanded={detail?.id === r.id}
             onClick={() =>
               detail?.id === r.id
                 ? view(null)
@@ -238,12 +354,21 @@ export default function Automation({ api, items, fail }) {
             }
           >
             <span>{r.title}</span>
-            <small data-state={r.status}>{r.status}</small>
+            <small className="va-state" data-state={r.status}>
+              {r.status}
+            </small>
             <ChevronDown />
           </button>
           <small>
-            {r.trigger_type} · {new Date(r.created).toLocaleString()}
+            #{r.id} · {r.trigger_type} · stage {r.stage + 1} ·{" "}
+            {new Date(r.created).toLocaleString()}
           </small>
+          {r.status === "running" && (
+            <small>
+              A worker is running this stage. It will finish and cannot be
+              cancelled.
+            </small>
+          )}
           {r.error && <p>{r.error}</p>}
           {detail?.id === r.id && (
             <>
@@ -255,29 +380,63 @@ export default function Automation({ api, items, fail }) {
                   <pre>{detail.output}</pre>
                 </>
               )}
-              {r.status === "pending" && detail.status === "pending" && (
-                <div className="row wrap">
-                  <button
-                    disabled={busy}
-                    className="primary"
-                    onClick={() => action(r.id, "approve")}
-                  >
-                    <Check />
-                    Approve
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => action(r.id, "reject")}
-                  >
-                    <X />
-                    Reject
-                  </button>
-                </div>
-              )}
             </>
+          )}
+          {(r.status === "pending" || r.status === "queued") && (
+            <div className="row wrap">
+              {r.status === "pending" &&
+                detail?.id === r.id &&
+                detail.status === "pending" && (
+                  <>
+                    <button
+                      disabled={busy}
+                      className="primary"
+                      onClick={() => action(r.id, "approve")}
+                    >
+                      <Check />
+                      Approve
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => action(r.id, "reject")}
+                    >
+                      <X />
+                      Reject
+                    </button>
+                  </>
+                )}
+              <button
+                className="va-cancel"
+                disabled={busy}
+                aria-busy={working === r.id || undefined}
+                onClick={() => cancel(r)}
+              >
+                <Ban />
+                Cancel run
+              </button>
+            </div>
           )}
         </div>
       ))}
+      {(pages.length > 1 || history.next) && (
+        <nav className="row va-pages" aria-label="Run history pages">
+          <button
+            disabled={pages.length < 2}
+            onClick={() => (setPages((p) => p.slice(0, -1)), view(null))}
+          >
+            <ChevronLeft />
+            Newer
+          </button>
+          <small>Page {pages.length}</small>
+          <button
+            disabled={!history.next}
+            onClick={() => (setPages((p) => [...p, history.next]), view(null))}
+          >
+            Older
+            <ChevronRight />
+          </button>
+        </nav>
+      )}
     </section>
   );
 }

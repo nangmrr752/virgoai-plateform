@@ -5,6 +5,7 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- Cancel queued or pending Studio runs, even while an automation is paused, with race-safe transitions and an audit event. Run history is paginated and filterable, with totals counted across all pages, so every pending review stays reachable.
 - Refined interface polish: shared design tokens, smoother controls and focus states, a frosted header, and subtle page, card and message motion that respects reduced-motion settings.
 - Studio schedules, webhook triggers, approval checkpoints, two-stage workflow automation, parallel source reads and private run history.
 - Advanced Studio canvas with connected branches, bounded repeats, variables, team knowledge, configured HTTP sources, live execution steps and version history.

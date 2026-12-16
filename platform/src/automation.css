@@ -47,14 +47,88 @@
   margin-left: auto;
   text-transform: capitalize;
 }
-.va-run small[data-state="pending"] {
-  color: #b57510;
+.va-state {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--soft);
+  color: var(--muted);
+  white-space: nowrap;
 }
-.va-run small[data-state="completed"] {
-  color: #18855f;
+.va-state[data-state="pending"] {
+  background: #fdf1dc;
+  color: #8a5a0b;
 }
-.va-run small[data-state="failed"] {
-  color: #d74d52;
+.va-state[data-state="queued"],
+.va-state[data-state="running"] {
+  background: #e3ecff;
+  color: #2454b8;
+}
+.va-state[data-state="completed"] {
+  background: #dcf3ea;
+  color: #136b4c;
+}
+.va-state[data-state="failed"] {
+  background: #fbe3e4;
+  color: #b23a3f;
+}
+.va-state[data-state="cancelled"],
+.va-state[data-state="rejected"] {
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  color: var(--muted);
+}
+[data-theme="dark"] .va-state[data-state] {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  filter: brightness(1.5);
+}
+.va-box[data-open] {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+.va-run svg:last-child {
+  transition: transform 220ms ease;
+}
+.va-run[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.va-head h3 {
+  margin: 8px 0 0;
+}
+.va-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.va-cancel {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: #b23a3f;
+}
+[data-theme="dark"] .va-cancel {
+  color: #ff9ea2;
+}
+.va-pages {
+  justify-content: space-between;
+}
+.va-loading {
+  animation: va-pulse 1.2s ease-in-out infinite;
+}
+@keyframes va-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (max-width: 480px) {
+  .va-filters,
+  .va-totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .va-totals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .va .row.wrap > button {
+    flex: 1 1 auto;
+  }
 }
 .va-box pre {
   white-space: pre-wrap;

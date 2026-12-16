@@ -326,6 +326,43 @@ configuration revokes its webhook. After changing a workflow, replace
 the automation to bind the new revision. Deleting a referenced workflow
 removes the automation and run history. Conversation turns are separate.
 
+#### Pause, cancellation and recovery
+
+Pause stops new starts: workers skip queued runs of a paused automation and
+schedules stop firing. A run that a worker already claimed keeps running
+until its stage finishes. Pausing never interrupts it.
+
+**Cancel run** withdraws a queued run or a pending review, even while the
+automation is paused, so you can recover without resuming execution. Cancelled
+is a terminal state. Neither stage of a cancelled run can start or resume, and
+it no longer counts as the automation's active run, so you can replace the
+configuration afterwards. Cancel is not the same as **Reject**: reject records
+a review decision on a pending run, while cancel withdraws a run whether or
+not it reached review.
+
+Cancellation races safely with workers and reviewers on any number of API
+replicas. The owner and status check is one atomic PostgreSQL update. If a
+worker claims the run first, the dashboard shows it as running and explains
+that the stage will finish; it is never reported as cancelled. If you approve
+a pending run and then cancel it before a worker claims it, the run ends
+cancelled and its next stage never runs. Each cancellation records an
+`Automation cancel` audit event without run input, output or secrets.
+Migration 0011 adds the state; earlier migrations are unchanged.
+
+To recover a paused automation with a stuck queued run: cancel the run,
+replace the configuration if needed, then resume.
+
+#### Run history
+
+The dashboard lists runs newest first, 20 per page, filtered by status and
+workflow. Filters, the open review and the current page are kept while the
+view refreshes every five seconds, and an open run reloads when it changes.
+The **In review** and **Failed** totals count across all pages, so every
+pending review stays reachable however many runs exist. The owner-scoped API is
+`GET /api/studio-automation/runs?status=&workflow=&before=&limit=` (limit up to 50).
+It returns `{runs, next, totals}`; pass `next` as `before` for the following
+page. List responses never include run input or output; open a run to read them.
+
 Enable a webhook to obtain a one-time token. Send a POST to
 `/api/studio-hook` with `Authorization: Bearer <token>`, content type
 `application/json` and body `{"input":"Review the latest release"}`.

@@ -50,7 +50,53 @@ export function installAutomations({
  from studio_runs s join studio_automations a on s.automation=a.id join resources r on r.id=a.workflow where a.person=$1 order by (s.status='pending') desc,s.id desc limit 40`,
       req.user.id,
     );
-    res.json({ configs, runs });
+    res.json({ configs, runs, totals: await totals(req.user.id) });
+  });
+  const totals = (person) =>
+    one(
+      `select count(*) filter (where s.status='pending')::int pending,count(*) filter (where s.status='failed')::int failed
+ from studio_runs s join studio_automations a on s.automation=a.id where a.person=$1`,
+      person,
+    );
+  const statuses = [
+    "queued",
+    "running",
+    "pending",
+    "rejected",
+    "completed",
+    "failed",
+    "cancelled",
+  ];
+  const whole = (value) => {
+    if (value === undefined || value === "") return null;
+    check(/^[1-9][0-9]{0,9}$/.test(value), "Invalid filter", 400);
+    return Number(value);
+  };
+  // Owner-scoped history. Ordered by id (unique) so cursors stay stable while new runs arrive.
+  app.get(base + "/runs", async (req, res) => {
+    const { status = "" } = req.query;
+    check(status === "" || statuses.includes(status), "Invalid filter", 400);
+    const workflow = whole(req.query.workflow),
+      before = whole(req.query.before),
+      limit = Math.min(whole(req.query.limit) || 20, 50);
+    const found = await rows(
+      `select s.id,s.status,s.trigger_type,s.stage,s.created,s.updated,s.error,a.workflow,r.title
+ from studio_runs s join studio_automations a on s.automation=a.id join resources r on r.id=a.workflow
+ where a.person=$1 and ($2::text is null or s.status=$2) and ($3::int is null or a.workflow=$3) and ($4::int is null or s.id<$4)
+ order by s.id desc limit $5`,
+      req.user.id,
+      status || null,
+      workflow,
+      before,
+      limit + 1,
+    );
+    const more = found.length > limit;
+    const runs = found.slice(0, limit);
+    res.json({
+      runs,
+      next: more ? runs.at(-1).id : null,
+      totals: await totals(req.user.id),
+    });
   });
   app.get(base + "/runs/:id", async (req, res) => {
     const run = await one(
@@ -97,7 +143,7 @@ export function installAutomations({
     );
     check(
       result,
-      "Finish the active run before replacing this automation",
+      "Finish or cancel the active run before replacing this automation",
       409,
     );
     await event(req, "Studio", "Configured automation");
@@ -107,7 +153,27 @@ export function installAutomations({
     const { action } = req.body,
       args = [req.params.id, req.user.id];
     let result, token;
-    if (action === "approve" || action === "reject") {
+    if (action === "cancel") {
+      // Atomic owner and status check; races with claim and approval are decided by the row lock.
+      // Allowed while paused so a queued run can be withdrawn without resuming execution.
+      result = await one(
+        `update studio_runs s set status='cancelled',updated=now() from studio_automations a where a.id=s.automation and s.id=$1 and a.person=$2 and s.status in ('queued','pending') returning s.id`,
+        ...args,
+      );
+      if (!result) {
+        const run = await one(
+          "select s.status from studio_runs s join studio_automations a on s.automation=a.id where s.id=$1 and a.person=$2",
+          ...args,
+        );
+        check(run, "Run not found", 404);
+        check(
+          run.status !== "running",
+          "A worker already started this run. The running stage will finish and cannot be cancelled.",
+          409,
+        );
+        check(false, "This run is already " + run.status + ".", 409);
+      }
+    } else if (action === "approve" || action === "reject") {
       result = await one(
         `update studio_runs s set status=$3,updated=now() from studio_automations a where a.id=s.automation and s.id=$1 and a.person=$2 and s.status='pending' and (a.enabled or $3='rejected') returning s.id`,
         ...args,
