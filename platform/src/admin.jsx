@@ -88,7 +88,7 @@ const intro = {
   "Two-step":
     "Authenticator apps and Duo are enforced at sign-in. People set up an authenticator from their account (click your email in the sidebar). Duo Push can also confirm approvals.",
   Notifications:
-    "Webhook, Teams and Telegram receive agent approval requests, new high and critical incidents and AI triage awaiting approval. Choose per destination which to send.",
+    "Webhook, Teams, Telegram and email receive agent approval requests, new high and critical incidents and AI triage awaiting approval; choose per destination. Email also tells Studio owners when a run awaits their approval.",
   "Source control":
     "Repositories for Coder and agents. Stored now; PROJECT_* environment settings still apply.",
   Connectors:
@@ -380,7 +380,7 @@ function Deliveries({ api, fail }) {
         <div>
           <h2>Recent deliveries</h2>
           <small>
-            Sent automatically for agent approvals, new high and critical incidents and AI triage awaiting approval.
+            Sent automatically for agent approvals, new high and critical incidents, AI triage awaiting approval and (by email, to the owner) Studio runs awaiting approval.
             Checked every 15 seconds; each item is sent once.
           </small>
         </div>

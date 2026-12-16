@@ -192,7 +192,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -2081,4 +2081,95 @@ test("Duo Universal Prompt sign-in and Duo Push approvals fail closed", { skip: 
   const audit = (await db.query("select action from audit_log")).rows.map((r) => r.action).join("\n");
   assert.match(audit, /Signed in with two-step \(Duo\)/);
   assert.match(audit, /Duo sign-in refused: Duo approved a different user/);
+});
+
+test("Email: SMTP test, notification recipients and Studio owner approvals", { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async (t) => {
+  const net = await import("node:net");
+  const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await db.connect();
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  await db.query("create schema " + schema);
+  await db.query("set search_path=" + schema);
+  // A minimal SMTP server that records each message's envelope and data.
+  const mails = [];
+  const smtp = net.createServer((sock) => {
+    let mail = { rcpt: [], auth: null }, data = false, buf = "";
+    sock.write("220 test ESMTP\r\n");
+    sock.on("data", (chunk) => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf("\r\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        if (data) {
+          if (line === ".") { data = false; mails.push(mail); mail = { rcpt: [], auth: mail.auth }; sock.write("250 queued\r\n"); }
+          else mail.body = (mail.body || "") + line + "\n";
+          continue;
+        }
+        const cmd = line.toUpperCase();
+        if (cmd.startsWith("EHLO")) sock.write("250-test\r\n250 AUTH PLAIN\r\n");
+        else if (cmd.startsWith("AUTH PLAIN")) { mail.auth = Buffer.from(line.split(" ")[2] || "", "base64").toString().split("\0").slice(1); sock.write("235 ok\r\n"); }
+        else if (cmd.startsWith("MAIL FROM")) { mail.from = line.slice(10); sock.write("250 ok\r\n"); }
+        else if (cmd.startsWith("RCPT TO")) { mail.rcpt.push(line.slice(8).replace(/[<>]/g, "")); sock.write("250 ok\r\n"); }
+        else if (cmd === "DATA") { data = true; sock.write("354 go\r\n"); }
+        else if (cmd === "QUIT") { sock.end("221 bye\r\n"); }
+        else sock.write("250 ok\r\n");
+      }
+    });
+  });
+  await new Promise((resolve) => smtp.listen(0, "127.0.0.1", resolve));
+  const apps = [];
+  t.after(async () => {
+    for (const { child } of apps) child.kill("SIGKILL");
+    await Promise.all(apps.map((a) => a.done));
+    smtp.close();
+    await db.query("drop schema " + schema + " cascade");
+    await db.end();
+  });
+  const key = randomUUID(), port = 32901, origin = "http://127.0.0.1:" + port;
+  const child = spawn(process.execPath, ["api.mjs"], {
+    stdio: "inherit",
+    env: { ...process.env, METRICS_PORT: String(port + 100), PORT: String(port), ORIGIN: origin, SETUP_KEY: key,
+      DATABASE_URL: process.env.TEST_DATABASE_URL, PGOPTIONS: "-c search_path=" + schema, MODEL_URL: "http://127.0.0.1:9/v1",
+      SETTINGS_KEY: "34".repeat(32), NOTIFY_INTERVAL_MS: "1000" },
+  });
+  apps.push({ child, done: new Promise((resolve) => child.once("exit", resolve)) });
+  const call = (path, body, cookie = "") => realFetch(origin + "/api/" + path, {
+    method: body ? "POST" : "GET",
+    headers: { origin, cookie, "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000),
+  });
+  for (let i = 0; i < 200 && !(await realFetch(origin + "/health/ready").catch(() => null))?.ok; i++) await wait(50);
+  const owner = (await call("signin", { setup: true, key, name: "Test", model: "local", email: "owner@example.org", password: "owner-password-1" })).headers.get("set-cookie").split(";")[0];
+  const config = { host: "127.0.0.1", port: smtp.address().port, security: "none", username: "mailer", from: "virgo@example.org", to: "secops@example.org, oncall@example.org" };
+  assert.equal((await call("admin/settings", { kind: "smtp", config: { ...config, from: "not an address" }, secrets: { password: "p" } }, owner)).status, 400);
+  assert.equal((await call("admin/settings", { kind: "smtp", config: { ...config, to: "a@example.org\r\nBcc: x@evil.example" }, secrets: { password: "p" } }, owner)).status, 400);
+  assert.equal((await call("admin/settings", { kind: "smtp", config: { ...config, triage: false }, secrets: { password: "smtp-pass-1" } }, owner)).status, 200);
+
+  // The test email goes to the administrator who asked for it.
+  const sent = await call("admin/settings/test", { kind: "smtp" }, owner);
+  assert.equal(sent.status, 200);
+  assert.deepEqual(mails[0].rcpt, ["owner@example.org"]);
+  assert.deepEqual(mails[0].auth, ["mailer", "smtp-pass-1"]);
+  assert.match(mails[0].body, /Subject: \[Virgo\] Test notification/);
+
+  // Incidents go to the recipient list; triage is unsubscribed; Studio
+  // approvals go only to the automation's owner.
+  const person = (await db.query("select id from people limit 1")).rows[0].id;
+  const incident = (await db.query("insert into security_incidents(team,group_key,source,title,severity) values('General','g','elastic','Repeated <b>admin</b> logins','critical') returning id")).rows[0].id;
+  await db.query("insert into security_triage(incident_id,team,created_by,model,summary,root_cause,recommendation) values($1,'General',$2,'local','s','r','n')", [incident, person]);
+  const wf = (await db.query("insert into resources(kind,title,body,author) values('Studio','Weekly report','x',$1) returning id", [person])).rows[0].id;
+  const auto = (await db.query("insert into studio_automations(person,workflow,revision,prompt,hours,approval) values($1,$2,1,'p',0,true) returning id", [person, wf])).rows[0].id;
+  const run = (await db.query("insert into studio_runs(automation,trigger_type,input,status) values($1,'manual','i','pending') returning id", [auto])).rows[0].id;
+  for (let i = 0; i < 100 && mails.length < 3; i++) await wait(100);
+  await wait(2000);
+  assert.equal(mails.length, 3, "test + incident + studio, no triage");
+  const incidentMail = mails.find((m) => /incident/i.test(m.body) && m.rcpt.length === 2);
+  assert.deepEqual(incidentMail.rcpt.sort(), ["oncall@example.org", "secops@example.org"]);
+  assert.ok(incidentMail.body.includes("&lt;b&gt;admin&lt;/b&gt;"), "HTML part is escaped");
+  const studioMail = mails.find((m) => m.body.includes("Studio run #" + run));
+  assert.deepEqual(studioMail.rcpt, ["owner@example.org"]);
+  assert.match(studioMail.body, /#Studio/);
+  const log = await (await call("admin/notifications", undefined, owner)).json();
+  assert.ok(log.some((n) => n.source === "studio" && n.results[0]?.status === 250));
 });

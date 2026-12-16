@@ -1,6 +1,7 @@
 // Admin settings store: typed configuration per integration, with secret
 // fields encrypted (AES-256-GCM) under SETTINGS_KEY, which never touches the
 // database. Secret values are write-only through the API.
+import nodemailer from "nodemailer";
 import {
   createCipheriv,
   createDecipheriv,
@@ -187,21 +188,24 @@ export const catalog = {
   smtp: {
     section: "Notifications",
     label: "Email (SMTP)",
-    status: "stored",
+    status: "live",
     single: true,
-    description: "Outgoing mail server.",
+    test: true,
+    description:
+      "Outgoing mail. Sends notifications to the recipients below and emails Studio owners when a run awaits their approval.",
     fields: [
-      text("host", "Host", { required: true }),
+      text("host", "Host", { required: true, pattern: "^[a-z0-9.-]+$" }),
       number("port", "Port", 1, 65535, { required: true, placeholder: "587" }),
-      select("security", "Security", ["starttls", "tls", "none"], {
-        required: true,
-      }),
+      select("security", "Security", ["starttls", "tls", "none"], { required: true }),
       text("username", "Username"),
       secret("password", "Password"),
-      text("from", "From address", {
-        required: true,
-        placeholder: "virgo@example.org",
+      text("from", "From address", { required: true, pattern: "^[^\\s@<>]+@[^\\s@<>]+$", placeholder: "virgo@example.org" }),
+      text("to", "Notification recipients (comma separated)", {
+        pattern: "^\\s*[^\\s@,<>]+@[^\\s@,<>]+(\\s*,\\s*[^\\s@,<>]+@[^\\s@,<>]+)*\\s*$",
+        placeholder: "secops@example.org, oncall@example.org",
       }),
+      ...subscriptions,
+      flag("studio", "Email Studio owners when a run awaits their approval", { default: true }),
     ],
   },
   github: {
@@ -573,6 +577,7 @@ export function installSettingsRoutes(
     let status;
     try {
       status = await deliver(kind, s, {
+        to: kind === "smtp" ? [req.user.email] : undefined,
         event: "virgo.test",
         title: "Test notification",
         text: "Virgo AI test notification from " + req.user.email + ".",
@@ -642,8 +647,46 @@ export async function deliver(kind, s, msg) {
   } else if (kind === "telegram") {
     to = "https://api.telegram.org/bot" + encodeURIComponent(s.bot_token) + "/sendMessage";
     body = JSON.stringify({ chat_id: s.chat_id, text: line, disable_web_page_preview: true });
+  } else if (kind === "smtp") {
+    const recipients = msg.to || String(s.to || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (!recipients.length) return 204; // nothing to send to
+    await sendMail(s, recipients, msg);
+    return 250;
   } else throw new Error("Unsupported destination");
   const r = await fetch(to, { method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(10000) });
   await r.body?.cancel();
   return r.status;
+}
+
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// Sends one message over SMTP. Subjects are kept to one line; the HTML part
+// escapes everything, and links are only the Virgo URLs built server-side.
+export async function sendMail(s, to, msg) {
+  const transport = nodemailer.createTransport({
+    host: s.host,
+    port: s.port,
+    secure: s.security === "tls",
+    requireTLS: s.security === "starttls",
+    ignoreTLS: s.security === "none",
+    auth: s.username ? { user: s.username, pass: s.password || "" } : undefined,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
+  });
+  try {
+    await transport.sendMail({
+      from: s.from,
+      to,
+      subject: ("[Virgo] " + msg.title).replace(/[\r\n]+/g, " ").slice(0, 200),
+      text: msg.title + (msg.text ? "\n\n" + msg.text : "") + (msg.url ? "\n\nOpen in Virgo: " + msg.url : "") + "\n",
+      html:
+        `<div style="font-family:system-ui,sans-serif;max-width:560px"><h2 style="font-size:18px;color:#10234a">${esc(msg.title)}</h2>` +
+        (msg.text ? `<p style="color:#334155;line-height:1.5">${esc(msg.text)}</p>` : "") +
+        (msg.url ? `<p><a href="${esc(msg.url)}" style="background:#2454b8;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none">Open in Virgo</a></p>` : "") +
+        `<p style="color:#94a3b8;font-size:12px">Sent by Virgo AI. Manage notifications in Admin › Notifications.</p></div>`,
+    });
+  } finally {
+    transport.close();
+  }
 }

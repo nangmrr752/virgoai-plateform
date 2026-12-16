@@ -8,6 +8,24 @@ import { deliver } from "./settings.mjs";
 const WINDOW = "1 hour"; // older items are never announced, e.g. on first start
 
 const sources = {
+  // Personal: only emailed to the automation's owner, never to shared channels.
+  studio: {
+    flag: "studio",
+    personal: true,
+    event: "studio.awaiting_approval",
+    sql: `select s.id, r.title, p.email, s.stage from studio_runs s
+      join studio_automations a on a.id=s.automation join people p on p.id=a.person join resources r on r.id=a.workflow
+      where s.status='pending' and s.updated>now()-interval '${WINDOW}' and p.role!='disabled'
+      and not exists (select 1 from notification_log n where n.source='studio' and n.ref_id=s.id)
+      order by s.id limit 20`,
+    message: (x, origin) => ({
+      to: [x.email],
+      title: `Studio run #${x.id} is waiting for your approval`,
+      text: `${x.title} ${Number(x.stage) > 0 ? "finished its first stage" : "is ready to start"} and needs you to approve or reject it.`,
+      url: origin + "/#Studio",
+      data: { run_id: Number(x.id) },
+    }),
+  },
   approval: {
     flag: "approvals",
     event: "approval.requested",
@@ -62,9 +80,13 @@ export function installNotifications({ rows, readAll, origin = process.env.ORIGI
     if (busy) return;
     busy = true;
     try {
-      const destinations = await readAll(["webhook", "teams", "telegram"]);
+      const destinations = await readAll(["webhook", "teams", "telegram", "smtp"]);
       for (const [source, spec] of Object.entries(sources)) {
-        const subscribed = destinations.filter((d) => d[spec.flag] !== false);
+        const subscribed = destinations.filter(
+          (d) =>
+            d[spec.flag] !== false &&
+            (spec.personal ? d.kind === "smtp" : d.kind !== "smtp" || String(d.to || "").trim()),
+        );
         for (const item of await rows(spec.sql)) {
           const msg = { event: spec.event, ...spec.message(item, origin.replace(/\/$/, "")) };
           // Claim first: a replica that loses the race skips the item.
