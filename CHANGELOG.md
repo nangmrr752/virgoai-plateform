@@ -5,6 +5,7 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- Advanced Studio canvas with connected branches, bounded repeats, variables, team knowledge, configured HTTP sources, live execution steps and version history.
 - Studio canvas with conditional cards, zoom, reordering and private workflow copies.
 - Separate Prometheus listener, backup success reporting, optional ServiceMonitor and alert rules.
 - Optional age-encrypted S3 backups and monthly recovery drills verify restored data and migration history.

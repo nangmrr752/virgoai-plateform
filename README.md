@@ -16,7 +16,7 @@ Self-hosted AI for teams, with a Khmer-inspired interface and support for local,
 | Knowledge | Publish role-scoped documents and retrieve passages by keyword or optional pgvector search |
 | Coder | Test JavaScript locally, review code and optionally edit configured GitHub or GitLab files |
 | Security | Review redacted logs and import authorized read-only Kubernetes and Elasticsearch data |
-| Studio and Bots | Create conditional prompt sequences and share assistants within a team |
+| Studio and Bots | Build versioned workflows with branching, knowledge and approved HTTP sources, and share team assistants |
 | Administration | Manage accounts, team access, model routing, usage and optional OIDC sign-in |
 
 ## Quick start

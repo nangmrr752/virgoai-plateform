@@ -1,3 +1,4 @@
+import {Graph,graphPrefix} from "./graph.jsx";
 import { Overview } from "./overview.jsx";
 import { AgentWorkspace } from "./agents.jsx";
 import { SecurityDashboard } from "./security.jsx";
@@ -407,6 +408,9 @@ function Workspace({ page, user, org, fail }) {
     [step, setStep] = useState(1);
   const [view, changeView] = useState("Chat");
   const [search, filter] = useState("");
+  const [graph, canvas] = useState(null);
+  const [trace, progress] = useState([]);
+  const [result, outcome] = useState("");
   const [create, creating] = useState(false);
   const [config, settings] = useState(false);
   const Icon = icons[page];
@@ -453,6 +457,7 @@ function Workspace({ page, user, org, fail }) {
     else log.scrollTop = log.scrollHeight;
   }, [turns, pending]);
   function reset() {
+    progress([]);
     show([]);
     id(crypto.randomUUID());
     open("");
@@ -466,7 +471,9 @@ function Workspace({ page, user, org, fail }) {
     current.current = ctrl;
     run(ctrl);
     update("");
+    progress([]);
     setStep(1);
+    outcome("Running");
     open("");
     try {
       const stream = await api(
@@ -490,6 +497,7 @@ function Workspace({ page, user, org, fail }) {
         for (const line of lines) {
           const packet = JSON.parse(line);
           if (packet.error) throw Error(packet.error);
+          if (packet.node) progress(path => [...path,packet]);
           if (packet.tool) update("Using " + packet.tool + "…");
           if (packet.step) {
             setStep(packet.step);
@@ -508,12 +516,14 @@ function Workspace({ page, user, org, fail }) {
         }
       }
       if (!done) throw Error("Stream interrupted. Try again.");
+      outcome("Completed");
       show([...turns, { prompt, answer, ...meta }]);
       edit("");
       update("");
       recent();
       return answer;
     } catch (e) {
+      outcome(ctrl.signal.aborted ? "Stopped" : "Failed");
       if (!ctrl.signal.aborted) fail(e);
     } finally {
       current.current = null;
@@ -522,6 +532,8 @@ function Workspace({ page, user, org, fail }) {
   }
   const manager = (
     <div className="stack">
+      {kind==="Studio" && !create && <button className="primary" onClick={()=>canvas(true)}><Workflow/>Advanced canvas</button>}
+      {graph && <Graph item={graph===true?null:graph} api={api} close={()=>canvas(null)} saved={()=>{canvas(null);filter("");load()}}/>}
       <div className="row wrap">
         <label className="filter">
           <Search />
@@ -563,7 +575,9 @@ function Workspace({ page, user, org, fail }) {
                 </small>
                 <ChevronRight />
               </summary>
-              {kind === "Studio" && x.body.startsWith("virgo-flow:1\n") ? (
+              {kind==="Studio" && x.body.startsWith(graphPrefix) ? (
+                <button onClick={()=>canvas(x)}>Open canvas · v{x.revision}</button>
+              ) : kind === "Studio" && x.body.startsWith("virgo-flow:1\n") ? (
                 <ol>
                   {JSON.parse(x.body.slice(13)).map((s, i) => (
                     <li key={i}>
@@ -583,7 +597,7 @@ function Workspace({ page, user, org, fail }) {
               )}
               {kind === "Studio" && (
                 <div className="row wrap">
-                  <button onClick={() => creating(x)}>Edit a copy</button>
+                  {!x.body.startsWith(graphPrefix) && <button onClick={() => creating(x)}>Edit a copy</button>}
                   <button className="primary" disabled={!!active} onClick={() => {
                     choose(String(x.id));
                     reset();
@@ -977,6 +991,10 @@ function Workspace({ page, user, org, fail }) {
               </article>
             )}
           </div>
+          {page==="Studio" && !panel && trace.length>0 && <div className="vg-trace" aria-live="polite">
+            {trace.map((t,i)=><span key={i}>{t.node} {t.detail}</span>)}
+            <strong>{result}</strong>
+          </div>}
           <form className="card composer" onSubmit={send}>
             <textarea
               disabled={!!active || talking}

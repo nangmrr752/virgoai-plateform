@@ -271,3 +271,40 @@ The API listens separately on `METRICS_PORT` (9464 by default, 0 disables
 the listener outside Helm). Restrict network access to trusted scrapers.
 See [monitoring](../docs/production-runbook.md#monitoring) before enabling
 Prometheus Operator resources.
+
+### Advanced Studio workflows
+
+Open **Studio → Manage → Advanced canvas** to start with a branching review
+or select a blank canvas, knowledge lookup or iterative refinement template.
+The simple editor remains available under **New workflow**.
+
+Drag nodes and connect an output to a target. On small screens use **Add node**
+and the inspector's destination selectors. The blue condition port is Yes,
+orange is No. Output paths can merge. All nodes must be reachable from one
+input and every path must finish at a model. A run follows one path. Graphs
+allow up to 16 nodes and eight model calls per path. Use the repeat control
+for one to three model passes. Cycles are rejected.
+
+- **Input** starts with the message. **Condition** checks the latest value for
+  a case-insensitive substring.
+- **Variable** stores a named string. Reference it with `{{name}}`.
+  `{{input}}` is the original message, `{{last}}` is the latest model,
+  knowledge or HTTP result, and `{{iteration}}` is the model pass number.
+  Interpolated values are limited to 4,000 characters each and expanded
+  instructions to 12,000. Define variables on each path that needs them.
+- **Knowledge** searches the current user's readable team documents by
+  keyword. Use `{{last}}` in the next model instruction to include matches.
+- **HTTP GET** reads one fixed HTTPS URL. Administrators can set
+  `STUDIO_HTTP_SOURCES='{"status":"https://status.example.org/summary.json"}'`
+  on every API replica. Leave it unset to disable HTTP nodes. All Studio
+  users can read these sources. Only configure data suitable for that audience
+  and the configured model provider. No prompt, credentials or dynamic URL
+  parameters are added. Redirects are refused. Responses are limited to
+  16 KiB and eight seconds.
+
+Save the workflow, expand its entry and choose **Use workflow** to run it.
+The execution strip shows visited nodes and decisions as they run. Only the
+terminal model reply is streamed to the conversation. Reopen the canvas to
+edit or load an older version. Saving a restored version creates a new
+revision. A conflicting save is rejected. Deleting a workflow also deletes
+its revisions. Migration 0009 adds the revision counter and private history.

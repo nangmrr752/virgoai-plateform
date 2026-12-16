@@ -40,6 +40,16 @@ with sync_playwright() as pw:
                 expect(page.locator('.composer')).to_be_visible()
             if module == 'Studio':
                 page.get_by_text("Manage", exact=True).click()
+                page.get_by_text("Advanced canvas", exact=True).click()
+                expect(page.locator(".vg-card")).to_have_count(5)
+                if width <= 1050:
+                    page.select_option('[aria-label="Add node"]', 'variable')
+                else:
+                    page.get_by_role("button", name="Variable", exact=True).click()
+                expect(page.locator(".vg-card")).to_have_count(6)
+                page.click('[aria-label="Delete node"]')
+                expect(page.locator(".vg-card")).to_have_count(5)
+                page.click('[aria-label="Close canvas"]')
                 page.get_by_text("New workflow", exact=True).click()
                 page.locator(".flow textarea").fill("Summarize")
                 page.get_by_text("Add step", exact=True).click()

@@ -1,0 +1,201 @@
+.vg {
+  width: 96vw;
+  height: 94dvh;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  border: 1px solid var(--line);
+  padding: 0;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+}
+.vg[open] {
+  display: flex;
+  flex-direction: column;
+}
+.vg::backdrop {
+  background: #0e234c99;
+}
+.vg-head,
+.vg-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.vg-head > svg {
+  color: #5588ed;
+  flex: none;
+}
+.vg-head input {
+  margin-right: auto;
+  max-width: 420px;
+  font-weight: 700;
+}
+.vg-bar {
+  overflow-x: auto;
+}
+.vg-bar > * {
+  flex: none;
+  width: auto;
+  white-space: nowrap;
+}
+.vg-body {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  flex: 1;
+  min-height: 0;
+}
+.vg-map {
+  background: var(--bg);
+  min-height: 0;
+}
+.vg-config {
+  padding: 18px;
+  overflow: auto;
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.vg-config > * {
+  flex: none;
+}
+.vg-config label {
+  display: grid;
+  gap: 6px;
+}
+.vg-config textarea {
+  min-height: 84px;
+}
+.vg-card {
+  width: 188px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 5px 15px #10234b12;
+  font-size: 14px;
+}
+.vg-card strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vg-card strong svg {
+  color: #5487ed;
+}
+.vg-if strong svg {
+  color: #d18a34;
+}
+.vg-knowledge strong svg,
+.vg-start strong svg {
+  color: #21a47c;
+}
+.vg-card > div:not(.react-flow__handle) {
+  margin: 8px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vg-card span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.vg-card .react-flow__handle {
+  width: 14px;
+  height: 14px;
+  background: #527be3;
+  border: 2px solid var(--surface);
+}
+.vg .selected .vg-card {
+  outline: 2px solid #578bfa;
+}
+.vg .react-flow__controls button {
+  min-height: 32px;
+  padding: 5px;
+  color: #173054;
+}
+.vg [role="alert"] {
+  padding: 8px 15px;
+  color: #cb5036;
+}
+@media (max-width: 760px) {
+  .vg {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .vg-head,
+  .vg-bar {
+    padding: 6px 9px;
+  }
+  .vg-head > svg {
+    display: none;
+  }
+  .vg-head button {
+    flex: none;
+  }
+  .vg-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: 48% 52%;
+  }
+  .vg-config {
+    padding: 12px;
+    border-top: 1px solid var(--line);
+    gap: 10px;
+  }
+  .vg button,
+  .vg select {
+    min-height: 44px;
+  }
+}
+.vg-trace {
+  display: flex;
+  gap: 6px;
+  padding: 8px 0;
+  overflow: auto;
+  align-items: center;
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.vg-trace span {
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 7px;
+}
+.vg-trace span:last-of-type {
+  border: 1px solid #5084ea;
+}
+.vg-bar .vg-add {
+  display: none;
+}
+@media (max-width: 1050px) {
+  .vg-bar button {
+    display: none;
+  }
+  .vg-bar .vg-add {
+    display: block;
+    background-color: var(--soft);
+  }
+  .vg-bar select {
+    flex: 1;
+    min-width: 0;
+    max-width: 210px;
+    padding-inline: 5px;
+  }
+  .vg-bar:has([aria-label="Version history"]) select {
+    font-size: 13px;
+  }
+}
+@media (max-width: 760px) {
+  .vg .react-flow__controls button {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+  }
+}

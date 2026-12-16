@@ -1,3 +1,4 @@
+import { prefix, parseGraph, executeGraph, sourceNames } from "./workflow.mjs";
 import { httpMetrics, serveMetrics, rejected, throttled, modelTimer } from "./metrics.mjs";
 import { project, integrations, repository } from "./integrations.mjs";
 import { installAgentRoutes } from "./agents.mjs";
@@ -769,13 +770,37 @@ app.post("/api/library/index", allow("Studio"), async (req, res) => {
 app.get("/api/library", async (req, res) =>
   res.json(
     await rows(
-      "select id,kind,title,body,author,audience from resources where author=$1 or (author in (select id from people where team=$3) and kind in ('Knowledge','Bots') and audience in ('all',$2)) order by id desc",
+      "select id,kind,title,body,author,audience,revision from resources where author=$1 or (author in (select id from people where team=$3) and kind in ('Knowledge','Bots') and audience in ('all',$2)) order by id desc",
       req.user.id,
       req.user.role,
       req.user.team,
     ),
   ),
 );
+app.get("/api/studio/sources", allow("Studio"), (_, res) => res.json(sourceNames));
+app.get("/api/studio/:id/history", allow("Studio"), async (req,res) => {
+  res.json(await rows(
+    "select v.revision,v.title,v.body,v.saved_at from studio_versions v join resources r on r.id=v.resource where r.author=$1 and r.kind='Studio' and r.id=$2 order by v.revision desc",
+    req.user.id, req.params.id,
+  ));
+});
+app.post("/api/studio/:id/save", allow("Studio"), async (req,res) => {
+  const body = field(req.body.body, 50000);
+  check(body.startsWith(prefix));
+  parseGraph(body,check);
+  const saved = await one(
+    `with old as (
+       select id,revision,title,body from resources where id=$1 and author=$2 and kind='Studio' and revision=$3 and starts_with(body,$6) for update
+     ), snapshot as (
+       insert into studio_versions(resource,revision,title,body) select * from old returning resource
+     ) update resources set title=$4,body=$5,revision=revision+1
+       where id in (select resource from snapshot) returning revision`,
+    req.params.id, req.user.id, req.body.revision, field(req.body.title), body, prefix,
+  );
+  check(saved, "Workflow changed or unavailable. Reopen it before saving.",409);
+  await event(req,"Studio","Updated workflow");
+  res.json(saved);
+});
 app.post("/api/library", async (req, res) => {
   const { kind, title, body, id, audience = "all" } = req.body;
   check(
@@ -787,7 +812,9 @@ app.post("/api/library", async (req, res) => {
     req.user.modules.includes("Studio") &&
       ["Studio", "Knowledge", "Bots"].includes(kind),
   );
-  if (!id && kind === "Studio")
+  if (!id && kind === "Studio" && field(body,50000).startsWith(prefix))
+    parseGraph(body.trim(),check);
+  else if (!id && kind === "Studio")
     check(
       parseSteps(field(body, 50000), check).length <= 5,
       "Use at most five steps",
@@ -914,7 +941,7 @@ app.post("/api/chat/:mod", async (req, res) => {
       : models[mod] || models.Chat;
   if (mod === "Chat")
     check([models.Chat, ...(models.choices || [])].includes(model));
-  let steps = [""];
+  let graph, steps = [""];
   if (["Studio", "Bots"].includes(mod)) {
     const item = await one(
       "select body from resources where id=$1 and kind=$2 and (author=$3 or ($2='Bots' and author in (select id from people where team=$5) and audience in ('all',$4)))",
@@ -925,7 +952,8 @@ app.post("/api/chat/:mod", async (req, res) => {
       req.user.team,
     );
     check(item, "Choose an available assistant", resource ? 403 : 400);
-    steps = mod === "Studio" ? parseSteps(item.body, check) : [item.body];
+    if (mod === "Studio" && item.body.startsWith(prefix)) graph = parseGraph(item.body,check);
+    else steps = mod === "Studio" ? parseSteps(item.body, check) : [item.body];
     check(steps.length <= 5, "Use at most five steps", 400);
   }
   let context = "",
@@ -982,7 +1010,9 @@ app.post("/api/chat/:mod", async (req, res) => {
     mod,
     thread,
   );
-  const reservedTokens = Math.max(
+  const reservedTokens = graph ? graph.calls * (
+    MAX_RESPONSE_TOKENS + estimateTokens(JSON.stringify({prompt,history})) + 12000
+  ) : Math.max(
     1,
     Math.ceil(
       estimateTokens(JSON.stringify({ prompt, context, history, instruction: instructions[mod], steps })) *
@@ -1108,7 +1138,23 @@ app.post("/api/chat/:mod", async (req, res) => {
         }
       }
     }
-    for (const [i, step] of steps.entries()) {
+    const sequence = graph ? executeGraph(graph, {
+      input: prompt, signal, check, answer: () => answer,
+      report(node, detail) {
+        if (!res.headersSent) res.type("application/x-ndjson");
+        res.write(JSON.stringify({node: node.id, kind: node.kind, detail}) + "\n");
+      },
+      async knowledge(query) {
+        const docs = await rows(
+          "select title,body from resources where kind='Knowledge' and author in (select id from people where team=$3) and (author=$1 or audience in ('all',$2)) order by id desc limit 100",
+          person, req.user.role, req.user.team,
+        );
+        const matches = retrieve(docs,query,false);
+        sources.push(...matches.map(({title,part})=>({title,part})));
+        return matches.map(({title,text})=>title+"\n"+text).join("\n").slice(0,4000) || "No matching sources";
+      },
+    }) : steps.entries();
+    for await (const [i, step] of sequence) {
       if (toolAnswer) {
         answer = toolAnswer;
         res.write(JSON.stringify({ step: i + 1, model, sources, tools: usedTools }) + "\n");
@@ -1130,7 +1176,7 @@ app.post("/api/chat/:mod", async (req, res) => {
         {
           role: "user",
           content:
-            prompt + context + (answer ? "\nPrevious step:\n" + answer : ""),
+            graph ? prompt + "\nTask:\n" + step.task : prompt + context + (answer ? "\nPrevious step:\n" + answer : ""),
         },
       ];
       const estimatedInput = estimateTokens(JSON.stringify(messages));
@@ -1171,7 +1217,7 @@ app.post("/api/chat/:mod", async (req, res) => {
           if (text) {
             answer += text;
             check(answer.length < 200000, "Response too large", 502);
-            if (i === steps.length - 1)
+            if (graph ? step.final : i === steps.length - 1)
               res.write(JSON.stringify({ text }) + "\n");
           }
         }

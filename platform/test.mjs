@@ -190,7 +190,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -662,6 +662,30 @@ test(
     await talk("Studio", admin, flow.id);
     assert.match(calls.at(-2).messages[0].content, /match$/);
     assert.match(calls.at(-1).messages[0].content, /correct$/);
+    const graphBody = (condition) => "virgo-flow:2\n" + JSON.stringify({
+      nodes: [
+        { id:"input", kind:"start", text:"", next:"gate" },
+        { id:"gate", kind:"if", text:condition, next:"yes", no:"fallback" },
+        { id:"yes", kind:"variable", name:"topic", text:"{{input}}", next:"loop" },
+        { id:"loop", kind:"model", text:"{{topic}} pass {{iteration}}: {{last}}", repeat:2 },
+        { id:"fallback", kind:"model", text:"fallback", repeat:1 },
+      ].map(n=>({...n,x:0,y:0})),
+    });
+    const graph = {kind:"Studio", title:"Test paths", body:graphBody("help")};
+    assert.equal((await request("library",graph,admin)).status,200);
+    const saved = (await (await request("library",null,admin)).json())[0];
+    await talk("Studio",admin,saved.id);
+    assert.match(calls.at(-1).messages.at(-1).content,/help pass 2: Hello Virgo/);
+    const path = "studio/"+saved.id;
+    const edit = {...graph,body:graphBody("missing"),revision:1};
+    assert.equal((await request(path+"/save",edit,admin)).status,200);
+    assert.equal((await request(path+"/save",edit,admin)).status,409);
+    assert.equal((await request(path+"/history",null,user)).status,403);
+    assert.equal((await (await request(path+"/history",null,admin)).json())[0].body,graph.body);
+    await talk("Studio",admin,saved.id);
+    assert.match(calls.at(-1).messages.at(-1).content,/fallback/);
+    for (const body of [graph.body.replace('"gate"', '"input"'),graph.body.replace('"repeat":2','"repeat":9')])
+      assert.equal((await request("library",{...graph,body},admin)).status,400);
     const { provision, groupRules } = await import("./capabilities.mjs");
     const one = async (sql, ...params) => (await db.query(sql, params)).rows[0];
     await db.query("set search_path=" + schema);
@@ -1331,4 +1355,37 @@ test("shared admission and shutdown across replicas", { skip: !process.env.TEST_
   for (const stream of streams) stream.end("data: [DONE]\n\n");
   for (const response of [first, second]) assert.match(await response.text(), /"done":true/);
   assert.equal(await apps[0].done, 0);
+});
+
+test("Studio reads only named sources and passes data between nodes", async (t) => {
+  const prev = process.env.STUDIO_HTTP_SOURCES;
+  process.env.STUDIO_HTTP_SOURCES = JSON.stringify({ news: "https://example.invalid/feed" });
+  t.after(() => {
+    if (prev === undefined) delete process.env.STUDIO_HTTP_SOURCES;
+    else process.env.STUDIO_HTTP_SOURCES = prev;
+  });
+  const { prefix, parseGraph, executeGraph } = await import("./workflow.mjs?fixture");
+  const check = (ok, message) => { if (!ok) throw Error(message); };
+  const data = [
+    { id: "entry", kind: "start", next: "fetch", text: "" },
+    { id: "fetch", kind: "http", text: "news", next: "lookup" },
+    { id: "lookup", kind: "knowledge", text: "{{last}}", next: "reply" },
+    { id: "reply", kind: "model", text: "Review {{last}}", repeat: 1 },
+  ].map(n => ({...n,x:0,y:0}));
+  const body = prefix + JSON.stringify({nodes:data});
+  assert.throws(() => parseGraph(body.replace("news","https://unapproved.invalid"),check), /configured/);
+  t.mock.method(globalThis,"fetch",async (url,opts)=>{
+    assert.equal(url.href,"https://example.invalid/feed");
+    assert.equal(opts.redirect,"error");
+    assert.equal(opts.body,undefined);
+    return new Response("release");
+  });
+  const path = [];
+  const run = executeGraph(parseGraph(body,check),{
+    input:"private", signal:new AbortController().signal, check,
+    knowledge: async query => {assert.equal(query,"release");return "reference"},
+    report:n=>path.push(n.id),answer:()=>"ok",
+  });
+  for await(const [,step] of run) assert.equal(step.task,"Review reference");
+  assert.deepEqual(path,["entry","fetch","lookup","reply"]);
 });

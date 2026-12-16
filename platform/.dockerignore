@@ -21,3 +21,4 @@
 !restore-drill.sh
 !drill-check.mjs
 !metrics.mjs
+!workflow.mjs
