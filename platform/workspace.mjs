@@ -239,13 +239,7 @@ export async function githubCommit(
     `/repos/${enc(cfg.owner)}/${repo}/git/ref/heads/${enc(base)}`,
     opts,
   );
-  const slug =
-    message
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 40) || "edit";
-  const branch = `virgo/${slug}-${Date.now().toString(36)}`;
+  const branch = newBranch(message);
   await gh(cfg, `/repos/${enc(cfg.owner)}/${repo}/git/refs`, {
     ...opts,
     method: "POST",
@@ -273,6 +267,155 @@ export async function githubCommit(
 }
 
 // ---------- Routes ----------
+// ---------- GitLab ----------
+function namespace(group) {
+  if (!/^[\w.-]+(\/[\w.-]+)*$/.test(group || "") || group.includes(".."))
+    throw fail("Invalid group or namespace");
+  return group;
+}
+async function gl(cfg, path, { method = "GET", body, fetcher = fetch } = {}) {
+  const base = String(cfg.url || "https://gitlab.com").replace(/\/+$/, "");
+  const r = await fetcher(base + "/api/v4" + path, {
+    method,
+    headers: {
+      "PRIVATE-TOKEN": cfg.token,
+      Accept: "application/json",
+      "User-Agent": "virgo-ai",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    redirect: "error", // never forward the token to another host
+    signal: AbortSignal.timeout(15000),
+  });
+  if (r.status === 404) throw fail("Not found on GitLab", 404);
+  if (r.status === 401 || r.status === 403)
+    throw fail("GitLab refused the token for this request", 502);
+  if (r.status === 400 || r.status === 409 || r.status === 422)
+    throw fail(
+      "GitLab rejected the change (the file or branch changed); reload and try again",
+      409,
+    );
+  if (!r.ok) throw fail("GitLab returned HTTP " + r.status, 502);
+  return r.json();
+}
+const glProject = (cfg, repo) =>
+  "/projects/" +
+  encodeURIComponent(namespace(cfg.group) + "/" + repoName(repo));
+export async function gitlabList(cfg, repo, path, opts) {
+  const p = cleanPath(path);
+  const q = new URLSearchParams({ ref: ref(cfg), per_page: "100" });
+  if (p) q.set("path", p);
+  const data = await gl(
+    cfg,
+    `${glProject(cfg, repo)}/repository/tree?${q}`,
+    opts,
+  );
+  if (!Array.isArray(data)) throw fail("Not a folder");
+  return sortEntries(
+    data
+      .filter(
+        (x) => !hidden(x.name) && (x.type === "tree" || x.type === "blob"),
+      )
+      .slice(0, MAX_ENTRIES)
+      .map((x) => ({
+        name: x.name,
+        path: x.path,
+        type: x.type === "tree" ? "dir" : "file",
+        size: null,
+      })),
+  );
+}
+export async function gitlabRead(cfg, repo, path, opts) {
+  const p = cleanPath(path);
+  if (!p) throw fail("Choose a file");
+  const data = await gl(
+    cfg,
+    `${glProject(cfg, repo)}/repository/files/${encodeURIComponent(p)}?ref=${encodeURIComponent(ref(cfg))}`,
+    opts,
+  );
+  if (data.size > MAX_FILE || data.encoding !== "base64")
+    throw fail("Select a text file up to 200 KB");
+  return {
+    path: p,
+    content: textOrFail(Buffer.from(data.content, "base64")),
+    revision: data.last_commit_id,
+  };
+}
+// One commit that creates a fresh virgo/* branch from the default branch.
+export async function gitlabCommit(
+  cfg,
+  repo,
+  { path, content, message, revision },
+  opts,
+) {
+  const p = cleanPath(path);
+  const project = glProject(cfg, repo);
+  if (!p) throw fail("Choose a file");
+  if (typeof content !== "string" || Buffer.byteLength(content) > MAX_FILE)
+    throw fail("Select a text file up to 200 KB");
+  if (typeof message !== "string" || !message.trim() || message.length > 180)
+    throw fail("Write a short commit message");
+  if (!/^[a-f0-9]{40,64}$/i.test(revision || ""))
+    throw fail("Reload the file before committing");
+  const base = ref(cfg);
+  const branch = newBranch(message);
+  await gl(cfg, `${project}/repository/commits`, {
+    ...opts,
+    method: "POST",
+    body: {
+      branch,
+      start_branch: base,
+      commit_message: message.trim(),
+      actions: [
+        {
+          action: "update",
+          file_path: p,
+          content: Buffer.from(content).toString("base64"),
+          encoding: "base64",
+          last_commit_id: revision,
+        },
+      ],
+    },
+  });
+  const web = String(cfg.url || "https://gitlab.com").replace(/\/+$/, "");
+  const q = new URLSearchParams({
+    "merge_request[source_branch]": branch,
+    "merge_request[target_branch]": base,
+  });
+  return {
+    branch,
+    base,
+    compare: `${web}/${cfg.group}/${repo}/-/merge_requests/new?${q}`,
+  };
+}
+function newBranch(message) {
+  const slug =
+    message
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40) || "edit";
+  return `virgo/${slug}-${Date.now().toString(36)}`;
+}
+
+const PROVIDERS = {
+  github: {
+    label: "GitHub",
+    ready: (c) => c.owner && c.token,
+    owner: (c) => c.owner,
+    list: githubList,
+    read: githubRead,
+    commit: githubCommit,
+  },
+  gitlab: {
+    label: "GitLab",
+    ready: (c) => c.group && c.token,
+    owner: (c) => c.group,
+    list: gitlabList,
+    read: gitlabRead,
+    commit: gitlabCommit,
+  },
+};
 export function installWorkspace({
   app,
   allow,
@@ -283,20 +426,23 @@ export function installWorkspace({
 }) {
   const root = localRoot(env);
   async function connections() {
-    return (await settings.readAll(["github"])).filter(
-      (c) => c.owner && c.token,
+    return (await settings.readAll(Object.keys(PROVIDERS))).filter((c) =>
+      PROVIDERS[c.kind]?.ready(c),
     );
   }
-  async function github(source) {
-    const [name, repo] = String(source || "")
-      .replace(/^github:/, "")
-      .split("/");
-    const cfg = (await connections()).find((c) => c.name === name);
-    if (!cfg) throw fail("This GitHub connection is not configured", 404);
-    const repos = githubRepos(cfg);
-    if (!repos.includes(repo))
+  // source = "<kind>:<connection name>/<repo>"
+  async function remote(source) {
+    const m = String(source || "").match(/^(github|gitlab):([^/]+)\/(.+)$/);
+    if (!m) throw fail("Unknown workspace source", 404);
+    const [, kind, name, repo] = m;
+    const p = PROVIDERS[kind];
+    const cfg = (await connections()).find(
+      (c) => c.kind === kind && c.name === name,
+    );
+    if (!cfg) throw fail(`This ${p.label} connection is not configured`, 404);
+    if (!githubRepos(cfg).includes(repo))
       throw fail("This repository is not enabled for Coder", 403);
-    return { cfg, repo };
+    return { p, cfg, repo, full: `${p.owner(cfg)}/${repo}` };
   }
   const local = (s) => s === "local";
 
@@ -313,10 +459,10 @@ export function installWorkspace({
     for (const c of await connections())
       for (const repo of githubRepos(c))
         out.push({
-          id: `github:${c.name}/${repo}`,
-          kind: "github",
-          label: `${c.owner}/${repo}`,
-          detail: ref(c),
+          id: `${c.kind}:${c.name}/${repo}`,
+          kind: c.kind,
+          label: `${PROVIDERS[c.kind].owner(c)}/${repo}`,
+          detail: `${PROVIDERS[c.kind].label} · ${ref(c)}`,
           commit: !!c.allow_commits,
         });
     res.json({ sources: out, admin: req.user.modules.includes("Admin") });
@@ -325,14 +471,17 @@ export function installWorkspace({
     const { source, path } = req.body || {};
     if (local(source))
       return res.json({ entries: await localList(root, path) });
-    const { cfg, repo } = await github(source);
-    res.json({ entries: await githubList(cfg, repo, path) });
+    const { p, cfg, repo } = await remote(source);
+    res.json({ entries: await p.list(cfg, repo, path) });
   });
   app.post("/api/workspace/read", async (req, res) => {
     const { source, path } = req.body || {};
-    const file = local(source)
-      ? await localRead(root, path)
-      : await githubRead(...Object.values(await github(source)), path);
+    let file;
+    if (local(source)) file = await localRead(root, path);
+    else {
+      const { p, cfg, repo } = await remote(source);
+      file = await p.read(cfg, repo, path);
+    }
     await event(
       req,
       "Coder",
@@ -343,19 +492,19 @@ export function installWorkspace({
   app.post("/api/workspace/commit", async (req, res) => {
     const { source, path, content, message, revision } = req.body || {};
     if (local(source)) throw fail("The server folder is read-only", 403);
-    const { cfg, repo } = await github(source);
+    const { p, cfg, repo, full } = await remote(source);
     if (!cfg.allow_commits)
       throw fail("Commits are turned off for this connection", 403);
     // Fail closed: an approval requirement with no approver configured blocks.
     if (
       cfg.require_approval &&
-      !(await confirm(req, `Commit ${path} to ${cfg.owner}/${repo}`))
+      !(await confirm(req, `Commit ${path} to ${full}`))
     )
       throw fail(
         "This connection requires an approval. Turn on Duo approvals in Admin → Two-step first.",
         403,
       );
-    const result = await githubCommit(cfg, repo, {
+    const result = await p.commit(cfg, repo, {
       path,
       content,
       message,
@@ -364,7 +513,7 @@ export function installWorkspace({
     await event(
       req,
       "Coder",
-      `workspace commit ${cfg.owner}/${repo}:${cleanPath(path)} -> ${result.branch}`,
+      `workspace commit ${full}:${cleanPath(path)} -> ${result.branch}`,
     );
     res.json(result);
   });

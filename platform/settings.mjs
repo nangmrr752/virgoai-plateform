@@ -234,18 +234,24 @@ export const catalog = {
   gitlab: {
     section: "Source control",
     label: "GitLab",
-    status: "stored",
+    status: "live",
     many: true,
-    description: "GitLab.com or self-managed.",
+    description: "GitLab.com or self-managed. Browse projects in Coder's workspace and commit edits to a new virgo/* branch for a merge request.",
     fields: [
       url("url", "Instance URL", {
         required: true,
+        https: true,
         placeholder: "https://gitlab.example.org",
       }),
       text("group", "Group or namespace", { required: true }),
+      text("repositories", "Projects for Coder (comma separated)", {
+        required: true,
+        placeholder: "api, web, infra",
+      }),
       secret("token", "Access token", { required: true }),
       text("branch", "Default branch", { placeholder: "main" }),
-      flag("require_approval", "Require an approval before merging"),
+      flag("allow_commits", "Allow commits to new virgo/* branches"),
+      flag("require_approval", "Require a Duo approval for each commit"),
     ],
   },
   elastic: {

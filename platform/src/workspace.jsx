@@ -82,12 +82,12 @@ export function Workspace({ api, fail, edit, active }) {
         <FolderGit2 />
         <strong>Connect a repository or folder</strong>
         <small>
-          Coder can browse code from a GitHub repository or a folder on this
-          server, then review files in the conversation.
+          Coder can browse code from a GitHub or GitLab repository or a folder
+          on this server, then review files in the conversation.
         </small>
         <ul>
           <li>
-            <strong>GitHub:</strong> Admin → Source control → GitHub, and list
+            <strong>GitHub or GitLab:</strong> Admin → Source control, and list
             the repositories for Coder.
           </li>
           <li>
@@ -107,7 +107,7 @@ export function Workspace({ api, fail, edit, active }) {
   return (
     <div className="ws">
       <div className="ws-source">
-        {current?.kind === "github" ? <GitBranch /> : <HardDrive />}
+        {current?.kind === "local" ? <HardDrive /> : <GitBranch />}
         <select
           aria-label="Workspace source"
           value={source}
@@ -132,7 +132,7 @@ export function Workspace({ api, fail, edit, active }) {
 
       <nav className="ws-crumbs" aria-label="Folder path">
         <button type="button" onClick={() => open("")}>
-          {current?.kind === "github" ? current.label.split("/")[1] : "root"}
+          {current?.kind === "local" ? "root" : current?.label.split("/").pop()}
         </button>
         {crumbs.map((c, i) => (
           <React.Fragment key={i}>
@@ -213,7 +213,7 @@ export function Workspace({ api, fail, edit, active }) {
           done={(r) => {
             setEditing(false);
             edit(
-              `Committed ${file.path} to branch ${r.branch}. Open a pull request: ${r.compare}\n`,
+              `Committed ${file.path} to branch ${r.branch}. Open a ${current?.kind === "gitlab" ? "merge request" : "pull request"}: ${r.compare}\n`,
             );
           }}
         />
@@ -284,7 +284,7 @@ function Commit({ api, fail, source, file, close, done }) {
         </label>
         <small className="muted">
           The change goes to a new <code>virgo/…</code> branch, never to the
-          default branch. Open a pull request to merge it.
+          default branch. Open a pull or merge request to merge it.
         </small>
         <div className="row">
           <button

@@ -2275,3 +2275,51 @@ test("Coder workspace: GitHub browse hides secrets and commits only to a new vir
   await assert.rejects(githubCommit(cfg, "api", { path: "index.js", content: "x", message: "m", revision: "nope" }, { fetcher }));
   await assert.rejects(githubCommit(cfg, "api", { path: ".env", content: "x", message: "m", revision: sha }, { fetcher }), (e) => e.status === 403);
 });
+
+test("Coder workspace: GitLab browse hides secrets and commits only to a new virgo/* branch", async () => {
+  const { gitlabList, gitlabRead, gitlabCommit } = await import("./workspace.mjs");
+  const cfg = { url: "https://git.example.org/", group: "acme/platform", token: "glpat", branch: "main", repositories: "api" };
+  const last = "f".repeat(40);
+  const calls = [];
+  const fetcher = async (url, o) => {
+    calls.push([o.method, url, o.body && JSON.parse(o.body)]);
+    assert.equal(o.headers["PRIVATE-TOKEN"], "glpat");
+    assert.equal(o.redirect, "error");
+    const u = new URL(url);
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const proj = "/api/v4/projects/" + encodeURIComponent("acme/platform/api");
+    if (u.pathname === proj + "/repository/tree" || url.includes(encodeURIComponent("acme/platform/api") + "/repository/tree")) {
+      assert.equal(u.searchParams.get("ref"), "main");
+      if (u.searchParams.get("path") === "src") return json([{ name: "a.js", path: "src/a.js", type: "blob" }]);
+      return json([
+        { name: "README.md", path: "README.md", type: "blob" },
+        { name: "src", path: "src", type: "tree" },
+        { name: ".env.production", path: ".env.production", type: "blob" },
+        { name: "sub", path: "sub", type: "commit" },
+      ]);
+    }
+    if (url.includes("/repository/files/" + encodeURIComponent("src/a.js")) && o.method === "GET")
+      return json({ size: 5, encoding: "base64", content: Buffer.from("a = 1").toString("base64"), last_commit_id: last });
+    if (url.endsWith("/repository/commits") && o.method === "POST") return json({ id: "1".repeat(40) }, 201);
+    return json({ message: "404" }, 404);
+  };
+  assert.deepEqual((await gitlabList(cfg, "api", "", { fetcher })).map((e) => e.name), ["src", "README.md"]);
+  assert.deepEqual((await gitlabList(cfg, "api", "src", { fetcher })).map((e) => e.path), ["src/a.js"]);
+  const f = await gitlabRead(cfg, "api", "src/a.js", { fetcher });
+  assert.equal(f.content, "a = 1");
+  assert.equal(f.revision, last);
+  await assert.rejects(gitlabRead(cfg, "api", ".env.production", { fetcher }), (e) => e.status === 403);
+  await assert.rejects(gitlabList({ ...cfg, group: "acme/../x" }, "api", "", { fetcher }));
+
+  const r = await gitlabCommit(cfg, "api", { path: "src/a.js", content: "a = 2", message: "Bump a", revision: last }, { fetcher });
+  assert.match(r.branch, /^virgo\/bump-a-[a-z0-9]+$/);
+  const post = calls.find(([m]) => m === "POST")[2];
+  assert.equal(post.branch, r.branch);
+  assert.equal(post.start_branch, "main");
+  assert.deepEqual(post.actions[0], { action: "update", file_path: "src/a.js", content: Buffer.from("a = 2").toString("base64"), encoding: "base64", last_commit_id: last });
+  const mr = new URL(r.compare);
+  assert.equal(mr.origin + mr.pathname, "https://git.example.org/acme/platform/api/-/merge_requests/new");
+  assert.equal(mr.searchParams.get("merge_request[source_branch]"), r.branch);
+  assert.equal(mr.searchParams.get("merge_request[target_branch]"), "main");
+  await assert.rejects(gitlabCommit(cfg, "api", { path: "src/a.js", content: "x", message: "m", revision: "bad" }, { fetcher }));
+});
