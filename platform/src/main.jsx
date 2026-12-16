@@ -17,6 +17,7 @@ import {
 import { Runtime, Repository } from "./tools.jsx";
 import { McpServers } from "./mcp.jsx";
 import { Playground } from "./playground.jsx";
+import { Workspace as CodeWorkspace } from "./workspace.jsx";
 import { Conversation } from "./conversation.jsx";
 import { Answer, Archive, LibraryEditor, extract } from "./extras.jsx";
 import { Voice } from "./voice.jsx";
@@ -574,6 +575,7 @@ function Admin({ user, org, reload, fail }) {
   );
 }
 function Workspace({ page, user, org, fail }) {
+  const [wsTab, setWsTab] = useState("files");
   const [items, list] = useState([]),
     [selected, choose] = useState(""),
     [threads, history] = useState([]),
@@ -1540,7 +1542,30 @@ function Workspace({ page, user, org, fail }) {
               <CodeXml />
               <h2>Workspace</h2>
             </div>{" "}
-            {page === "Coder" && (
+            <nav className="ws-tabs" aria-label="Workspace views">
+              {[
+                ["files", "Files"],
+                ["tests", "Test runner"],
+                ...(user.project ? [["repo", "Project files"]] : []),
+              ].map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={wsTab === k} onClick={() => setWsTab(k)}>
+                  {label}
+                </button>
+              ))}
+            </nav>
+            {wsTab === "files" && (
+              <CodeWorkspace
+                api={api}
+                fail={fail}
+                active={active}
+                edit={(text) => {
+                  edit(text);
+                  changeView("Chat");
+                  focusComposer();
+                }}
+              />
+            )}
+            {wsTab === "tests" && (
               <Playground
                 active={active}
                 draft={draft}
@@ -1550,7 +1575,7 @@ function Workspace({ page, user, org, fail }) {
                 }}
               />
             )}
-            {page === "Coder" && user.project && (
+            {wsTab === "repo" && user.project && (
               <Repository
                 info={user.project}
                 api={api}

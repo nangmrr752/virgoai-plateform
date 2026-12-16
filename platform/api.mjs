@@ -1,3 +1,4 @@
+import { installWorkspace } from "./workspace.mjs";
 import {installAutomations,installWebhook} from "./automations.mjs";
 import { prefix, parseGraph, executeGraph, sourceNames } from "./workflow.mjs";
 import { httpMetrics, serveMetrics, rejected, throttled, modelTimer } from "./metrics.mjs";
@@ -436,6 +437,13 @@ const allow = (mod) => (req, res, next) => {
 app.use("/api/admin", allow("Admin"));
 integrations(app, allow, event);
 const settingsStore = installSettingsRoutes(app, { rows, one, event, check });
+installWorkspace({
+  app,
+  allow,
+  event,
+  settings: settingsStore,
+  confirm: (req, summary) => duo.confirm(req.user, summary),
+});
 const notifier = installNotifications({
   rows,
   readAll: settingsStore.readAll,

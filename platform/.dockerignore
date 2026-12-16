@@ -16,6 +16,7 @@
 !notify.mjs
 !mfa.mjs
 !duo.mjs
+!workspace.mjs
 !schema.sql
 !migrate.mjs
 !migrations/

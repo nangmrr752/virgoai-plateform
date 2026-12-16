@@ -211,18 +211,24 @@ export const catalog = {
   github: {
     section: "Source control",
     label: "GitHub",
-    status: "stored",
+    status: "live",
     many: true,
-    description: "Repositories for Coder and agent commits.",
+    description: "Browse repositories in Coder's workspace and commit edits to a new virgo/* branch for review.",
     fields: [
       url("api_url", "API URL", {
         required: true,
+        https: true,
         placeholder: "https://api.github.com",
       }),
       text("owner", "Owner or organization", { required: true }),
+      text("repositories", "Repositories for Coder (comma separated)", {
+        required: true,
+        placeholder: "api, web, infra",
+      }),
       secret("token", "Token (fine-grained)", { required: true }),
       text("branch", "Default branch", { placeholder: "main" }),
-      flag("require_approval", "Require an approval before merging"),
+      flag("allow_commits", "Allow commits to new virgo/* branches"),
+      flag("require_approval", "Require a Duo approval for each commit"),
     ],
   },
   gitlab: {

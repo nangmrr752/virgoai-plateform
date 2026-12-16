@@ -31,6 +31,10 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      # Coder's "Server folder": code on this machine, mounted read-only.
+      # Set WORKSPACE_DIR in .env to the folder you want Coder to browse.
+      - ${WORKSPACE_DIR:-./workspace}:/workspace:ro
     ports:
       - "127.0.0.1:${PORT:-3080}:3080"
     depends_on:
@@ -59,6 +63,7 @@ services:
       PROJECT_FILES: ${PROJECT_FILES:-}
       PROJECT_TOKEN: ${PROJECT_TOKEN:-}
       PROJECT_WRITE: ${PROJECT_WRITE:-}
+      WORKSPACE_ROOT: /workspace
       CODER_EXECUTOR_URL: ${CODER_EXECUTOR_URL:-}
       CODER_EXECUTOR_TOKEN: ${CODER_EXECUTOR_TOKEN:-}
       OLLAMA_URL: ${OLLAMA_URL:-}

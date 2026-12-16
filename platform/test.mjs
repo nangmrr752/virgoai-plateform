@@ -2173,3 +2173,105 @@ test("Email: SMTP test, notification recipients and Studio owner approvals", { s
   const log = await (await call("admin/notifications", undefined, owner)).json();
   assert.ok(log.some((n) => n.source === "studio" && n.results[0]?.status === 250));
 });
+
+test("Coder workspace: server folder stays read-only, inside the root and free of secrets", async () => {
+  const { localList, localRead, cleanPath, hidden } = await import("./workspace.mjs");
+  const { mkdtemp, mkdir, writeFile, symlink, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const base = await mkdtemp(join(tmpdir(), "virgo-ws-"));
+  const root = join(base, "code");
+  try {
+    await mkdir(join(root, "src", "lib"), { recursive: true });
+    await mkdir(join(root, "node_modules", "x"), { recursive: true });
+    await mkdir(join(root, ".git"), { recursive: true });
+    await writeFile(join(root, "src", "app.js"), "export const ok = 1;\n");
+    await writeFile(join(root, "README.md"), "# Demo\n");
+    await writeFile(join(root, ".env"), "TOKEN=secret\n");
+    await writeFile(join(root, "server.key"), "-----BEGIN-----\n");
+    await writeFile(join(root, "logo.png"), Buffer.from([137, 80, 78, 71, 0, 0, 1]));
+    await writeFile(join(root, "big.txt"), "x".repeat(200_001));
+    await writeFile(join(base, "outside.txt"), "not yours\n");
+    await symlink(join(base, "outside.txt"), join(root, "escape.txt"));
+    await symlink(base, join(root, "up"));
+
+    const top = await localList(root, "");
+    const names = top.map((e) => e.name);
+    assert.deepEqual(names.slice(0, 1), ["src"], "folders come first");
+    for (const secret of [".env", "server.key", "node_modules", ".git", "escape.txt", "up"])
+      assert.ok(!names.includes(secret), secret + " must not be listed");
+    assert.ok(names.includes("README.md"));
+
+    assert.equal((await localRead(root, "src/app.js")).content, "export const ok = 1;\n");
+    assert.deepEqual((await localList(root, "src")).map((e) => e.path), ["src/lib", "src/app.js"]);
+
+    const refuse = async (path, status) =>
+      assert.rejects(localRead(root, path), (e) => e.public && (!status || e.status === status));
+    await refuse(".env", 403);
+    await refuse("server.key", 403);
+    await refuse("node_modules/x", 403);
+    await refuse("../outside.txt");
+    await refuse("src/../../outside.txt");
+    await refuse("escape.txt", 403);
+    await refuse("up/outside.txt", 403);
+    await refuse("logo.png");
+    await refuse("big.txt");
+    await refuse("missing.js", 404);
+    assert.throws(() => cleanPath("a\0b"));
+    assert.equal(cleanPath("/src//"), "src");
+    assert.ok(hidden("id_ed25519") && hidden(".env.production") && hidden("credentials.json") && !hidden("index.js"));
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("Coder workspace: GitHub browse hides secrets and commits only to a new virgo/* branch", async () => {
+  const { githubList, githubRead, githubCommit, githubRepos } = await import("./workspace.mjs");
+  const cfg = { api_url: "https://ghe.example.org/api/v3", owner: "acme", token: "t0k", branch: "main", repositories: "api, web, bad/name" };
+  assert.deepEqual(githubRepos(cfg), ["api", "web"]);
+  const sha = "b".repeat(40);
+  const calls = [];
+  const fetcher = async (url, o) => {
+    calls.push([o.method, url, o.body && JSON.parse(o.body)]);
+    assert.equal(o.headers.Authorization, "Bearer t0k");
+    assert.equal(o.redirect, "error");
+    const u = new URL(url);
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (u.pathname === "/api/v3/repos/acme/api/contents/" && o.method === "GET") {
+      assert.equal(u.searchParams.get("ref"), "main");
+      return json([
+        { name: "src", path: "src", type: "dir" },
+        { name: ".env", path: ".env", type: "file", size: 9 },
+        { name: "index.js", path: "index.js", type: "file", size: 12 },
+        { name: "link", path: "link", type: "symlink", size: 1 },
+      ]);
+    }
+    if (u.pathname === "/api/v3/repos/acme/api/contents/index.js" && o.method === "GET")
+      return json({ type: "file", size: 12, encoding: "base64", content: Buffer.from("console.log()").toString("base64"), sha });
+    if (u.pathname === "/api/v3/repos/acme/api/git/ref/heads/main") return json({ object: { sha: "c".repeat(40) } });
+    if (u.pathname === "/api/v3/repos/acme/api/git/refs" && o.method === "POST") return json({}, 201);
+    if (u.pathname === "/api/v3/repos/acme/api/contents/index.js" && o.method === "PUT") return json({ commit: {} });
+    return json({ message: "not found" }, 404);
+  };
+  const list = await githubList(cfg, "api", "", { fetcher });
+  assert.deepEqual(list.map((e) => e.name), ["src", "index.js"]);
+  const file = await githubRead(cfg, "api", "index.js", { fetcher });
+  assert.equal(file.content, "console.log()");
+  assert.equal(file.revision, sha);
+  await assert.rejects(githubRead(cfg, "api", ".env", { fetcher }), (e) => e.status === 403);
+  await assert.rejects(githubRead(cfg, "api", "../x", { fetcher }));
+  await assert.rejects(githubList(cfg, "api/../other", "", { fetcher }));
+
+  const r = await githubCommit(cfg, "api", { path: "index.js", content: "console.log(1)", message: "Fix logging", revision: sha }, { fetcher });
+  assert.match(r.branch, /^virgo\/fix-logging-[a-z0-9]+$/);
+  assert.equal(r.compare, `https://ghe.example.org/acme/api/compare/main...${encodeURIComponent(r.branch)}?expand=1`);
+  const create = calls.find(([m, u]) => m === "POST" && u.endsWith("/git/refs"));
+  assert.deepEqual(create[2], { ref: "refs/heads/" + r.branch, sha: "c".repeat(40) });
+  const put = calls.find(([m]) => m === "PUT");
+  assert.equal(put[2].branch, r.branch, "never the default branch");
+  assert.equal(put[2].sha, sha);
+  assert.equal(Buffer.from(put[2].content, "base64").toString(), "console.log(1)");
+  await assert.rejects(githubCommit(cfg, "api", { path: "index.js", content: "x", message: "", revision: sha }, { fetcher }));
+  await assert.rejects(githubCommit(cfg, "api", { path: "index.js", content: "x", message: "m", revision: "nope" }, { fetcher }));
+  await assert.rejects(githubCommit(cfg, "api", { path: ".env", content: "x", message: "m", revision: sha }, { fetcher }), (e) => e.status === 403);
+});
