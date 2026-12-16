@@ -164,7 +164,7 @@ until a restore exercise succeeds.
 ## Encrypted off-site copies and recovery drills
 
 Build the separate tools image from the platform directory with
-`docker build -f Dockerfile.backup -t "$TOOLS_IMAGE" .`. Publish it to your
+`docker build -f Dockerfile.backup-tools -t "$TOOLS_IMAGE" .`. Publish it to your
 registry and pin its digest in `backup.toolsImage`. It includes PostgreSQL 17
 clients. Use a compatible database version. Test with synthetic records first.
 
