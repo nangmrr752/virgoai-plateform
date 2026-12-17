@@ -2121,7 +2121,7 @@ test("Duo Universal Prompt sign-in and Duo Push approvals fail closed", { skip: 
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000),
   });
   for (let i = 0; i < 200 && !(await realFetch(origin + "/health/ready").catch(() => null))?.ok; i++) await wait(50);
-  const cookieOf = (r) => r.headers.get("set-cookie")?.split(";")[0];
+  const cookieOf = (r) => r.headers.getSetCookie().find((c) => c.startsWith("virgo="))?.split(";")[0];
   const owner = cookieOf(await call("signin", { setup: true, key, name: "Test", model: "local", email: "owner@example.org", password: "owner-password-1" }));
 
   const base = { api_host: "api-test1.duosecurity.com", username: "email", client_id: CLIENT, auth_ikey: IKEY };
@@ -2142,22 +2142,26 @@ test("Duo Universal Prompt sign-in and Duo Push approvals fail closed", { skip: 
     assert.equal(claims.redirect_uri, origin + "/api/signin/duo/callback");
     const code = "code-" + randomUUID();
     duo.codes.set(code, { uname: claims.duo_uname, nonce: claims.nonce });
-    return { state: claims.state, code };
+    return { state: claims.state, code, browser: start.headers.get("set-cookie").split(";")[0] };
   }
   const flow = await startDuo();
-  const back = await call("signin/duo/callback?state=" + flow.state + "&duo_code=" + flow.code);
+  // A callback in a browser that didn't start the flow is refused (login CSRF).
+  const foreign = await call("signin/duo/callback?state=" + flow.state + "&duo_code=" + flow.code);
+  assert.match(foreign.headers.get("location"), /signin_error=/);
+  assert.equal(cookieOf(foreign), undefined);
+  const back = await call("signin/duo/callback?state=" + flow.state + "&duo_code=" + flow.code, undefined, flow.browser);
   assert.equal(back.status, 303);
   assert.equal(back.headers.get("location"), "/");
   const duoSession = cookieOf(back);
   assert.equal((await (await call("state", undefined, duoSession)).json()).user.email, "owner@example.org");
   // A callback works once.
-  const replay = await call("signin/duo/callback?state=" + flow.state + "&duo_code=" + flow.code);
+  const replay = await call("signin/duo/callback?state=" + flow.state + "&duo_code=" + flow.code, undefined, flow.browser);
   assert.match(replay.headers.get("location"), /signin_error=/);
   assert.equal(cookieOf(replay), undefined);
   // Duo approving a different user is refused.
   duo.wrongUser = true;
   const other = await startDuo();
-  const wrong = await call("signin/duo/callback?state=" + other.state + "&duo_code=" + other.code);
+  const wrong = await call("signin/duo/callback?state=" + other.state + "&duo_code=" + other.code, undefined, other.browser);
   assert.match(wrong.headers.get("location"), /signin_error=/);
   assert.equal(cookieOf(wrong), undefined);
   duo.wrongUser = false;
