@@ -4,14 +4,14 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-process.env.CODER_ALLOWED_REPOS = "github:nangmrr752/virgoai-plateform,gitlab:engineering/service";
+process.env.CODER_ALLOWED_REPOS = "github:nangmrr752/virgoai-platform,gitlab:engineering/service";
 process.env.CODER_ALLOWED_BRANCH_PREFIXES = "virgo/,review/";
 const { assertAllowedTarget, validBranch, applyChanges } = await import("./server.js");
 
 test("executor only accepts explicitly allowlisted repositories and branches", () => {
   assertAllowedTarget({
     source: "github",
-    repo: "nangmrr752/virgoai-plateform",
+    repo: "nangmrr752/virgoai-platform",
     branch: "virgo/security",
   });
   assertAllowedTarget({
@@ -30,7 +30,7 @@ test("executor only accepts explicitly allowlisted repositories and branches", (
   assert.throws(
     () => assertAllowedTarget({
       source: "github",
-      repo: "nangmrr752/virgoai-plateform",
+      repo: "nangmrr752/virgoai-platform",
       branch: "main",
     }),
     /Branch is outside/,

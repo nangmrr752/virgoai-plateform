@@ -45,12 +45,12 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/nangmrr752/virgoai-plateform.git",
+    "url": "git+https://github.com/nangmrr752/virgoai-platform.git",
     "directory": "platform"
   },
-  "homepage": "https://github.com/nangmrr752/virgoai-plateform#readme",
+  "homepage": "https://github.com/nangmrr752/virgoai-platform#readme",
   "bugs": {
-    "url": "https://github.com/nangmrr752/virgoai-plateform/issues"
+    "url": "https://github.com/nangmrr752/virgoai-platform/issues"
   },
   "engines": {
     "node": ">=22.23"
