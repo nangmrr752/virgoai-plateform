@@ -552,8 +552,13 @@ section.security-console .sc-detail .tabs {
     padding: 4px 9px;
   }
   .composer .row > .composer-model {
-    max-width: 110px;
-    padding-right: 22px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 230px;
+    padding-left: 4px;
+    padding-right: 20px;
+    font-size: 0.8rem;
+    text-overflow: ellipsis;
   }
   .composer .row {
     flex-wrap: nowrap;
