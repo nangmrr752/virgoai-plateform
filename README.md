@@ -2,7 +2,7 @@
 
 # Virgo AI Platform
 
-[![CI](https://github.com/nangmrr752/virgoai-plateform/actions/workflows/ci.yml/badge.svg)](https://github.com/nangmrr752/virgoai-plateform/actions/workflows/ci.yml) [![License: AGPL v3 or later](https://img.shields.io/badge/License-AGPL_v3_or_later-blue.svg)](LICENSE)
+[![CI](https://github.com/nangmrr752/virgoai-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/nangmrr752/virgoai-platform/actions/workflows/ci.yml) [![License: AGPL v3 or later](https://img.shields.io/badge/License-AGPL_v3_or_later-blue.svg)](LICENSE)
 
 Self-hosted AI for teams, with a Khmer-inspired interface and support for local, OpenAI-compatible model servers.
 
@@ -31,8 +31,8 @@ Install Docker Compose and OpenSSL. You also need a model server with a chat mod
 See [`platform/.env.example`](platform/.env.example) for every setting; copy it to `platform/.env` and replace every placeholder, or generate the two required secrets as shown below.
 
 ```sh
-git clone https://github.com/nangmrr752/virgoai-plateform.git
-cd virgoai-plateform/platform
+git clone https://github.com/nangmrr752/virgoai-platform.git
+cd virgoai-platform/platform
 umask 077
 test -e .env || printf 'DB_PASSWORD=%s\nSETUP_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
 docker compose up -d --build

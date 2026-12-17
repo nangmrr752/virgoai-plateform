@@ -20,4 +20,4 @@ This page lists the work that is still outstanding in each area. For what is alr
 
 ## Proposing changes
 
-Open a [feature request](https://github.com/nangmrr752/virgoai-plateform/issues/new?template=feature_request.yml) describing the problem before starting large work, so the approach can be agreed first. Small fixes can go straight to a pull request; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Open a [feature request](https://github.com/nangmrr752/virgoai-platform/issues/new?template=feature_request.yml) describing the problem before starting large work, so the approach can be agreed first. Small fixes can go straight to a pull request; see [CONTRIBUTING.md](CONTRIBUTING.md).

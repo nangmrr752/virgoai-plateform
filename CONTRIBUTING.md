@@ -4,8 +4,8 @@ Thank you for helping improve Virgo AI. By taking part you agree to follow the [
 
 ## Before you start
 
-- For bugs, open a [bug report](https://github.com/nangmrr752/virgoai-plateform/issues/new?template=bug_report.yml).
-- For new features or large changes, open a [feature request](https://github.com/nangmrr752/virgoai-plateform/issues/new?template=feature_request.yml) first so the approach can be agreed. See the [roadmap](ROADMAP.md) for outstanding work.
+- For bugs, open a [bug report](https://github.com/nangmrr752/virgoai-platform/issues/new?template=bug_report.yml).
+- For new features or large changes, open a [feature request](https://github.com/nangmrr752/virgoai-platform/issues/new?template=feature_request.yml) first so the approach can be agreed. See the [roadmap](ROADMAP.md) for outstanding work.
 - Report security problems privately as described in [SECURITY.md](SECURITY.md), never in a public issue.
 
 ## Making a change
