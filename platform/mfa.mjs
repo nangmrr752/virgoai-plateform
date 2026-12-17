@@ -256,11 +256,15 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
   });
 
   app.post("/api/admin/user/mfa-reset", async (req, res) => {
+    // Registered before the sign-in and admin guards in api.mjs, so check both here.
+    check(req.user, "Sign in again", 401);
+    check(req.user.modules?.includes("Admin"), "Forbidden", 403);
     const id = req.body.id;
     check(Number.isInteger(id) && id !== req.user.id, "Reset your own two-step sign-in from your account", 400);
     const who = await one(
-      "update people set totp_secret=null,totp_key_id=null,totp_pending=null,totp_pending_key=null,totp_enabled_at=null,totp_step=0 where id=$1 returning email",
+      "update people set totp_secret=null,totp_key_id=null,totp_pending=null,totp_pending_key=null,totp_enabled_at=null,totp_step=0 where id=$1 and team=$2 returning email",
       id,
+      req.user.team,
     );
     check(who, "Not found", 404);
     await rows("delete from mfa_recovery where person=$1", id);

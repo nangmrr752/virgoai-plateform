@@ -2042,6 +2042,10 @@ test("Two-step sign-in with authenticator codes, recovery codes and policy", { s
   // Required: cannot be turned off.
   assert.equal((await call("account/mfa/disable", { code: code(mSetup.secret, 1) }, member)).status, 409);
 
+  // Only an administrator may reset: a member cannot wipe the owner's two-step sign-in.
+  const ownerId = (await db.query("select id from people where email='owner@example.org'")).rows[0].id;
+  assert.equal((await call("admin/user/mfa-reset", { id: ownerId }, member)).status, 403);
+  assert.equal((await call("admin/user/mfa-reset", { id: ownerId })).status, 401);
   // An administrator reset clears it and signs the person out.
   const memberId = (await db.query("select id from people where email='member@example.org'")).rows[0].id;
   assert.equal((await call("admin/user/mfa-reset", { id: memberId }, owner2)).status, 200);
