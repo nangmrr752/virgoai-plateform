@@ -1558,3 +1558,11 @@ section:has(> .launches) .hero {
 .ws-commit::backdrop {
   background: rgb(15 15 20 / 0.45);
 }
+
+/* Security stats: a readable space between the number and its label. */
+.security-console .sc-stats span {
+  gap: 5px;
+}
+.security-console .sc-stats strong {
+  margin-right: 1px;
+}

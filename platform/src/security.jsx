@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   Activity,
   RefreshCw,
+  DownloadCloud,
   ShieldAlert,
   CheckCircle2,
   Clock3,
@@ -81,6 +82,25 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
     setDetail(null);
     try {
       setDetail(await api("security/incidents/" + incident.id));
+      // On a single-column (phone) layout the detail sits below the list:
+      // bring it into view once it has loaded, instead of leaving it
+      // off-screen.
+      if (matchMedia("(max-width: 900px)").matches)
+        requestAnimationFrame(() => {
+          const pane = document.querySelector(".security-console .sc-detail");
+          if (!pane) return;
+          // Stop just below the sticky page header, not underneath it.
+          const head = document.querySelector(".security-console .sc-head");
+          const offset = (head?.getBoundingClientRect().bottom || 0) + 8;
+          pane.scrollIntoView({ block: "start" });
+          const top = pane.getBoundingClientRect().top;
+          if (top < offset) {
+            const scroller = pane.closest("main") || document.scrollingElement;
+            scroller.scrollBy(0, top - offset);
+            if (pane.getBoundingClientRect().top < offset)
+              document.scrollingElement.scrollBy(0, top - offset);
+          }
+        });
     } catch (error) {
       fail(error);
     }
@@ -261,17 +281,22 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
           {isAdmin && (
             <button
               onClick={syncFeeds}
-              disabled={busy}
+              disabled={busy || (dashboard && !feeds.length)}
+              title={
+                dashboard && !feeds.length
+                  ? "No feeds are configured to sync"
+                  : "Pull new events from the configured feeds"
+              }
               aria-busy={busy || undefined}
               aria-label="Sync feeds"
             >
-              <RefreshCw />{" "}
+              <DownloadCloud />{" "}
               <span className="sc-label">
                 {busy ? "Syncing…" : "Sync feeds"}
               </span>
             </button>
           )}
-          <button onClick={reload} aria-label="Refresh">
+          <button onClick={reload} aria-label="Refresh" title="Refresh">
             <RefreshCw />
           </button>
           {assistant && (
@@ -452,7 +477,7 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
                   </dd>
                   <dt>Source</dt>
                   <dd>{detail.incident.source}</dd>
-                  <dt>Linked events</dt>
+                  <dt>Occurrences</dt>
                   <dd>{detail.incident.occurrence_count}</dd>
                   <dt>Last seen</dt>
                   <dd>
@@ -474,10 +499,17 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
                   </button>
                   {isAdmin && (
                     <div className="row right">
-                      <button onClick={() => setStatus("resolved")}>
-                        Resolve
-                      </button>
-                      <button onClick={() => setStatus("open")}>Reopen</button>
+                      {["resolved", "closed"].includes(
+                        detail.incident.status,
+                      ) ? (
+                        <button onClick={() => setStatus("open")}>
+                          Reopen
+                        </button>
+                      ) : (
+                        <button onClick={() => setStatus("resolved")}>
+                          Resolve
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
