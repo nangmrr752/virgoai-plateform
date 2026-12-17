@@ -21,7 +21,7 @@ import { Workspace as CodeWorkspace } from "./workspace.jsx";
 import { Conversation } from "./conversation.jsx";
 import { Answer, Archive, LibraryEditor, extract } from "./extras.jsx";
 import { Voice } from "./voice.jsx";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
@@ -226,9 +226,9 @@ function Login({ setup, sso, reload }) {
                     {probe.error} Start Ollama (or your model server) on the
                     Docker host, set MODEL_URL in platform/.env if it runs
                     elsewhere, or use the bundled profile: docker compose
-                    --profile ollama up -d with MODEL_URL=http://ollama:11434/v1.
-                    You can still create the organization now and fix the
-                    model later in Admin → Models.
+                    --profile ollama up -d with
+                    MODEL_URL=http://ollama:11434/v1. You can still create the
+                    organization now and fix the model later in Admin → Models.
                   </p>
                 ))}
             </div>
@@ -1106,6 +1106,15 @@ function Workspace({ page, user, org, fail }) {
     );
   const sidebar = page === "Chat" || page === "Coder";
   const empty = !turns.length && !active && !panel;
+  // Size the composer to its text however it changed: typing, Ask Coder
+  // drafts, suggestions, or clearing after send.
+  const composerBox = useRef(null);
+  useLayoutEffect(() => {
+    const box = composerBox.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = Math.min(box.scrollHeight, 240) + "px";
+  }, [prompt, view]);
   const focusComposer = () =>
     requestAnimationFrame(() =>
       document.querySelector(".composer textarea")?.focus(),
@@ -1448,11 +1457,7 @@ function Workspace({ page, user, org, fail }) {
               disabled={!!active || talking}
               rows="1"
               aria-label="Message"
-              onInput={(e) => {
-                const box = e.currentTarget;
-                box.style.height = "auto";
-                box.style.height = Math.min(box.scrollHeight, 240) + "px";
-              }}
+              ref={composerBox}
               placeholder={"Message Virgo " + page}
               value={prompt}
               maxLength="32000"
@@ -1615,7 +1620,12 @@ function Workspace({ page, user, org, fail }) {
                 ["tests", "Test runner"],
                 ...(user.project ? [["repo", "Project files"]] : []),
               ].map(([k, label]) => (
-                <button key={k} type="button" aria-pressed={wsTab === k} onClick={() => setWsTab(k)}>
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={wsTab === k}
+                  onClick={() => setWsTab(k)}
+                >
                   {label}
                 </button>
               ))}
