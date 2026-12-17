@@ -38,6 +38,14 @@ const copy = {
   },
 };
 
+export const AUDIENCE_LABEL = {
+  all: "Workspace",
+  member: "Members",
+  analyst: "Analysts",
+  developer: "Developers",
+  builder: "Builders",
+  admin: "Administrators",
+};
 export function describe(kind, item, graphPrefix) {
   const body = item.body || "";
   if (kind === "Studio" && body.startsWith(graphPrefix)) {
@@ -62,9 +70,17 @@ export function describe(kind, item, graphPrefix) {
       excerpt: steps[0]?.prompt || "",
     };
   }
+  if (kind === "Studio") {
+    // Older step workflows separate prompts with a line of three dashes.
+    const steps = body.split(/\r?\n---\r?\n/).filter((x) => x.trim());
+    return {
+      type: "Steps",
+      detail: steps.length + (steps.length === 1 ? " step" : " steps"),
+      excerpt: (steps[0] || "").replace(/\s+/g, " ").slice(0, 180),
+    };
+  }
   return {
-    type:
-      kind === "Studio" ? "Prompt" : kind === "Bots" ? "Assistant" : "Document",
+    type: kind === "Bots" ? "Assistant" : "Document",
     detail: "",
     excerpt: body.replace(/\s+/g, " ").slice(0, 180),
   };
@@ -150,36 +166,42 @@ export function Library({
             </button>
           )}
         </div>
-        <div className="row build-tools">
-          <label className="build-search">
-            <Search />
-            <input
-              type="search"
-              placeholder={"Search " + text.title.toLowerCase()}
-              aria-label={"Search " + text.title.toLowerCase()}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <div className="build-chips" role="group" aria-label="Filter by type">
-            {types.map((t) => (
-              <button
-                key={t}
-                aria-pressed={type === t}
-                onClick={() => setType(t)}
-              >
-                {t}
-              </button>
-            ))}
+        {items.length > 0 && (
+          <div className="row build-tools">
+            <label className="build-search">
+              <Search />
+              <input
+                type="search"
+                placeholder={"Search " + text.title.toLowerCase()}
+                aria-label={"Search " + text.title.toLowerCase()}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            <div
+              className="build-chips"
+              role="group"
+              aria-label="Filter by type"
+            >
+              {types.map((t) => (
+                <button
+                  key={t}
+                  aria-pressed={type === t}
+                  onClick={() => setType(t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <small className="right">
+              {shown.length} of {items.length}
+            </small>
           </div>
-          <small className="right">
-            {shown.length} of {items.length}
-          </small>
-        </div>
+        )}
       </div>
 
       <div className="build-grid">
-        {canWrite && (
+        {canWrite && !items.length && (
           <button className="build-card build-new" onClick={onCreate}>
             <span className="build-new-icon">
               <Plus />
@@ -211,9 +233,7 @@ export function Library({
                     {" · "}
                     {kind === "Studio"
                       ? "Private"
-                      : x.audience === "all"
-                        ? "Workspace"
-                        : x.audience}
+                      : AUDIENCE_LABEL[x.audience] || x.audience}
                   </small>
                 </div>
               </div>
@@ -316,12 +336,25 @@ export function Library({
           </div>
         </section>
       ) : (
-        !shown.length && (
-          <p className="build-empty">
-            {items.length
-              ? "Nothing matches this search or filter."
-              : text.empty}
-          </p>
+        !shown.length &&
+        (items.length > 0 || !canWrite) && (
+          <div className="build-empty">
+            <p>
+              {items.length
+                ? "Nothing matches this search or filter."
+                : text.empty}
+            </p>
+            {items.length > 0 && (
+              <button
+                onClick={() => {
+                  setQuery("");
+                  setType("All");
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
         )
       )}
       {preview && (
