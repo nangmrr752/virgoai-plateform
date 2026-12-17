@@ -1132,6 +1132,21 @@ function Workspace({ page, user, org, fail }) {
           indexStatus={indexStatus}
           semantic={org.semantic}
           onCreate={() => creating(true)}
+          onTemplate={async (template) => {
+            try {
+              await api("library", {
+                kind,
+                title: template.title,
+                body: template.body,
+                audience: template.audience || "all",
+              });
+              filter("");
+              await load();
+            } catch (e) {
+              fail(e);
+              throw e;
+            }
+          }}
           onCanvas={kind === "Studio" ? (x) => canvas(x) : null}
           onAutomations={kind === "Studio" ? () => automate(true) : null}
           onRun={(x) => {

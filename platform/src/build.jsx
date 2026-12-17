@@ -12,6 +12,7 @@ import {
   Clock,
   X,
 } from "lucide-react";
+import { libraryTemplates } from "./templates.js";
 
 const copy = {
   Studio: {
@@ -96,6 +97,7 @@ export function Library({
   indexStatus,
   semantic,
   onCreate,
+  onTemplate,
   onCanvas,
   onAutomations,
   onRun,
@@ -107,6 +109,19 @@ export function Library({
   const [query, setQuery] = useState("");
   const [type, setType] = useState("All");
   const [preview, setPreview] = useState(null);
+  const [creatingTemplate, setCreatingTemplate] = useState("");
+  const templates = libraryTemplates[kind] || [];
+  async function useTemplate(template) {
+    if (!onTemplate || creatingTemplate) return;
+    setCreatingTemplate(template.title);
+    try {
+      await onTemplate(template);
+    } catch {
+      // The caller surfaces the error; keep the empty state for a retry.
+    } finally {
+      setCreatingTemplate("");
+    }
+  }
   const types =
     kind === "Studio" ? ["All", "Canvas", "Steps"] : ["All", "Mine", "Shared"];
   const owns = (x) => x.author === user.id;
@@ -273,24 +288,74 @@ export function Library({
           );
         })}
       </div>
-      {!shown.length && (items.length > 0 || !canWrite) && (
-        <div className="build-empty">
-          <p>
-            {items.length
-              ? "Nothing matches this search or filter."
-              : text.empty}
-          </p>
-          {items.length > 0 && (
-            <button
-              onClick={() => {
-                setQuery("");
-                setType("All");
-              }}
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
+      {!items.length && canWrite && onTemplate && templates.length ? (
+        <section className="build-templates" aria-label="Starter templates">
+          <div className="build-templates-head">
+            <h2>Start from a template</h2>
+            <p>
+              One click creates a real{" "}
+              {kind === "Studio"
+                ? "workflow"
+                : kind === "Bots"
+                  ? "assistant"
+                  : "document"}{" "}
+              you can edit or remove anytime.
+            </p>
+          </div>
+          <div className="build-grid build-template-grid">
+            {templates.map((template) => (
+              <article
+                className="build-card build-template"
+                key={template.title}
+              >
+                <div className="build-card-top">
+                  <span className="build-icon" aria-hidden="true">
+                    <Sparkles />
+                  </span>
+                  <div className="build-card-title">
+                    <strong title={template.title}>{template.title}</strong>
+                    <small>{template.meta}</small>
+                  </div>
+                </div>
+                <p className="build-excerpt">{template.description}</p>
+                <div className="build-card-actions">
+                  <button
+                    className="primary"
+                    disabled={busy || !!creatingTemplate}
+                    aria-label={"Use template: " + template.title}
+                    onClick={() => useTemplate(template)}
+                  >
+                    <Plus />{" "}
+                    {creatingTemplate === template.title
+                      ? "Creating…"
+                      : "Use template"}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : (
+        !shown.length &&
+        (items.length > 0 || !canWrite) && (
+          <div className="build-empty">
+            <p>
+              {items.length
+                ? "Nothing matches this search or filter."
+                : text.empty}
+            </p>
+            {items.length > 0 && (
+              <button
+                onClick={() => {
+                  setQuery("");
+                  setType("All");
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        )
       )}
       {preview && (
         <Sheet title={preview.title} close={() => setPreview(null)}>

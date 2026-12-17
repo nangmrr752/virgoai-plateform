@@ -246,6 +246,35 @@
   padding: 18px 2px;
 }
 
+/* Starter templates in empty libraries */
+.build-templates {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.build-templates-head h2 {
+  font-size: 1.15rem;
+}
+.build-templates-head p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.build-template-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+}
+.build-template {
+  min-height: 0;
+  border-top: 3px solid color-mix(in srgb, #c6a15b 65%, var(--line));
+}
+.build-template .build-icon {
+  background: color-mix(in srgb, #c6a15b 16%, var(--surface));
+  color: #a87f2d;
+}
+[data-theme="dark"] .build-template .build-icon {
+  color: #edc880;
+}
+
 /* Modal sheet */
 .build-sheet {
   width: min(760px, 94vw);
