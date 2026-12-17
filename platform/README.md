@@ -144,7 +144,7 @@ In **Admin → Integrations**, administrators can register remote [Model Context
 
 ### Kubernetes and recovery
 
-Build and publish the platform Dockerfile to your own registry. Provision an external PostgreSQL database and a Kubernetes Secret named virgo-config containing DATABASE_URL, SETUP_KEY, ORIGIN and MODEL_URL, plus optional environment variables above. Leave PORT unset. Use a dedicated namespace.
+Build and publish the platform Dockerfile to your own registry. Provision an external PostgreSQL database and a Kubernetes Secret named virgo-config containing DATABASE_URL, SETUP_KEY, SETTINGS_KEY, ORIGIN and MODEL_URL, plus optional environment variables above. Leave PORT unset. Use a dedicated namespace.
 
 ```sh
 helm lint helm

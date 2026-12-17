@@ -29,6 +29,7 @@ From the `cloudflare/` folder, with Wrangler signed in (`npx wrangler login`):
 npm install
 npx wrangler secret put DATABASE_URL   # postgres://…?sslmode=require
 npx wrangler secret put SETUP_KEY      # at least 16 random characters: openssl rand -hex 32
+npx wrangler secret put SETTINGS_KEY   # openssl rand -hex 32; seals saved secrets and two-step sign-in. Keep it: losing it makes them unreadable
 npx wrangler secret put MODEL_KEY      # your model provider's key
 ```
 

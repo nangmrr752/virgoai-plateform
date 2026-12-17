@@ -18,7 +18,7 @@
   ],
   "durable_objects": { "bindings": [{ "name": "VIRGO_PLATFORM", "class_name": "VirgoPlatform" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VirgoPlatform"] }],
-  // Plain settings. Put secrets (DATABASE_URL, SETUP_KEY, MODEL_KEY, OIDC_CLIENT_SECRET, …) in
+  // Plain settings. Put secrets (DATABASE_URL, SETUP_KEY, SETTINGS_KEY, MODEL_KEY, OIDC_CLIENT_SECRET, …) in
   // `npx wrangler secret put NAME`, never here.
   "vars": {
     "MODEL_URL": "https://api.openai.com/v1"
