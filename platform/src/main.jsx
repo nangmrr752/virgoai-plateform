@@ -47,7 +47,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ThreadList, Suggestions, Steps, Typing } from "./chatui.jsx";
-import { Library, Sheet, AUDIENCE_LABEL } from "./build.jsx";
+import { Library, Sheet, AUDIENCE_LABEL, describe } from "./build.jsx";
 import { CodeStep, TwoStep } from "./account.jsx";
 import {
   AdminNav,
@@ -706,7 +706,7 @@ function Workspace({ page, user, org, fail }) {
     library = kind === "Knowledge" || kind === "Studio" || kind === "Bots",
     canWrite = user.modules.includes("Studio");
   const bot =
-    page === "Bots"
+    page === "Bots" || page === "Studio"
       ? items.find((i) => String(i.id) === String(selected)) || null
       : null;
   const load = () =>
@@ -1454,7 +1454,7 @@ function Workspace({ page, user, org, fail }) {
                         .split("@")[0]
                         .replace(/[._-]+/g, " ")
                         .replace(/\b\w/g, (c) => c.toUpperCase())
-                    : page === "Bots" && bot
+                    : bot
                       ? bot.title
                       : tips[page]}
                 </h1>
@@ -1463,14 +1463,22 @@ function Workspace({ page, user, org, fail }) {
                     ? canWrite
                       ? "Select Manage to create the first one."
                       : "None have been shared with you yet."
-                    : page === "Bots" && bot
-                      ? bot.body.replace(/\s+/g, " ").slice(0, 160) +
-                        (bot.body.length > 160 ? "…" : "")
-                      : page === "Security"
-                        ? "Virgo can see your incident queue. Ask a question, or open an incident and choose Ask Virgo."
-                        : page === "Coder"
-                          ? "Attach a source file for a text review."
-                          : "Conversations are saved to your account."}
+                    : page === "Studio" && bot
+                      ? (({ type, detail, excerpt }) =>
+                          (type === "Canvas"
+                            ? "Canvas workflow, " + excerpt
+                            : "Workflow with " + detail) +
+                          ". Type or attach the input and Virgo runs every step.")(
+                          describe("Studio", bot, graphPrefix),
+                        )
+                      : page === "Bots" && bot
+                        ? bot.body.replace(/\s+/g, " ").slice(0, 160) +
+                          (bot.body.length > 160 ? "…" : "")
+                        : page === "Security"
+                          ? "Virgo can see your incident queue. Ask a question, or open an incident and choose Ask Virgo."
+                          : page === "Coder"
+                            ? "Attach a source file for a text review."
+                            : "Conversations are saved to your account."}
                 </p>
               </div>
             )}

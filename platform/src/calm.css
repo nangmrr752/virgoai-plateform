@@ -1848,3 +1848,17 @@ section:has(> .launches) .hero {
   max-height: 7.5em;
   overflow: auto;
 }
+
+/* Automations: keep the refresh button small beside the intro */
+.va > .row.wrap:has(> .va-intro) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.va > .row.wrap > .va-intro {
+  flex: 1;
+  min-width: 0;
+}
+.va > .row.wrap > .va-intro + button {
+  flex: none;
+  width: auto;
+}
