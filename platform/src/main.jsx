@@ -1577,12 +1577,12 @@ function Workspace({ page, user, org, fail }) {
                   }}
                 />
               </label>
-              {page === "Chat" && !!toolOptions.length && (
+              {page === "Chat" && (
                 <button
                   type="button"
                   className="composer-icon"
-                  aria-label="Chat tools"
-                  title="Chat tools"
+                  aria-label="Sources and tools"
+                  title="Sources and tools"
                   aria-expanded={config}
                   onClick={() => settings(!config)}
                 >
