@@ -163,15 +163,30 @@ export function AgentWorkspace({ user, org, fail, api }) {
     }
   }
 
+  // Phones stack Task above Result: bring the result into view.
+  function showResult() {
+    if (!matchMedia("(max-width: 900px)").matches) return;
+    setTimeout(
+      () =>
+        document
+          .querySelector(".agent-run-layout > :last-child")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      100,
+    );
+  }
+  // The task text stays visible above its result after the box clears.
+  const [asked, setAsked] = useState("");
   async function runAgent(event) {
     event.preventDefault();
     if (!selected || !prompt.trim() || loading) return;
     setLoading(true);
     setResult(null);
+    setAsked(prompt);
     try {
       const response = await api("agents/" + selected.id + "/run", { prompt });
       setResult(response);
       setPrompt("");
+      showResult();
       if (
         !FINISHED.has(response.status) &&
         response.status !== "waiting_approval"
@@ -231,8 +246,10 @@ export function AgentWorkspace({ user, org, fail, api }) {
       estimated: run.estimated,
       status: run.status,
       error: run.error,
+      prompt: run.prompt,
     });
     setTab("run");
+    showResult();
     if (!FINISHED.has(run.status))
       follow(run.id)
         .then(() => loadRuns(run.agent_id ?? selected.id))
@@ -632,6 +649,9 @@ export function AgentWorkspace({ user, org, fail, api }) {
                   <p className="muted">
                     Agent output and tool activity will appear here.
                   </p>
+                )}
+                {result && (result.prompt || asked) && (
+                  <p className="agent-asked">{result.prompt || asked}</p>
                 )}
                 {result?.status === "waiting_approval" && result.approval && (
                   <ApprovalCard

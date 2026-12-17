@@ -47,7 +47,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ThreadList, Suggestions, Steps, Typing } from "./chatui.jsx";
-import { Library, Sheet } from "./build.jsx";
+import { Library, Sheet, AUDIENCE_LABEL } from "./build.jsx";
 import { CodeStep, TwoStep } from "./account.jsx";
 import {
   AdminNav,
@@ -705,6 +705,10 @@ function Workspace({ page, user, org, fail }) {
     kind = page === "Chat" ? "Knowledge" : page,
     library = kind === "Knowledge" || kind === "Studio" || kind === "Bots",
     canWrite = user.modules.includes("Studio");
+  const bot =
+    page === "Bots"
+      ? items.find((i) => String(i.id) === String(selected)) || null
+      : null;
   const load = () =>
     api("library")
       .then((data) => list(data.filter((x) => x.kind === kind)))
@@ -996,9 +1000,7 @@ function Workspace({ page, user, org, fail }) {
                   <small className="right">
                     {kind === "Studio"
                       ? "Private"
-                      : x.audience === "all"
-                        ? "Workspace"
-                        : x.audience}
+                      : AUDIENCE_LABEL[x.audience] || x.audience}
                   </small>
                   <ChevronRight />
                 </summary>
@@ -1452,18 +1454,23 @@ function Workspace({ page, user, org, fail }) {
                         .split("@")[0]
                         .replace(/[._-]+/g, " ")
                         .replace(/\b\w/g, (c) => c.toUpperCase())
-                    : tips[page]}
+                    : page === "Bots" && bot
+                      ? bot.title
+                      : tips[page]}
                 </h1>
                 <p>
                   {library && page !== "Chat" && !items.length
                     ? canWrite
                       ? "Select Manage to create the first one."
                       : "None have been shared with you yet."
-                    : page === "Security"
-                      ? "Virgo can see your incident queue. Ask a question, or open an incident and choose Ask Virgo."
-                      : page === "Coder"
-                        ? "Attach a source file for a text review."
-                        : "Conversations are saved to your account."}
+                    : page === "Bots" && bot
+                      ? bot.body.replace(/\s+/g, " ").slice(0, 160) +
+                        (bot.body.length > 160 ? "…" : "")
+                      : page === "Security"
+                        ? "Virgo can see your incident queue. Ask a question, or open an incident and choose Ask Virgo."
+                        : page === "Coder"
+                          ? "Attach a source file for a text review."
+                          : "Conversations are saved to your account."}
                 </p>
               </div>
             )}

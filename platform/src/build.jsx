@@ -37,7 +37,7 @@ const copy = {
   },
 };
 
-const AUDIENCE_LABEL = {
+export const AUDIENCE_LABEL = {
   all: "Workspace",
   member: "Members",
   analyst: "Analysts",

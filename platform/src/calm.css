@@ -1831,3 +1831,15 @@ section:has(> .launches) .hero {
   margin: 0;
   color: var(--muted);
 }
+/* Agents: the task a result answers */
+.agent-asked {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--line);
+  border-radius: 4px;
+  background: var(--soft);
+  color: var(--muted);
+  white-space: pre-wrap;
+  max-height: 7.5em;
+  overflow: auto;
+}
