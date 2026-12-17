@@ -135,32 +135,38 @@ export function Library({
             </button>
           )}
         </div>
-        <div className="row build-tools">
-          <label className="build-search">
-            <Search />
-            <input
-              type="search"
-              placeholder={"Search " + text.title.toLowerCase()}
-              aria-label={"Search " + text.title.toLowerCase()}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <div className="build-chips" role="group" aria-label="Filter by type">
-            {types.map((t) => (
-              <button
-                key={t}
-                aria-pressed={type === t}
-                onClick={() => setType(t)}
-              >
-                {t}
-              </button>
-            ))}
+        {items.length > 0 && (
+          <div className="row build-tools">
+            <label className="build-search">
+              <Search />
+              <input
+                type="search"
+                placeholder={"Search " + text.title.toLowerCase()}
+                aria-label={"Search " + text.title.toLowerCase()}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            <div
+              className="build-chips"
+              role="group"
+              aria-label="Filter by type"
+            >
+              {types.map((t) => (
+                <button
+                  key={t}
+                  aria-pressed={type === t}
+                  onClick={() => setType(t)}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <small className="right">
+              {shown.length} of {items.length}
+            </small>
           </div>
-          <small className="right">
-            {shown.length} of {items.length}
-          </small>
-        </div>
+        )}
       </div>
 
       <div className="build-grid">

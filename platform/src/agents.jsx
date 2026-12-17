@@ -552,7 +552,8 @@ export function AgentWorkspace({ user, org, fail, api }) {
               <h2>{selected.name}</h2>
               <p>{selected.description}</p>
               <small>
-                {selected.model} · {selected.tools.length} configured tools ·{" "}
+                {selected.model} · {selected.tools.length}{" "}
+                {selected.tools.length === 1 ? "tool" : "tools"} ·{" "}
                 {selected.memory_enabled
                   ? "personal memory enabled"
                   : "no persistent memory"}

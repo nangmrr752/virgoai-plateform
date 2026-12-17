@@ -656,6 +656,7 @@ section.security-console .sc-detail .tabs {
 .agent-detail .tabs button,
 .agent-detail .tabs button[aria-pressed="true"],
 .agent-detail .tabs button[aria-selected="true"] {
+  flex: none;
   margin-bottom: -1px;
   padding: 7px 14px;
   border: 0;
@@ -1565,4 +1566,17 @@ section:has(> .launches) .hero {
 }
 .security-console .sc-stats strong {
   margin-right: 1px;
+}
+/* Phone: agent heading text gets the full width; Configure drops below */
+@media (max-width: 600px) {
+  .agent-detail .agent-heading {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+  .agent-detail .agent-heading .agent-configure {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }
