@@ -1632,3 +1632,21 @@ section:has(> .launches) .hero {
 .lib-file .field-hint {
   margin: 0;
 }
+/* Phone: keep the Overview headline readable over the illustration */
+@media (max-width: 600px) {
+  .overview .banner {
+    background-position: 140% bottom;
+    background-size: auto 70%;
+  }
+  .overview .banner:before {
+    background: linear-gradient(
+      180deg,
+      #112849 0%,
+      #16396ee6 55%,
+      #16396e66 100%
+    );
+  }
+  .overview .banner h1 {
+    max-width: none;
+  }
+}

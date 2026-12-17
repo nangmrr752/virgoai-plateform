@@ -276,8 +276,10 @@ function Admin({ user, org, reload, fail }) {
       await loadUsage();
       await reload();
       notice("Changes saved");
+      return true;
     } catch (e) {
       fail(e);
+      return false;
     }
   }
   return (
@@ -320,7 +322,11 @@ function Admin({ user, org, reload, fail }) {
                   api("admin/models")
                     .then((m) => {
                       list(m);
-                      notice(m.length + " models available");
+                      notice(
+                        m.length +
+                          (m.length === 1 ? " model" : " models") +
+                          " available",
+                      );
                     })
                     .catch(fail)
                 }
@@ -374,7 +380,10 @@ function Admin({ user, org, reload, fail }) {
                 <div className="card people-card">
                   <div className="row wrap people-head">
                     <h2>Accounts</h2>
-                    <small className="right">{data.people.length} people</small>
+                    <small className="right">
+                      {data.people.length}{" "}
+                      {data.people.length === 1 ? "person" : "people"}
+                    </small>
                   </div>
                   <div
                     className="people-table"
@@ -446,8 +455,7 @@ function Admin({ user, org, reload, fail }) {
                     className="card admin-form-card"
                     onSubmit={(e) => {
                       const f = e.currentTarget;
-                      save("user", form(e));
-                      f.reset();
+                      save("user", form(e)).then((ok) => ok && f.reset());
                     }}
                   >
                     <h2>Add account</h2>
@@ -492,7 +500,10 @@ function Admin({ user, org, reload, fail }) {
                   </form>
                   <form
                     className="card admin-form-card"
-                    onSubmit={(e) => save("team", form(e))}
+                    onSubmit={(e) => {
+                      const f = e.currentTarget;
+                      save("team", form(e)).then((ok) => ok && f.reset());
+                    }}
                   >
                     <h2>Workspaces</h2>
                     <div className="team-chips">
