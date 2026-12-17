@@ -21,14 +21,13 @@ import { Workspace as CodeWorkspace } from "./workspace.jsx";
 import { Conversation } from "./conversation.jsx";
 import { Answer, Archive, LibraryEditor, extract } from "./extras.jsx";
 import { Voice } from "./voice.jsx";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
   MessagesSquare,
   CodeXml,
   ShieldCheck,
-  ShieldAlert,
   Workflow,
   Bot,
   BrainCircuit,
@@ -47,7 +46,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ThreadList, Suggestions, Steps, Typing } from "./chatui.jsx";
-import { Library, Sheet, AUDIENCE_LABEL, describe } from "./build.jsx";
+import { Library, Sheet } from "./build.jsx";
 import { CodeStep, TwoStep } from "./account.jsx";
 import {
   AdminNav,
@@ -77,7 +76,7 @@ const icons = {
 const tips = {
   Chat: "Ask a question or bring a document",
   Coder: "Review code and plan tests",
-  Security: "What should we investigate?",
+  Security: "Explain redacted logs and incident evidence",
   Studio: "Run a private prompt workflow",
   Bots: "Talk with a published assistant",
   Agents: "Run specialist agents with scoped tools and private memory",
@@ -227,9 +226,9 @@ function Login({ setup, sso, reload }) {
                     {probe.error} Start Ollama (or your model server) on the
                     Docker host, set MODEL_URL in platform/.env if it runs
                     elsewhere, or use the bundled profile: docker compose
-                    --profile ollama up -d with
-                    MODEL_URL=http://ollama:11434/v1. You can still create the
-                    organization now and fix the model later in Admin → Models.
+                    --profile ollama up -d with MODEL_URL=http://ollama:11434/v1.
+                    You can still create the organization now and fix the
+                    model later in Admin → Models.
                   </p>
                 ))}
             </div>
@@ -277,10 +276,8 @@ function Admin({ user, org, reload, fail }) {
       await loadUsage();
       await reload();
       notice("Changes saved");
-      return true;
     } catch (e) {
       fail(e);
-      return false;
     }
   }
   return (
@@ -323,11 +320,7 @@ function Admin({ user, org, reload, fail }) {
                   api("admin/models")
                     .then((m) => {
                       list(m);
-                      notice(
-                        m.length +
-                          (m.length === 1 ? " model" : " models") +
-                          " available",
-                      );
+                      notice(m.length + " models available");
                     })
                     .catch(fail)
                 }
@@ -381,10 +374,7 @@ function Admin({ user, org, reload, fail }) {
                 <div className="card people-card">
                   <div className="row wrap people-head">
                     <h2>Accounts</h2>
-                    <small className="right">
-                      {data.people.length}{" "}
-                      {data.people.length === 1 ? "person" : "people"}
-                    </small>
+                    <small className="right">{data.people.length} people</small>
                   </div>
                   <div
                     className="people-table"
@@ -456,7 +446,8 @@ function Admin({ user, org, reload, fail }) {
                     className="card admin-form-card"
                     onSubmit={(e) => {
                       const f = e.currentTarget;
-                      save("user", form(e)).then((ok) => ok && f.reset());
+                      save("user", form(e));
+                      f.reset();
                     }}
                   >
                     <h2>Add account</h2>
@@ -501,10 +492,7 @@ function Admin({ user, org, reload, fail }) {
                   </form>
                   <form
                     className="card admin-form-card"
-                    onSubmit={(e) => {
-                      const f = e.currentTarget;
-                      save("team", form(e)).then((ok) => ok && f.reset());
-                    }}
+                    onSubmit={(e) => save("team", form(e))}
                   >
                     <h2>Workspaces</h2>
                     <div className="team-chips">
@@ -680,35 +668,13 @@ function Workspace({ page, user, org, fail }) {
   const [talking, setTalking] = useState(false);
   const [indexStatus, indexed] = useState({});
   const [lang, language] = useState(localStorage.voiceLanguage || "default");
-  // Chat, Coder and Security can use any model the administrator allows.
-  const pickable = ["Chat", "Coder", "Security"].includes(page);
-  const choices = [
-    ...new Set(
-      [org.models[page], org.models.Chat, ...(org.models.choices || [])].filter(
-        Boolean,
-      ),
-    ),
-  ];
-  const [model, setModelChoice] = useState(() => {
-    const saved = localStorage["model:" + page];
-    return pickable && choices.includes(saved)
-      ? saved
-      : org.models[page] || org.models.Chat;
-  });
-  const pick = (m) => {
-    setModelChoice(m);
-    localStorage["model:" + page] = m;
-  };
+  const [model, pick] = useState(org.models.Chat);
   const [toolOptions, setToolOptions] = useState([]);
   const [chatTools, setChatTools] = useState([]);
   const path = "chat/" + page,
     kind = page === "Chat" ? "Knowledge" : page,
     library = kind === "Knowledge" || kind === "Studio" || kind === "Bots",
     canWrite = user.modules.includes("Studio");
-  const bot =
-    page === "Bots" || page === "Studio"
-      ? items.find((i) => String(i.id) === String(selected)) || null
-      : null;
   const load = () =>
     api("library")
       .then((data) => list(data.filter((x) => x.kind === kind)))
@@ -729,30 +695,6 @@ function Workspace({ page, user, org, fail }) {
   }, []);
   const current = React.useRef(null);
   useEffect(() => () => current.current?.abort(), []);
-  // Size the composer to its text however it changed: typing, Ask Coder
-  // drafts, suggestions, or clearing after send. Hooks must stay above the
-  // early returns below (library home, Knowledge).
-  // Security: the incident the conversation is about, set by "Ask Virgo".
-  const [about, setAbout] = useState(null);
-  useEffect(() => {
-    if (page !== "Security") return;
-    const ask = (e) => {
-      setAbout(e.detail.incident || null);
-      edit(e.detail.text || "");
-      requestAnimationFrame(() =>
-        document.querySelector(".sc-assistant .composer textarea")?.focus(),
-      );
-    };
-    addEventListener("virgo:ask", ask);
-    return () => removeEventListener("virgo:ask", ask);
-  }, []);
-  const composerBox = useRef(null);
-  useLayoutEffect(() => {
-    const box = composerBox.current;
-    if (!box) return;
-    box.style.height = "auto";
-    box.style.height = Math.min(box.scrollHeight, 240) + "px";
-  }, [prompt, view, home]);
   useEffect(() => {
     const log = document.querySelector(".log");
     if (!log) return;
@@ -778,7 +720,8 @@ function Workspace({ page, user, org, fail }) {
         show(data);
         choose("");
         const prev = data.at(-1)?.model;
-        if (pickable && choices.includes(prev)) setModelChoice(prev);
+        if ([org.models.Chat, ...(org.models.choices || [])].includes(prev))
+          pick(prev);
       })
       .catch(fail);
   }
@@ -792,7 +735,6 @@ function Workspace({ page, user, org, fail }) {
     id(crypto.randomUUID());
     open("");
     edit("");
-    setAbout(null);
   }
   async function send(e, spoken, controller, onText) {
     e?.preventDefault();
@@ -816,7 +758,6 @@ function Workspace({ page, user, org, fail }) {
           model,
           resource: selected || null,
           ...(page === "Chat" && chatTools.length ? { tools: chatTools } : {}),
-          ...(page === "Security" && about ? { incident: about.id } : {}),
         },
         ctrl.signal,
       );
@@ -882,38 +823,12 @@ function Workspace({ page, user, org, fail }) {
           .catch(fail);
       }}
     >
-      {kind === "Studio" ? (
-        <input
-          required
-          name="title"
-          placeholder={
-            kind === "Bots"
-              ? "e.g. HR policy helper"
-              : kind === "Knowledge"
-                ? "e.g. Incident response policy"
-                : "Title"
-          }
-          maxLength={120}
-          defaultValue={create.title ? create.title + " (copy)" : ""}
-        />
-      ) : (
-        <label>
-          {kind === "Bots" ? "Name" : "Title"}
-          <input
-            required
-            name="title"
-            placeholder={
-              kind === "Bots"
-                ? "e.g. HR policy helper"
-                : kind === "Knowledge"
-                  ? "e.g. Incident response policy"
-                  : "Title"
-            }
-            maxLength={120}
-            defaultValue={create.title ? create.title + " (copy)" : ""}
-          />
-        </label>
-      )}
+      <input
+        required
+        name="title"
+        placeholder="Title"
+        defaultValue={create.title ? create.title + " (copy)" : ""}
+      />
       <LibraryEditor
         kind={kind}
         fail={fail}
@@ -928,11 +843,7 @@ function Workspace({ page, user, org, fail }) {
         }
       />{" "}
       <button className="primary">
-        {kind === "Studio"
-          ? "Save private workflow"
-          : kind === "Bots"
-            ? "Publish bot"
-            : "Publish document"}
+        {kind === "Studio" ? "Save private workflow" : "Publish to audience"}
       </button>
     </form>
   );
@@ -1000,7 +911,9 @@ function Workspace({ page, user, org, fail }) {
                   <small className="right">
                     {kind === "Studio"
                       ? "Private"
-                      : AUDIENCE_LABEL[x.audience] || x.audience}
+                      : x.audience === "all"
+                        ? "Workspace"
+                        : x.audience}
                   </small>
                   <ChevronRight />
                 </summary>
@@ -1132,6 +1045,21 @@ function Workspace({ page, user, org, fail }) {
           indexStatus={indexStatus}
           semantic={org.semantic}
           onCreate={() => creating(true)}
+          onTemplate={async (template) => {
+            try {
+              await api("library", {
+                kind,
+                title: template.title,
+                body: template.body,
+                audience: template.audience || "all",
+              });
+              filter("");
+              await load();
+            } catch (e) {
+              fail(e);
+              throw e;
+            }
+          }}
           onCanvas={kind === "Studio" ? (x) => canvas(x) : null}
           onAutomations={kind === "Studio" ? () => automate(true) : null}
           onRun={(x) => {
@@ -1454,31 +1382,18 @@ function Workspace({ page, user, org, fail }) {
                         .split("@")[0]
                         .replace(/[._-]+/g, " ")
                         .replace(/\b\w/g, (c) => c.toUpperCase())
-                    : bot
-                      ? bot.title
-                      : tips[page]}
+                    : tips[page]}
                 </h1>
                 <p>
                   {library && page !== "Chat" && !items.length
                     ? canWrite
                       ? "Select Manage to create the first one."
                       : "None have been shared with you yet."
-                    : page === "Studio" && bot
-                      ? (({ type, detail, excerpt }) =>
-                          (type === "Canvas"
-                            ? "Canvas workflow, " + excerpt
-                            : "Workflow with " + detail) +
-                          ". Type or attach the input and Virgo runs every step.")(
-                          describe("Studio", bot, graphPrefix),
-                        )
-                      : page === "Bots" && bot
-                        ? bot.body.replace(/\s+/g, " ").slice(0, 160) +
-                          (bot.body.length > 160 ? "…" : "")
-                        : page === "Security"
-                          ? "Virgo can see your incident queue. Ask a question, or open an incident and choose Ask Virgo."
-                          : page === "Coder"
-                            ? "Attach a source file for a text review."
-                            : "Conversations are saved to your account."}
+                    : page === "Security"
+                      ? "Remove credentials and personal data before sharing."
+                      : page === "Coder"
+                        ? "Attach a source file for a text review."
+                        : "Conversations are saved to your account."}
                 </p>
               </div>
             )}
@@ -1548,7 +1463,11 @@ function Workspace({ page, user, org, fail }) {
               disabled={!!active || talking}
               rows="1"
               aria-label="Message"
-              ref={composerBox}
+              onInput={(e) => {
+                const box = e.currentTarget;
+                box.style.height = "auto";
+                box.style.height = Math.min(box.scrollHeight, 240) + "px";
+              }}
               placeholder={"Message Virgo " + page}
               value={prompt}
               maxLength="32000"
@@ -1589,8 +1508,7 @@ function Workspace({ page, user, org, fail }) {
                 <button
                   type="button"
                   className="composer-icon"
-                  aria-label="Sources and tools"
-                  title="Sources and tools"
+                  aria-label="Chat settings"
                   aria-expanded={config}
                   onClick={() => settings(!config)}
                 >
@@ -1620,20 +1538,6 @@ function Workspace({ page, user, org, fail }) {
                   </span>
                 </button>
               )}
-              {page === "Security" && about && (
-                <button
-                  type="button"
-                  className="composer-chip context"
-                  title="Stop including this incident's evidence"
-                  onClick={() => setAbout(null)}
-                >
-                  <ShieldAlert />
-                  <span>
-                    #{about.id} {about.title}
-                  </span>
-                  <X />
-                </button>
-              )}
               {page === "Chat" && org.stt && !active && !talking && (
                 <Voice
                   language={lang}
@@ -1652,21 +1556,27 @@ function Workspace({ page, user, org, fail }) {
                   fail={fail}
                 />
               )}
-              {pickable && choices.length > 1 ? (
+              {page === "Chat" ? (
                 <select
                   className="composer-model right"
-                  aria-label="Model"
-                  title="Model"
+                  aria-label="Chat model"
                   disabled={!!active || talking}
                   value={model}
                   onChange={(e) => pick(e.target.value)}
                 >
-                  {choices.map((m) => (
+                  {[
+                    ...new Set([
+                      org.models.Chat,
+                      ...(org.models.choices || []),
+                    ]),
+                  ].map((m) => (
                     <option key={m}>{m}</option>
                   ))}
                 </select>
               ) : (
-                <small className="composer-model right">{model}</small>
+                <small className="composer-model right">
+                  {org.models[page] || org.models.Chat}
+                </small>
               )}
               {active && !talking ? (
                 <button
@@ -1720,12 +1630,7 @@ function Workspace({ page, user, org, fail }) {
                 ["tests", "Test runner"],
                 ...(user.project ? [["repo", "Project files"]] : []),
               ].map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={wsTab === k}
-                  onClick={() => setWsTab(k)}
-                >
+                <button key={k} type="button" aria-pressed={wsTab === k} onClick={() => setWsTab(k)}>
                   {label}
                 </button>
               ))}

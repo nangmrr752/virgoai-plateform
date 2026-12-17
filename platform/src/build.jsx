@@ -12,6 +12,7 @@ import {
   Clock,
   X,
 } from "lucide-react";
+import { libraryTemplates } from "./templates.js";
 
 const copy = {
   Studio: {
@@ -37,14 +38,6 @@ const copy = {
   },
 };
 
-export const AUDIENCE_LABEL = {
-  all: "Workspace",
-  member: "Members",
-  analyst: "Analysts",
-  developer: "Developers",
-  builder: "Builders",
-  admin: "Administrators",
-};
 export function describe(kind, item, graphPrefix) {
   const body = item.body || "";
   if (kind === "Studio" && body.startsWith(graphPrefix)) {
@@ -69,17 +62,9 @@ export function describe(kind, item, graphPrefix) {
       excerpt: steps[0]?.prompt || "",
     };
   }
-  if (kind === "Studio") {
-    // Older step workflows separate prompts with a line of three dashes.
-    const steps = body.split(/\r?\n---\r?\n/).filter((x) => x.trim());
-    return {
-      type: "Steps",
-      detail: steps.length + (steps.length === 1 ? " step" : " steps"),
-      excerpt: (steps[0] || "").replace(/\s+/g, " ").slice(0, 180),
-    };
-  }
   return {
-    type: kind === "Bots" ? "Assistant" : "Document",
+    type:
+      kind === "Studio" ? "Prompt" : kind === "Bots" ? "Assistant" : "Document",
     detail: "",
     excerpt: body.replace(/\s+/g, " ").slice(0, 180),
   };
@@ -96,6 +81,7 @@ export function Library({
   indexStatus,
   semantic,
   onCreate,
+  onTemplate,
   onCanvas,
   onAutomations,
   onRun,
@@ -107,6 +93,19 @@ export function Library({
   const [query, setQuery] = useState("");
   const [type, setType] = useState("All");
   const [preview, setPreview] = useState(null);
+  const [creatingTemplate, setCreatingTemplate] = useState("");
+  const templates = libraryTemplates[kind] || [];
+  async function useTemplate(template) {
+    if (!onTemplate || creatingTemplate) return;
+    setCreatingTemplate(template.title);
+    try {
+      await onTemplate(template);
+    } catch {
+      // The caller surfaces the error; keep the empty state for a retry.
+    } finally {
+      setCreatingTemplate("");
+    }
+  }
   const types =
     kind === "Studio" ? ["All", "Canvas", "Steps"] : ["All", "Mine", "Shared"];
   const owns = (x) => x.author === user.id;
@@ -151,42 +150,36 @@ export function Library({
             </button>
           )}
         </div>
-        {items.length > 0 && (
-          <div className="row build-tools">
-            <label className="build-search">
-              <Search />
-              <input
-                type="search"
-                placeholder={"Search " + text.title.toLowerCase()}
-                aria-label={"Search " + text.title.toLowerCase()}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <div
-              className="build-chips"
-              role="group"
-              aria-label="Filter by type"
-            >
-              {types.map((t) => (
-                <button
-                  key={t}
-                  aria-pressed={type === t}
-                  onClick={() => setType(t)}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-            <small className="right">
-              {shown.length} of {items.length}
-            </small>
+        <div className="row build-tools">
+          <label className="build-search">
+            <Search />
+            <input
+              type="search"
+              placeholder={"Search " + text.title.toLowerCase()}
+              aria-label={"Search " + text.title.toLowerCase()}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <div className="build-chips" role="group" aria-label="Filter by type">
+            {types.map((t) => (
+              <button
+                key={t}
+                aria-pressed={type === t}
+                onClick={() => setType(t)}
+              >
+                {t}
+              </button>
+            ))}
           </div>
-        )}
+          <small className="right">
+            {shown.length} of {items.length}
+          </small>
+        </div>
       </div>
 
       <div className="build-grid">
-        {canWrite && !items.length && (
+        {canWrite && (
           <button className="build-card build-new" onClick={onCreate}>
             <span className="build-new-icon">
               <Plus />
@@ -218,7 +211,9 @@ export function Library({
                     {" · "}
                     {kind === "Studio"
                       ? "Private"
-                      : AUDIENCE_LABEL[x.audience] || x.audience}
+                      : x.audience === "all"
+                        ? "Workspace"
+                        : x.audience}
                   </small>
                 </div>
               </div>
@@ -273,24 +268,61 @@ export function Library({
           );
         })}
       </div>
-      {!shown.length && (items.length > 0 || !canWrite) && (
-        <div className="build-empty">
-          <p>
+      {!items.length && canWrite && onTemplate && templates.length ? (
+        <section className="build-templates" aria-label="Starter templates">
+          <div className="build-templates-head">
+            <h2>Start from a template</h2>
+            <p>
+              One click creates a real{" "}
+              {kind === "Studio"
+                ? "workflow"
+                : kind === "Bots"
+                  ? "assistant"
+                  : "document"}{" "}
+              you can edit or remove anytime.
+            </p>
+          </div>
+          <div className="build-grid build-template-grid">
+            {templates.map((template) => (
+              <article
+                className="build-card build-template"
+                key={template.title}
+              >
+                <div className="build-card-top">
+                  <span className="build-icon" aria-hidden="true">
+                    <Sparkles />
+                  </span>
+                  <div className="build-card-title">
+                    <strong title={template.title}>{template.title}</strong>
+                    <small>{template.meta}</small>
+                  </div>
+                </div>
+                <p className="build-excerpt">{template.description}</p>
+                <div className="build-card-actions">
+                  <button
+                    className="primary"
+                    disabled={busy || !!creatingTemplate}
+                    aria-label={"Use template: " + template.title}
+                    onClick={() => useTemplate(template)}
+                  >
+                    <Plus />{" "}
+                    {creatingTemplate === template.title
+                      ? "Creating…"
+                      : "Use template"}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : (
+        !shown.length && (
+          <p className="build-empty">
             {items.length
               ? "Nothing matches this search or filter."
               : text.empty}
           </p>
-          {items.length > 0 && (
-            <button
-              onClick={() => {
-                setQuery("");
-                setType("All");
-              }}
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
+        )
       )}
       {preview && (
         <Sheet title={preview.title} close={() => setPreview(null)}>

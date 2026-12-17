@@ -5,6 +5,7 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 ## [Unreleased]
 
 ### Added
+- Starter templates in empty Studio, Bots and Knowledge libraries: one click creates an editable workflow (summarize, draft a reply, English ↔ Khmer translation), assistant (customer support, translator, meeting notes) or document (handbook, FAQ, product guide) through the existing library API.
 - First-run model setup help: the setup screen can check the configured model server (installation key required, available only before setup completes) and list its models so the default model ID can be picked instead of typed blind, with guidance when the server is unreachable. Docker Compose gains an optional bundled Ollama profile (`docker compose --profile ollama up -d` with `MODEL_URL=http://ollama:11434/v1`) for installs without an existing model server.
 
 ### Changed
