@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       # GitHub's runner has Docker, so Wrangler builds platform/Dockerfile (with its RUN steps) here and
       # pushes the image to Cloudflare's registry.
       - run: npx wrangler deploy
