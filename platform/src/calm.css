@@ -704,8 +704,15 @@ section.security-console .sc-detail .tabs {
 .agent-card-grid > .agent-empty > * {
   margin-inline: auto;
 }
-.build-grid:not(:has(> .build-card:not(.build-new))) + .build-empty {
-  display: none;
+.build-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 40px 16px;
+  color: var(--muted);
+}
+.build-empty p {
+  margin: 0;
 }
 
 /* ---------- Coder: same surfaces, monospace for code ---------- */
@@ -1579,4 +1586,49 @@ section:has(> .launches) .hero {
     grid-column: 1 / -1;
     justify-self: start;
   }
+}
+/* Library editor (Bots, Knowledge) */
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.lib-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.lib-file-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel, transparent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.lib-file-button:hover {
+  border-color: var(--accent);
+}
+.lib-file-button:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lib-file-button svg {
+  width: 16px;
+  height: 16px;
+}
+.lib-file-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.lib-file .field-hint {
+  margin: 0;
 }

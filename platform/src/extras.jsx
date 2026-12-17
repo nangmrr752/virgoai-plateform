@@ -3,7 +3,7 @@ import clean from "dompurify";
 import React, { useState } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import { Star } from "lucide-react";
+import { Paperclip, Star } from "lucide-react";
 
 export async function extract(file, limit) {
   if (!file) return "";
@@ -148,52 +148,84 @@ export function Answer({ turn, fail, edit, preview }) {
     </div>
   );
 }
+const AUDIENCES = [
+  ["all", "Everyone in the workspace"],
+  ["member", "Members"],
+  ["analyst", "Analysts"],
+  ["developer", "Developers"],
+  ["builder", "Builders"],
+  ["admin", "Administrators"],
+];
 export function LibraryEditor({ kind, fail, initial }) {
+  const [file, setFile] = useState("");
+  const [reading, setReading] = useState(false);
   if (kind === "Studio") return <Flow initial={initial} />;
+  const doc = kind === "Knowledge";
   return (
     <>
       <label>
-        Visible to the author and
+        Who can see it
         <select name="audience">
-          {["all", "member", "analyst", "developer", "builder", "admin"].map(
-            (r) => (
-              <option value={r} key={r}>
-                {r === "all" ? "Everyone" : r + " accounts"}
-              </option>
-            ),
-          )}
+          {AUDIENCES.map(([value, label]) => (
+            <option value={value} key={value}>
+              {label}
+            </option>
+          ))}
         </select>
+        <small className="field-hint">
+          You can always see what you publish.
+        </small>
       </label>
-      {kind === "Knowledge" && (
-        <label>
-          Extract text locally
-          <input
-            type="file"
-            onChange={async (e) => {
-              const f = e.target.form;
-              try {
-                const file = e.target.files[0];
-                if (!file) return;
-                f.elements.body.value = await extract(file, 50000);
-                f.elements.title.value ||= file.name;
-              } catch (err) {
-                fail(err);
-              }
-            }}
-          />
-        </label>
+      {doc && (
+        <div className="lib-file">
+          <label className="lib-file-button">
+            <Paperclip /> {file ? "Replace file" : "Attach a file"}
+            <input
+              type="file"
+              accept=".pdf,.txt,.md,.csv,.json,.log,.html,.xml,.yaml,.yml"
+              onChange={async (e) => {
+                const f = e.target.form;
+                const picked = e.target.files[0];
+                if (!picked) return;
+                setReading(true);
+                try {
+                  f.elements.body.value = await extract(picked, 50000);
+                  f.elements.title.value ||= picked.name
+                    .replace(/\.[^.]+$/, "")
+                    .slice(0, 120);
+                  setFile(picked.name);
+                } catch (err) {
+                  fail(err);
+                } finally {
+                  setReading(false);
+                  e.target.value = "";
+                }
+              }}
+            />
+          </label>
+          <small className="field-hint">
+            {reading
+              ? "Reading file…"
+              : file
+                ? file + " · text added below, edit before publishing"
+                : "PDF or text, up to 5 MB. Read in your browser; nothing is uploaded until you publish."}
+          </small>
+        </div>
       )}
-      <textarea
-        name="body"
-        required
-        rows="5"
-        maxLength={50000}
-        placeholder={
-          kind === "Knowledge"
-            ? "Review document text"
-            : "Assistant instructions"
-        }
-      />
+      <label>
+        {doc ? "Document text" : "Instructions"}
+        <textarea
+          name="body"
+          required
+          rows={doc ? 8 : 6}
+          maxLength={50000}
+          placeholder={
+            doc
+              ? "Paste the text, or attach a file above"
+              : "What should this bot do? e.g. Answer HR policy questions in plain language and cite the policy section."
+          }
+        />
+      </label>
     </>
   );
 }

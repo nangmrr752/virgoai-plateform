@@ -37,6 +37,14 @@ const copy = {
   },
 };
 
+const AUDIENCE_LABEL = {
+  all: "Workspace",
+  member: "Members",
+  analyst: "Analysts",
+  developer: "Developers",
+  builder: "Builders",
+  admin: "Administrators",
+};
 export function describe(kind, item, graphPrefix) {
   const body = item.body || "";
   if (kind === "Studio" && body.startsWith(graphPrefix)) {
@@ -170,7 +178,7 @@ export function Library({
       </div>
 
       <div className="build-grid">
-        {canWrite && (
+        {canWrite && !items.length && (
           <button className="build-card build-new" onClick={onCreate}>
             <span className="build-new-icon">
               <Plus />
@@ -202,9 +210,7 @@ export function Library({
                     {" · "}
                     {kind === "Studio"
                       ? "Private"
-                      : x.audience === "all"
-                        ? "Workspace"
-                        : x.audience}
+                      : AUDIENCE_LABEL[x.audience] || x.audience}
                   </small>
                 </div>
               </div>
@@ -259,10 +265,24 @@ export function Library({
           );
         })}
       </div>
-      {!shown.length && (
-        <p className="build-empty">
-          {items.length ? "Nothing matches this search or filter." : text.empty}
-        </p>
+      {!shown.length && (items.length > 0 || !canWrite) && (
+        <div className="build-empty">
+          <p>
+            {items.length
+              ? "Nothing matches this search or filter."
+              : text.empty}
+          </p>
+          {items.length > 0 && (
+            <button
+              onClick={() => {
+                setQuery("");
+                setType("All");
+              }}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       )}
       {preview && (
         <Sheet title={preview.title} close={() => setPreview(null)}>

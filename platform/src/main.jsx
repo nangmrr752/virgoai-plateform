@@ -833,12 +833,38 @@ function Workspace({ page, user, org, fail }) {
           .catch(fail);
       }}
     >
-      <input
-        required
-        name="title"
-        placeholder="Title"
-        defaultValue={create.title ? create.title + " (copy)" : ""}
-      />
+      {kind === "Studio" ? (
+        <input
+          required
+          name="title"
+          placeholder={
+            kind === "Bots"
+              ? "e.g. HR policy helper"
+              : kind === "Knowledge"
+                ? "e.g. Incident response policy"
+                : "Title"
+          }
+          maxLength={120}
+          defaultValue={create.title ? create.title + " (copy)" : ""}
+        />
+      ) : (
+        <label>
+          {kind === "Bots" ? "Name" : "Title"}
+          <input
+            required
+            name="title"
+            placeholder={
+              kind === "Bots"
+                ? "e.g. HR policy helper"
+                : kind === "Knowledge"
+                  ? "e.g. Incident response policy"
+                  : "Title"
+            }
+            maxLength={120}
+            defaultValue={create.title ? create.title + " (copy)" : ""}
+          />
+        </label>
+      )}
       <LibraryEditor
         kind={kind}
         fail={fail}
@@ -853,7 +879,11 @@ function Workspace({ page, user, org, fail }) {
         }
       />{" "}
       <button className="primary">
-        {kind === "Studio" ? "Save private workflow" : "Publish to audience"}
+        {kind === "Studio"
+          ? "Save private workflow"
+          : kind === "Bots"
+            ? "Publish bot"
+            : "Publish document"}
       </button>
     </form>
   );
