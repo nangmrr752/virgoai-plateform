@@ -117,15 +117,17 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Actions take no room until the row is hovered or focused, so titles
+   use the full width the rest of the time. */
 .thread-actions {
-  display: flex;
-  opacity: 0;
-  transition: opacity var(--fast, 140ms) ease;
+  display: none;
 }
 .thread-item:hover .thread-actions,
-.thread-item:focus-within .thread-actions,
-.thread-actions [aria-pressed="true"] {
-  opacity: 1;
+.thread-item:focus-within .thread-actions {
+  display: flex;
+}
+.thread-open {
+  min-width: 0;
 }
 .thread-actions button {
   min-height: 32px;
