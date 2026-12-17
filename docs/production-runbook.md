@@ -10,7 +10,7 @@ checks in a staging environment before using organizational data.
 - Keep PostgreSQL, the inference API, the executor API and its Docker daemon off
   public networks. Apply network policies and upstream firewall rules.
 - Store `virgo-config` in a secret manager or encrypted Kubernetes Secret. The
-  Secret must include `DATABASE_URL`, `SETUP_KEY`, `ORIGIN` and `MODEL_URL`.
+  Secret must include `DATABASE_URL`, `SETUP_KEY`, `SETTINGS_KEY`, `ORIGIN` and `MODEL_URL`.
   Add optional integration credentials only when needed.
 - Use an application database role with privileges limited to its database and
   schema. The role must be able to run the checked-in migrations at startup.

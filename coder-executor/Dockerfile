@@ -1,4 +1,4 @@
-FROM node:25-alpine
+FROM node:26-alpine
 RUN apk add --no-cache git docker-cli docker-cli-buildx
 WORKDIR /app
 COPY package.json server.js docker.js docker-policy.js ./
