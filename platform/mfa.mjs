@@ -148,6 +148,10 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
 
   // Duo Universal Prompt: the browser is sent to Duo and comes back to the
   // callback with a code; the ticket's random state ties the two together.
+  const duoCookie = {
+    httpOnly: true, sameSite: "lax", secure: (env.ORIGIN || "").startsWith("https:"),
+    path: "/api/signin/duo", maxAge: 5 * 60 * 1000,
+  };
   app.post("/api/signin/duo", async (req, res) => {
     const ticket = typeof req.body.ticket === "string" ? sha(req.body.ticket) : "";
     const state = randomBytes(24).toString("hex"), nonce = randomBytes(24).toString("hex");
@@ -164,7 +168,9 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
     } catch {
       check(false, "Duo is unavailable right now, so sign-in can't continue. Try again shortly.", 503);
     }
-    res.json({ url });
+    // Bind the flow to this browser, so a callback link someone else started
+    // can't sign this browser into their account.
+    res.cookie("virgo_duo", state, duoCookie).json({ url });
   });
 
   app.get("/api/signin/duo/callback", async (req, res) => {
@@ -172,6 +178,11 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
     const state = typeof req.query.state === "string" ? req.query.state : "";
     const code = typeof req.query.duo_code === "string" ? req.query.duo_code : "";
     if (!state || !code) return fail("Duo sign-in was cancelled.");
+    const mine = req.headers.cookie?.match(/(?:^|; )virgo_duo=([a-f0-9]{48})/)?.[1] || "";
+    res.clearCookie("virgo_duo", { ...duoCookie, maxAge: undefined });
+    if (!mine || !timingSafeEqual(Buffer.from(mine), Buffer.from(state.padEnd(48).slice(0, 48)))) {
+      return fail("Finish Duo sign-in in the browser where you started it.");
+    }
     // Deleting claims the ticket, so a callback can only be used once.
     const t = await one("delete from mfa_tickets where duo_state=$1 and expires>now() returning person,duo_nonce", state);
     if (!t) return fail("Sign-in expired. Enter your password again.");
