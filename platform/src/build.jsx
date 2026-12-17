@@ -69,9 +69,17 @@ export function describe(kind, item, graphPrefix) {
       excerpt: steps[0]?.prompt || "",
     };
   }
+  if (kind === "Studio") {
+    // Older step workflows separate prompts with a line of three dashes.
+    const steps = body.split(/\r?\n---\r?\n/).filter((x) => x.trim());
+    return {
+      type: "Steps",
+      detail: steps.length + (steps.length === 1 ? " step" : " steps"),
+      excerpt: (steps[0] || "").replace(/\s+/g, " ").slice(0, 180),
+    };
+  }
   return {
-    type:
-      kind === "Studio" ? "Prompt" : kind === "Bots" ? "Assistant" : "Document",
+    type: kind === "Bots" ? "Assistant" : "Document",
     detail: "",
     excerpt: body.replace(/\s+/g, " ").slice(0, 180),
   };

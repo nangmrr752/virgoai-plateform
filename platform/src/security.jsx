@@ -11,8 +11,8 @@ import {
   BadgeCheck,
   Search,
   Sparkles,
-  PanelRightClose,
-  PanelRightOpen,
+  MessageSquare,
+  ArrowLeft,
   X,
 } from "lucide-react";
 import "./security.css";
@@ -41,9 +41,8 @@ function ago(value) {
 export function SecurityDashboard({ user, fail, api, assistant }) {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("triage");
-  const [assist, setAssist] = useState(
-    () => matchMedia("(min-width: 1600px)").matches,
-  );
+  // Phones show one pane at a time: the assistant or the incident list.
+  const [pane, setPane] = useState("assistant");
   const [dashboard, setDashboard] = useState(null);
   const [incidents, setIncidents] = useState([]);
   const [filter, setFilter] = useState("");
@@ -54,6 +53,28 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
   const [notice, setNotice] = useState("");
 
   const isAdmin = user.role === "admin";
+
+  // Load an incident into the assistant's composer, with its evidence
+  // attached to the next questions.
+  function askAbout(incident) {
+    dispatchEvent(
+      new CustomEvent("virgo:ask", {
+        detail: {
+          incident: { id: incident.id, title: incident.title },
+          text:
+            "Investigate incident #" +
+            incident.id +
+            ": what happened, how serious is it, and what should we do first?",
+        },
+      }),
+    );
+    setPane("assistant");
+    if (matchMedia("(max-width: 1280px)").matches) closeIncident();
+  }
+  function closeIncident() {
+    setSelected(null);
+    setDetail(null);
+  }
 
   async function reload() {
     try {
@@ -82,25 +103,12 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
     setDetail(null);
     try {
       setDetail(await api("security/incidents/" + incident.id));
-      // On a single-column (phone) layout the detail sits below the list:
-      // bring it into view once it has loaded, instead of leaving it
-      // off-screen.
-      if (matchMedia("(max-width: 900px)").matches)
-        requestAnimationFrame(() => {
-          const pane = document.querySelector(".security-console .sc-detail");
-          if (!pane) return;
-          // Stop just below the sticky page header, not underneath it.
-          const head = document.querySelector(".security-console .sc-head");
-          const offset = (head?.getBoundingClientRect().bottom || 0) + 8;
-          pane.scrollIntoView({ block: "start" });
-          const top = pane.getBoundingClientRect().top;
-          if (top < offset) {
-            const scroller = pane.closest("main") || document.scrollingElement;
-            scroller.scrollBy(0, top - offset);
-            if (pane.getBoundingClientRect().top < offset)
-              document.scrollingElement.scrollBy(0, top - offset);
-          }
-        });
+      // On phones the detail replaces the list: start it at the top.
+      if (matchMedia("(max-width: 860px)").matches)
+        (document.querySelector("main") || document.scrollingElement).scrollTo(
+          0,
+          0,
+        );
     } catch (error) {
       fail(error);
     }
@@ -145,7 +153,9 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
     try {
       const result = await api(
         "security/incidents/" + selected.id + "/triage",
-        {},
+        localStorage["model:Security"]
+          ? { model: localStorage["model:Security"] }
+          : {},
       );
       setNotice(
         "AI triage generated. Review the recommendation before approving it.",
@@ -227,7 +237,14 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
   const feeds = dashboard?.feeds || [];
 
   return (
-    <section className={"security-console" + (assist ? " assist-open" : "")}>
+    <section
+      className={
+        "security-console sc-chat" +
+        (selected ? " has-detail" : "") +
+        " show-" +
+        pane
+      }
+    >
       <div className="page-head sc-head">
         <div className="sc-title">
           <h1>Security Operations</h1>
@@ -299,17 +316,6 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
           <button onClick={reload} aria-label="Refresh" title="Refresh">
             <RefreshCw />
           </button>
-          {assistant && (
-            <button
-              className={assist ? "sc-assist-toggle on" : "sc-assist-toggle"}
-              aria-pressed={assist}
-              aria-label="Assistant"
-              onClick={() => setAssist(!assist)}
-            >
-              {assist ? <PanelRightClose /> : <PanelRightOpen />}{" "}
-              <span className="sc-label">Assistant</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -321,6 +327,22 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
           </button>
         </div>
       )}
+
+      <div className="sc-switch" role="tablist" aria-label="Security view">
+        {[
+          ["assistant", "Assistant"],
+          ["queue", "Incidents"],
+        ].map(([value, name]) => (
+          <button
+            key={value}
+            role="tab"
+            aria-selected={pane === value}
+            onClick={() => setPane(value)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
 
       <div className="sc-body">
         <div className="sc-pane sc-queue">
@@ -429,23 +451,42 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
           </div>
         </div>
 
-        <div className="sc-pane sc-detail">
-          {!selected && (
-            <div className="security-empty sc-placeholder">
-              <ShieldAlert />
-              <strong>Select an incident</strong>
-              <small>
-                Review its evidence, generate AI triage and record an approval
-                decision.
-              </small>
-            </div>
-          )}
+        {assistant && (
+          <div
+            className="sc-pane sc-assistant"
+            role="region"
+            aria-label="Ask Virgo Security"
+          >
+            {assistant}
+          </div>
+        )}
+
+        <div className="sc-pane sc-detail" hidden={!selected}>
           {selected && !detail && (
             <p className="muted sc-loading">Loading incident evidence…</p>
           )}
           {selected && detail && (
             <>
               <div className="sc-detail-head">
+                <div className="row sc-detail-bar">
+                  <button
+                    className="sc-back"
+                    onClick={closeIncident}
+                    aria-label="Close incident"
+                    title="Close incident"
+                  >
+                    <ArrowLeft />
+                    <span>Incidents</span>
+                  </button>
+                  <button
+                    className="right sc-close"
+                    onClick={closeIncident}
+                    aria-label="Close incident"
+                    title="Close"
+                  >
+                    <X />
+                  </button>
+                </div>
                 <small className="sc-eyebrow">
                   <code>#{detail.incident.id}</code> ·{" "}
                   {ago(detail.incident.last_seen)}
@@ -497,6 +538,11 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
                     <BrainCircuit />{" "}
                     {triageBusy ? "Analyzing…" : "Generate AI triage"}
                   </button>
+                  {assistant && (
+                    <button onClick={() => askAbout(detail.incident)}>
+                      <MessageSquare /> Ask Virgo
+                    </button>
+                  )}
                   {isAdmin && (
                     <div className="row right">
                       {["resolved", "closed"].includes(
@@ -638,28 +684,6 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
             </>
           )}
         </div>
-
-        {assistant && (
-          <div
-            className="sc-pane sc-assistant"
-            role="complementary"
-            aria-label="Ask Virgo Security"
-            hidden={!assist}
-          >
-            <div className="row sc-assistant-head">
-              <Sparkles />
-              <strong>Ask Virgo Security</strong>
-              <button
-                className="right"
-                aria-label="Close assistant"
-                onClick={() => setAssist(false)}
-              >
-                <X />
-              </button>
-            </div>
-            {assistant}
-          </div>
-        )}
       </div>
     </section>
   );

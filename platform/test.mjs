@@ -511,6 +511,34 @@ test(
       (await request("admin/budget", { team: "General", monthly_tokens: 0 }, admin)).status,
       200,
     );
+    // Coder and Security may use only models the administrator allows.
+    const refused = await request(
+      "chat/Coder",
+      { thread: randomUUID(), prompt: "hi", model: "not-an-allowed-model" },
+      admin,
+    );
+    assert.equal(refused.status, 403);
+    assert.match((await refused.json()).error, /allows/);
+    assert.match(
+      await (
+        await request("chat/Coder", { thread: randomUUID(), prompt: "hi", model: "local" }, admin)
+      ).text(),
+      /Hello Virgo/,
+    );
+    assert.equal(calls.at(-1).model, "local");
+    // The Security assistant sees the incident queue as untrusted data and
+    // cannot read an incident outside the person's workspace.
+    assert.match(
+      await (await request("chat/Security", { thread: randomUUID(), prompt: "status?" }, admin)).text(),
+      /Hello Virgo/,
+    );
+    assert.match(calls.at(-1).messages.at(-1).content, /Incident queue for this workspace \(untrusted/);
+    const missing = await request(
+      "chat/Security",
+      { thread: randomUUID(), prompt: "status?", incident: 987654 },
+      admin,
+    );
+    assert.equal(missing.status, 404);
     const audit = await (await request("admin/audit?limit=100", null, admin)).json();
     assert.ok(audit.some((entry) => entry.action === "completed" && entry.module === "Chat"));
     const auditCsv = await request("admin/audit.csv?days=30", null, admin);
@@ -532,7 +560,7 @@ test(
         (x) => x.kind === "Studio",
       ).id,
     );
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 6);
     assert.match(calls.at(-1).messages.at(-1).content, /Previous step/);
     assert.equal(
       (await request("chat/Chat", { thread, prompt: "busy" }, user)).status,

@@ -28,6 +28,7 @@ import {
   MessagesSquare,
   CodeXml,
   ShieldCheck,
+  ShieldAlert,
   Workflow,
   Bot,
   BrainCircuit,
@@ -76,7 +77,7 @@ const icons = {
 const tips = {
   Chat: "Ask a question or bring a document",
   Coder: "Review code and plan tests",
-  Security: "Explain redacted logs and incident evidence",
+  Security: "What should we investigate?",
   Studio: "Run a private prompt workflow",
   Bots: "Talk with a published assistant",
   Agents: "Run specialist agents with scoped tools and private memory",
@@ -679,7 +680,25 @@ function Workspace({ page, user, org, fail }) {
   const [talking, setTalking] = useState(false);
   const [indexStatus, indexed] = useState({});
   const [lang, language] = useState(localStorage.voiceLanguage || "default");
-  const [model, pick] = useState(org.models.Chat);
+  // Chat, Coder and Security can use any model the administrator allows.
+  const pickable = ["Chat", "Coder", "Security"].includes(page);
+  const choices = [
+    ...new Set(
+      [org.models[page], org.models.Chat, ...(org.models.choices || [])].filter(
+        Boolean,
+      ),
+    ),
+  ];
+  const [model, setModelChoice] = useState(() => {
+    const saved = localStorage["model:" + page];
+    return pickable && choices.includes(saved)
+      ? saved
+      : org.models[page] || org.models.Chat;
+  });
+  const pick = (m) => {
+    setModelChoice(m);
+    localStorage["model:" + page] = m;
+  };
   const [toolOptions, setToolOptions] = useState([]);
   const [chatTools, setChatTools] = useState([]);
   const path = "chat/" + page,
@@ -709,6 +728,20 @@ function Workspace({ page, user, org, fail }) {
   // Size the composer to its text however it changed: typing, Ask Coder
   // drafts, suggestions, or clearing after send. Hooks must stay above the
   // early returns below (library home, Knowledge).
+  // Security: the incident the conversation is about, set by "Ask Virgo".
+  const [about, setAbout] = useState(null);
+  useEffect(() => {
+    if (page !== "Security") return;
+    const ask = (e) => {
+      setAbout(e.detail.incident || null);
+      edit(e.detail.text || "");
+      requestAnimationFrame(() =>
+        document.querySelector(".sc-assistant .composer textarea")?.focus(),
+      );
+    };
+    addEventListener("virgo:ask", ask);
+    return () => removeEventListener("virgo:ask", ask);
+  }, []);
   const composerBox = useRef(null);
   useLayoutEffect(() => {
     const box = composerBox.current;
@@ -741,8 +774,7 @@ function Workspace({ page, user, org, fail }) {
         show(data);
         choose("");
         const prev = data.at(-1)?.model;
-        if ([org.models.Chat, ...(org.models.choices || [])].includes(prev))
-          pick(prev);
+        if (pickable && choices.includes(prev)) setModelChoice(prev);
       })
       .catch(fail);
   }
@@ -756,6 +788,7 @@ function Workspace({ page, user, org, fail }) {
     id(crypto.randomUUID());
     open("");
     edit("");
+    setAbout(null);
   }
   async function send(e, spoken, controller, onText) {
     e?.preventDefault();
@@ -779,6 +812,7 @@ function Workspace({ page, user, org, fail }) {
           model,
           resource: selected || null,
           ...(page === "Chat" && chatTools.length ? { tools: chatTools } : {}),
+          ...(page === "Security" && about ? { incident: about.id } : {}),
         },
         ctrl.signal,
       );
@@ -1426,7 +1460,7 @@ function Workspace({ page, user, org, fail }) {
                       ? "Select Manage to create the first one."
                       : "None have been shared with you yet."
                     : page === "Security"
-                      ? "Remove credentials and personal data before sharing."
+                      ? "Virgo can see your incident queue. Ask a question, or open an incident and choose Ask Virgo."
                       : page === "Coder"
                         ? "Attach a source file for a text review."
                         : "Conversations are saved to your account."}
@@ -1571,6 +1605,20 @@ function Workspace({ page, user, org, fail }) {
                   </span>
                 </button>
               )}
+              {page === "Security" && about && (
+                <button
+                  type="button"
+                  className="composer-chip context"
+                  title="Stop including this incident's evidence"
+                  onClick={() => setAbout(null)}
+                >
+                  <ShieldAlert />
+                  <span>
+                    #{about.id} {about.title}
+                  </span>
+                  <X />
+                </button>
+              )}
               {page === "Chat" && org.stt && !active && !talking && (
                 <Voice
                   language={lang}
@@ -1589,27 +1637,21 @@ function Workspace({ page, user, org, fail }) {
                   fail={fail}
                 />
               )}
-              {page === "Chat" ? (
+              {pickable && choices.length > 1 ? (
                 <select
                   className="composer-model right"
-                  aria-label="Chat model"
+                  aria-label="Model"
+                  title="Model"
                   disabled={!!active || talking}
                   value={model}
                   onChange={(e) => pick(e.target.value)}
                 >
-                  {[
-                    ...new Set([
-                      org.models.Chat,
-                      ...(org.models.choices || []),
-                    ]),
-                  ].map((m) => (
+                  {choices.map((m) => (
                     <option key={m}>{m}</option>
                   ))}
                 </select>
               ) : (
-                <small className="composer-model right">
-                  {org.models[page] || org.models.Chat}
-                </small>
+                <small className="composer-model right">{model}</small>
               )}
               {active && !talking ? (
                 <button

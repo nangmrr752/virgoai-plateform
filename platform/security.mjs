@@ -312,7 +312,9 @@ export function installSecurityRoutes({
     );
     check(events.length > 0, "Incident has no linked evidence", 400);
     const org = await one("select models from org");
-    const model = org.models.Security || org.models.Chat;
+    const allowed = [...new Set([org.models.Security, org.models.Chat, ...(org.models.choices || [])].filter(Boolean))];
+    const model = req.body?.model || org.models.Security || org.models.Chat;
+    check(typeof model === "string" && allowed.includes(model), "Choose a model your administrator allows", 403);
     const input = {
       incident: {
         id: incident.id,

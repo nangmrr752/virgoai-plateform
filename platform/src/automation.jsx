@@ -117,7 +117,9 @@ export default function Automation({ api, items, fail }) {
   return (
     <section className="va">
       <div className="row wrap">
-        <h2>Automations</h2>
+        <p className="va-intro">
+          Run saved workflows on a schedule and review each run.
+        </p>
         <button className="right" onClick={reload} aria-label="Refresh runs">
           <RefreshCw />
         </button>

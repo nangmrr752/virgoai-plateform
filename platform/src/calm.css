@@ -1660,3 +1660,174 @@ section:has(> .launches) .hero {
     margin: 10px var(--page-pad, 16px) 0;
   }
 }
+
+/* ---------- Security: chat-first workspace ----------
+   Incidents on the left, the assistant in the middle, an incident's
+   detail on the right when one is open. */
+.security-console.sc-chat .sc-body {
+  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  height: calc(100dvh - var(--header-h, 64px) - 120px);
+  min-height: 520px;
+}
+.security-console.sc-chat.has-detail .sc-body {
+  grid-template-columns: minmax(290px, 340px) minmax(0, 1fr) minmax(
+      380px,
+      460px
+    );
+}
+.security-console.sc-chat .sc-detail[hidden],
+.security-console.sc-chat .sc-switch {
+  display: none;
+}
+.security-console.sc-chat .sc-queue,
+.security-console.sc-chat .sc-detail {
+  overflow: auto;
+}
+.security-console.sc-chat .sc-assistant {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.security-console.sc-chat .sc-assistant .welcome h1 {
+  font-size: clamp(1.25rem, 1.6vw, 1.6rem);
+}
+.security-console.sc-chat .sc-assistant .welcome p {
+  max-width: 46ch;
+  margin-inline: auto;
+}
+.security-console.sc-chat .sc-assistant .composer-hint {
+  display: block;
+}
+.sc-detail-bar {
+  gap: 6px;
+  margin: -4px -6px 6px;
+}
+.sc-detail-bar button {
+  min-height: 32px;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+.sc-detail-bar button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--soft);
+}
+.sc-detail-bar svg {
+  width: 16px;
+  height: 16px;
+}
+.sc-detail-bar .sc-back {
+  display: none;
+}
+.security-console .sc-detail-actions button:not(.primary) {
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+/* Laptops and tablets: the incident replaces the assistant while open. */
+@media (max-width: 1280px) {
+  .security-console.sc-chat .sc-body,
+  .security-console.sc-chat.has-detail .sc-body {
+    grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
+  }
+  .security-console.sc-chat.has-detail .sc-assistant {
+    display: none;
+  }
+  .security-console.sc-chat .sc-assistant {
+    position: static;
+  }
+  .sc-detail-bar .sc-back {
+    display: inline-flex;
+  }
+  .sc-detail-bar .sc-close {
+    display: none;
+  }
+}
+
+/* Phones: one pane at a time, switched at the top. */
+@media (max-width: 860px) {
+  .security-console.sc-chat .sc-switch {
+    display: flex;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--soft);
+    align-self: flex-start;
+  }
+  .security-console.sc-chat.has-detail .sc-switch {
+    display: none;
+  }
+  .sc-switch button {
+    min-height: 34px;
+    padding: 6px 14px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .sc-switch button[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+  .security-console.sc-chat .sc-body,
+  .security-console.sc-chat.has-detail .sc-body {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+  }
+  .security-console.sc-chat.show-assistant .sc-queue,
+  .security-console.sc-chat.show-queue .sc-assistant,
+  .security-console.sc-chat.has-detail .sc-queue,
+  .security-console.sc-chat.has-detail .sc-assistant {
+    display: none;
+  }
+  .security-console.sc-chat .sc-assistant {
+    height: calc(100dvh - var(--header-h, 56px) - 190px);
+    min-height: 420px;
+  }
+}
+/* Security polish: one-line filters, roomier titles, readable phone stats */
+.security-console.sc-chat .sc-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.security-console.sc-chat .sc-chips button {
+  flex: none;
+}
+@media (min-width: 1281px) {
+  .security-console.sc-chat.has-detail .sc-tag {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .security-console .sc-stats {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .security-console .sc-stats span {
+    white-space: nowrap;
+    gap: 4px;
+  }
+  .security-console .sc-stats strong {
+    margin-right: 2px;
+  }
+}
+.security-console.sc-chat .sc-chips {
+  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  padding-right: 24px;
+}
+/* Studio › Automations: one card, no double inset */
+.build .card > .va {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.va-intro {
+  margin: 0;
+  color: var(--muted);
+}

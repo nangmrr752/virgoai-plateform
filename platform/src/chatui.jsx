@@ -103,6 +103,12 @@ const ideas = {
     "Explain a concept in simple terms",
     "Plan the steps for a project",
   ],
+  Security: [
+    "Triage the most severe open incident",
+    "Summarize today's incidents for my manager",
+    "Which incidents look related?",
+    "Write a detection rule for repeated SSH failures",
+  ],
   Coder: [
     "Review this function for bugs",
     "Write unit tests for this code",
