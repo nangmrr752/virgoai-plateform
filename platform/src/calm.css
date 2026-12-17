@@ -1524,3 +1524,37 @@ section:has(> .launches) .hero {
 .ws-commit .ws-editor {
   border-radius: 10px;
 }
+
+.ws-filter {
+  position: relative;
+  display: block;
+}
+.ws-filter svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 14px;
+  translate: 0 -50%;
+  color: var(--muted);
+  pointer-events: none;
+}
+.ws-filter input {
+  width: 100%;
+  min-height: 32px;
+  padding-left: 30px;
+  font-size: 0.84rem;
+}
+.ws-code {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+}
+.ws-lines {
+  color: #6b6b73;
+  text-align: right;
+  user-select: none;
+  white-space: pre;
+}
+.ws-commit::backdrop {
+  background: rgb(15 15 20 / 0.45);
+}

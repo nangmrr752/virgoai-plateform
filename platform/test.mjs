@@ -2270,8 +2270,12 @@ test("Coder workspace: server folder stays read-only, inside the root and free o
     await writeFile(join(base, "outside.txt"), "not yours\n");
     await symlink(join(base, "outside.txt"), join(root, "escape.txt"));
     await symlink(base, join(root, "up"));
+    await symlink(join(root, ".env"), join(root, "config.txt"));
+    await mkdir(join(root, ".ssh"));
+    await writeFile(join(root, ".ssh", "notes.txt"), "secret\n");
+    await symlink(join(root, ".ssh"), join(root, "docs"));
 
-    const top = await localList(root, "");
+    const top = (await localList(root, "")).entries;
     const names = top.map((e) => e.name);
     assert.deepEqual(names.slice(0, 1), ["src"], "folders come first");
     for (const secret of [".env", "server.key", "node_modules", ".git", "escape.txt", "up"])
@@ -2279,7 +2283,7 @@ test("Coder workspace: server folder stays read-only, inside the root and free o
     assert.ok(names.includes("README.md"));
 
     assert.equal((await localRead(root, "src/app.js")).content, "export const ok = 1;\n");
-    assert.deepEqual((await localList(root, "src")).map((e) => e.path), ["src/lib", "src/app.js"]);
+    assert.deepEqual((await localList(root, "src")).entries.map((e) => e.path), ["src/lib", "src/app.js"]);
 
     const refuse = async (path, status) =>
       assert.rejects(localRead(root, path), (e) => e.public && (!status || e.status === status));
@@ -2290,6 +2294,9 @@ test("Coder workspace: server folder stays read-only, inside the root and free o
     await refuse("src/../../outside.txt");
     await refuse("escape.txt", 403);
     await refuse("up/outside.txt", 403);
+    await refuse("config.txt", 403); // innocent name, secret target
+    await refuse("docs/notes.txt", 403); // innocent folder, secret target
+    assert.ok(!(await localList(root, "")).entries.some((e) => ["config.txt", "docs"].includes(e.name)));
     await refuse("logo.png");
     await refuse("big.txt");
     await refuse("missing.js", 404);
@@ -2329,7 +2336,8 @@ test("Coder workspace: GitHub browse hides secrets and commits only to a new vir
     if (u.pathname === "/api/v3/repos/acme/api/contents/index.js" && o.method === "PUT") return json({ commit: {} });
     return json({ message: "not found" }, 404);
   };
-  const list = await githubList(cfg, "api", "", { fetcher });
+  const { entries: list, truncated } = await githubList(cfg, "api", "", { fetcher });
+  assert.equal(truncated, false);
   assert.deepEqual(list.map((e) => e.name), ["src", "index.js"]);
   const file = await githubRead(cfg, "api", "index.js", { fetcher });
   assert.equal(file.content, "console.log()");
@@ -2379,8 +2387,8 @@ test("Coder workspace: GitLab browse hides secrets and commits only to a new vir
     if (url.endsWith("/repository/commits") && o.method === "POST") return json({ id: "1".repeat(40) }, 201);
     return json({ message: "404" }, 404);
   };
-  assert.deepEqual((await gitlabList(cfg, "api", "", { fetcher })).map((e) => e.name), ["src", "README.md"]);
-  assert.deepEqual((await gitlabList(cfg, "api", "src", { fetcher })).map((e) => e.path), ["src/a.js"]);
+  assert.deepEqual((await gitlabList(cfg, "api", "", { fetcher })).entries.map((e) => e.name), ["src", "README.md"]);
+  assert.deepEqual((await gitlabList(cfg, "api", "src", { fetcher })).entries.map((e) => e.path), ["src/a.js"]);
   const f = await gitlabRead(cfg, "api", "src/a.js", { fetcher });
   assert.equal(f.content, "a = 1");
   assert.equal(f.revision, last);
@@ -2398,4 +2406,23 @@ test("Coder workspace: GitLab browse hides secrets and commits only to a new vir
   assert.equal(mr.searchParams.get("merge_request[source_branch]"), r.branch);
   assert.equal(mr.searchParams.get("merge_request[target_branch]"), "main");
   await assert.rejects(gitlabCommit(cfg, "api", { path: "src/a.js", content: "x", message: "m", revision: "bad" }, { fetcher }));
+  // Pagination: 230 entries over three pages, all returned, not truncated.
+  const pages = [];
+  const many = await gitlabList(cfg, "api", "big", {
+    fetcher: async (url) => {
+      const page = Number(new URL(url).searchParams.get("page"));
+      pages.push(page);
+      const n = page < 3 ? 100 : 30;
+      return new Response(JSON.stringify(Array.from({ length: n }, (_, i) => ({ name: `f${page}-${i}.js`, path: `big/f${page}-${i}.js`, type: "blob" }))), { status: 200 });
+    },
+  });
+  assert.deepEqual(pages, [1, 2, 3]);
+  assert.equal(many.entries.length, 230);
+  assert.equal(many.truncated, false);
+  const huge = await gitlabList(cfg, "api", "huge", {
+    fetcher: async (url) => new Response(JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ name: `${url.length}-${new URL(url).searchParams.get("page")}-${i}`, path: "x", type: "blob" }))), { status: 200 }),
+  });
+  assert.equal(huge.entries.length, 500);
+  assert.equal(huge.truncated, true);
+  await assert.rejects(gitlabList(cfg, "api", "", { fetcher: async () => new Response("{}", { status: 429 }) }), (e) => e.status === 429);
 });

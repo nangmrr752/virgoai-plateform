@@ -1,6 +1,6 @@
-// Coder workspace: browse a read-only server folder or a GitHub repository,
-// read text files into a conversation and (GitHub only, when allowed)
-// commit one edited file to a new virgo/* branch for review.
+// Coder workspace: browse a read-only server folder, a GitHub repository or
+// a GitLab project, read text files into a conversation and (GitHub and
+// GitLab, when allowed) commit one edited file to a new virgo/* branch.
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 
@@ -84,9 +84,18 @@ async function inside(root, path) {
   } catch {
     throw fail("Not found", 404);
   }
-  // Symlinks must not lead outside the folder.
+  // Symlinks must not lead outside the folder, nor to a hidden file inside it
+  // (a link named config.txt pointing at .env).
   if (full !== base && !full.startsWith(base + sep))
     throw fail("This path is outside the workspace", 403);
+  if (
+    full !== base &&
+    full
+      .slice(base.length + 1)
+      .split(sep)
+      .some(hidden)
+  )
+    throw fail("This file is not available in the workspace", 403);
   return full;
 }
 export async function localList(root, path) {
@@ -111,7 +120,7 @@ export async function localList(root, path) {
     });
     if (out.length >= MAX_ENTRIES) break;
   }
-  return sortEntries(out);
+  return listing(out);
 }
 export async function localRead(root, path) {
   const p = cleanPath(path);
@@ -121,6 +130,11 @@ export async function localRead(root, path) {
   if (!s.isFile()) throw fail("Not a file");
   if (s.size > MAX_FILE) throw fail("Select a text file up to 200 KB");
   return { path: p, content: textOrFail(await readFile(file)) };
+}
+// Sorted entries, flagged when cut off at MAX_ENTRIES.
+function listing(list, more = false) {
+  const truncated = more || list.length > MAX_ENTRIES;
+  return { entries: sortEntries(list.slice(0, MAX_ENTRIES)), truncated };
 }
 function sortEntries(list) {
   return list.sort((a, b) =>
@@ -157,6 +171,11 @@ async function gh(cfg, path, { method = "GET", body, fetcher = fetch } = {}) {
     signal: AbortSignal.timeout(15000),
   });
   if (r.status === 404) throw fail("Not found on GitHub", 404);
+  if (
+    r.status === 429 ||
+    (r.status === 403 && r.headers?.get?.("x-ratelimit-remaining") === "0")
+  )
+    throw fail("GitHub rate limit reached; try again in a few minutes", 429);
   if (r.status === 401 || r.status === 403)
     throw fail("GitHub refused the token for this request", 502);
   if (r.status === 409 || r.status === 422)
@@ -187,16 +206,16 @@ export async function githubList(cfg, repo, path, opts) {
     opts,
   );
   if (!Array.isArray(data)) throw fail("Not a folder");
-  return sortEntries(
+  return listing(
     data
       .filter((x) => !hidden(x.name) && (x.type === "dir" || x.type === "file"))
-      .slice(0, MAX_ENTRIES)
       .map((x) => ({
         name: x.name,
         path: x.path,
         type: x.type,
         size: x.type === "file" ? x.size : null,
       })),
+    data.length >= 1000, // the contents API stops at 1,000 entries
   );
 }
 export async function githubRead(cfg, repo, path, opts) {
@@ -266,7 +285,6 @@ export async function githubCommit(
   };
 }
 
-// ---------- Routes ----------
 // ---------- GitLab ----------
 function namespace(group) {
   if (!/^[\w.-]+(\/[\w.-]+)*$/.test(group || "") || group.includes(".."))
@@ -288,6 +306,8 @@ async function gl(cfg, path, { method = "GET", body, fetcher = fetch } = {}) {
     signal: AbortSignal.timeout(15000),
   });
   if (r.status === 404) throw fail("Not found on GitLab", 404);
+  if (r.status === 429)
+    throw fail("GitLab rate limit reached; try again in a few minutes", 429);
   if (r.status === 401 || r.status === 403)
     throw fail("GitLab refused the token for this request", 502);
   if (r.status === 400 || r.status === 409 || r.status === 422)
@@ -303,26 +323,41 @@ const glProject = (cfg, repo) =>
   encodeURIComponent(namespace(cfg.group) + "/" + repoName(repo));
 export async function gitlabList(cfg, repo, path, opts) {
   const p = cleanPath(path);
-  const q = new URLSearchParams({ ref: ref(cfg), per_page: "100" });
-  if (p) q.set("path", p);
-  const data = await gl(
-    cfg,
-    `${glProject(cfg, repo)}/repository/tree?${q}`,
-    opts,
-  );
-  if (!Array.isArray(data)) throw fail("Not a folder");
-  return sortEntries(
+  const data = [];
+  let more = false;
+  // GitLab pages trees at 100 entries; read up to MAX_ENTRIES.
+  for (let page = 1; ; page++) {
+    const q = new URLSearchParams({
+      ref: ref(cfg),
+      per_page: "100",
+      page: String(page),
+    });
+    if (p) q.set("path", p);
+    const part = await gl(
+      cfg,
+      `${glProject(cfg, repo)}/repository/tree?${q}`,
+      opts,
+    );
+    if (!Array.isArray(part)) throw fail("Not a folder");
+    data.push(...part);
+    if (part.length < 100) break;
+    if (data.length >= MAX_ENTRIES) {
+      more = true;
+      break;
+    }
+  }
+  return listing(
     data
       .filter(
         (x) => !hidden(x.name) && (x.type === "tree" || x.type === "blob"),
       )
-      .slice(0, MAX_ENTRIES)
       .map((x) => ({
         name: x.name,
         path: x.path,
         type: x.type === "tree" ? "dir" : "file",
         size: null,
       })),
+    more,
   );
 }
 export async function gitlabRead(cfg, repo, path, opts) {
@@ -469,10 +504,9 @@ export function installWorkspace({
   });
   app.post("/api/workspace/list", async (req, res) => {
     const { source, path } = req.body || {};
-    if (local(source))
-      return res.json({ entries: await localList(root, path) });
+    if (local(source)) return res.json(await localList(root, path));
     const { p, cfg, repo } = await remote(source);
-    res.json({ entries: await p.list(cfg, repo, path) });
+    res.json(await p.list(cfg, repo, path));
   });
   app.post("/api/workspace/read", async (req, res) => {
     const { source, path } = req.body || {};

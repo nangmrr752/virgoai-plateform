@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
   File,
@@ -9,6 +9,7 @@ import {
   MessageSquarePlus,
   Pencil,
   RefreshCw,
+  Search,
   X,
 } from "lucide-react";
 
@@ -20,7 +21,9 @@ const size = (n) =>
       ? n + " B"
       : (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
 
-// Coder's workspace: a server folder (read-only) or a GitHub repository.
+// Coder's workspace: a server folder (read-only), a GitHub repository or a
+// GitLab project.
+const ASK_LIMIT = 30000;
 export function Workspace({ api, fail, edit, active }) {
   const [state, setState] = useState(null);
   const [source, setSource] = useState(
@@ -31,6 +34,10 @@ export function Workspace({ api, fail, edit, active }) {
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+  const [filter, setFilter] = useState("");
+  // Only the latest request may update the view (fast clicks, slow servers).
+  const seq = useRef(0);
 
   useEffect(() => {
     api("workspace/sources")
@@ -51,26 +58,32 @@ export function Workspace({ api, fail, edit, active }) {
   }, [source]);
 
   async function open(next) {
+    const n = ++seq.current;
     setBusy(true);
     try {
       const r = await api("workspace/list", { source, path: next });
+      if (n !== seq.current) return;
       setEntries(r.entries);
+      setTruncated(!!r.truncated);
       setPath(next);
       setFile(null);
+      setFilter("");
     } catch (e) {
-      fail(e);
+      if (n === seq.current) fail(e);
     } finally {
-      setBusy(false);
+      if (n === seq.current) setBusy(false);
     }
   }
   async function read(p) {
+    const n = ++seq.current;
     setBusy(true);
     try {
-      setFile(await api("workspace/read", { source, path: p }));
+      const f = await api("workspace/read", { source, path: p });
+      if (n === seq.current) setFile(f);
     } catch (e) {
-      fail(e);
+      if (n === seq.current) fail(e);
     } finally {
-      setBusy(false);
+      if (n === seq.current) setBusy(false);
     }
   }
 
@@ -162,6 +175,13 @@ export function Workspace({ api, fail, edit, active }) {
             </button>
           </div>
           <pre className="ws-code" data-lang={lang(file.path)}>
+            <span className="ws-lines" aria-hidden="true">
+              {file.content
+                .replace(/\n$/, "")
+                .split("\n")
+                .map((_, i) => i + 1)
+                .join("\n")}
+            </span>
             <code>{file.content}</code>
           </pre>
           <div className="ws-actions">
@@ -171,7 +191,10 @@ export function Workspace({ api, fail, edit, active }) {
               disabled={!!active}
               onClick={() =>
                 edit(
-                  `Review ${file.path}:\n\n\`\`\`${lang(file.path)}\n${file.content.slice(0, 30000)}\n\`\`\`\n`,
+                  `Review ${file.path}:\n\n\`\`\`${lang(file.path)}\n${file.content.slice(0, ASK_LIMIT)}\n\`\`\`\n` +
+                    (file.content.length > ASK_LIMIT
+                      ? `(Only the first ${ASK_LIMIT.toLocaleString()} characters of ${file.content.length.toLocaleString()} are included.)\n`
+                      : ""),
                 )
               }
             >
@@ -185,23 +208,60 @@ export function Workspace({ api, fail, edit, active }) {
           </div>
         </div>
       ) : (
-        <ul className="ws-tree" aria-busy={busy || undefined}>
-          {entries?.map((e) => (
-            <li key={e.path}>
-              <button
-                type="button"
-                onClick={() => (e.type === "dir" ? open(e.path) : read(e.path))}
-              >
-                {e.type === "dir" ? <Folder className="ws-dir" /> : <File />}
-                <span>{e.name}</span>
-                {e.type === "file" && <small>{size(e.size)}</small>}
-              </button>
-            </li>
-          ))}
-          {entries && !entries.length && (
-            <li className="muted ws-none">This folder is empty.</li>
+        <>
+          {entries?.length > 12 && (
+            <label className="ws-filter">
+              <Search aria-hidden="true" />
+              <span className="sr-only">Filter this folder</span>
+              <input
+                type="search"
+                placeholder="Filter this folder"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            </label>
           )}
-        </ul>
+          <ul className="ws-tree" aria-busy={busy || undefined}>
+            {entries
+              ?.filter((e) =>
+                e.name.toLowerCase().includes(filter.trim().toLowerCase()),
+              )
+              .map((e) => (
+                <li key={e.path}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      e.type === "dir" ? open(e.path) : read(e.path)
+                    }
+                  >
+                    {e.type === "dir" ? (
+                      <Folder className="ws-dir" />
+                    ) : (
+                      <File />
+                    )}
+                    <span>{e.name}</span>
+                    {e.type === "file" && <small>{size(e.size)}</small>}
+                  </button>
+                </li>
+              ))}
+            {entries && !entries.length && (
+              <li className="muted ws-none">This folder is empty.</li>
+            )}
+            {!!filter.trim() &&
+              entries?.length > 0 &&
+              !entries.some((e) =>
+                e.name.toLowerCase().includes(filter.trim().toLowerCase()),
+              ) && (
+                <li className="muted ws-none">No matches in this folder.</li>
+              )}
+          </ul>
+          {truncated && (
+            <p className="muted ws-none">
+              Showing the first 500 entries of a large folder. Open a subfolder
+              to see more.
+            </p>
+          )}
+        </>
       )}
       {editing && file && (
         <Commit
@@ -228,11 +288,25 @@ function Commit({ api, fail, source, file, close, done }) {
     "Update " + file.path.split("/").pop(),
   );
   const [busy, setBusy] = useState(false);
+  const ref = useRef(null);
+  const dirty = content !== file.content;
+  const leave = () => {
+    if (busy) return;
+    if (!dirty || confirm("Discard your changes to " + file.path + "?"))
+      close();
+  };
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
   return (
     <dialog
+      ref={ref}
       className="build-sheet ws-commit"
-      open
       aria-label={"Edit " + file.path}
+      onCancel={(e) => {
+        e.preventDefault(); // Esc: ask before dropping edits
+        leave();
+      }}
     >
       <form
         className="stack"
@@ -262,7 +336,7 @@ function Commit({ api, fail, source, file, close, done }) {
             type="button"
             className="right ws-icon"
             aria-label="Close"
-            onClick={close}
+            onClick={leave}
           >
             <X />
           </button>
@@ -289,12 +363,12 @@ function Commit({ api, fail, source, file, close, done }) {
         <div className="row">
           <button
             className="primary"
-            disabled={busy || content === file.content}
+            disabled={busy || !dirty}
             aria-busy={busy || undefined}
           >
             {busy ? "Committing…" : "Commit to new branch"}
           </button>
-          <button type="button" onClick={close}>
+          <button type="button" onClick={leave}>
             Cancel
           </button>
         </div>
