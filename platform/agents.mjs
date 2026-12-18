@@ -895,17 +895,18 @@ export function installAgentRoutes({
     res.json(runView(await readRun(id, req.user)));
   });
 
-  // Pending tool calls a person can decide: their own runs, and for administrators
-  // any MCP tool call in their workspace.
+  // Read the current role again during the final write, after any Duo challenge.
   const decidable = `select a.id,a.run_id,a.tool,a.arguments,a.reason,a.expires_at,a.created_at,
           r.person,r.prompt,g.name agent,p.email requested_by
      from agent_approvals a join agent_runs r on r.id=a.run_id
      join agents g on g.id=r.agent_id join people p on p.id=r.person
+     join people actor on actor.id=$1 and actor.team=r.team and actor.role!='disabled'
     where a.status='pending' and a.expires_at > now() and r.status='waiting_approval'
-      and (r.person=$1 or ($2 and r.team=$3 and a.tool like 'mcp.%'))`;
+      and (r.person=actor.id or (a.tool like 'mcp.%' and
+        (actor.role='admin' or (actor.role='reviewer' and p.role not in ('admin','disabled')))))`;
 
   app.get("/api/agents/approvals", async (req, res) => {
-    const found = await rows(decidable + " order by a.id", req.user.id, req.user.role === "admin", req.user.team);
+    const found = await rows(decidable + " order by a.expires_at", req.user.id);
     res.json(found.map((row) => ({
       id: Number(row.id),
       run_id: Number(row.run_id),
@@ -913,7 +914,7 @@ export function installAgentRoutes({
       tool: row.tool,
       arguments: row.arguments,
       reason: row.reason,
-      prompt: row.prompt.slice(0, 300),
+      prompt: row.person === req.user.id || req.user.role === "admin" ? row.prompt.slice(0, 300) : undefined,
       requested_by: Number(row.person) === Number(req.user.id) ? "you" : row.requested_by,
       created_at: row.created_at,
       expires_at: row.expires_at,
@@ -924,17 +925,26 @@ export function installAgentRoutes({
     const decision = req.body?.decision;
     check(["approve", "deny"].includes(decision), "Choose approve or deny", 400);
     const id = Number(req.params.approvalId) || 0;
-    const found = await one(decidable + " and a.id=$4", req.user.id, req.user.role === "admin", req.user.team, id);
+    const found = await one(decidable + " and a.id=$2", req.user.id, id);
     check(found, "Approval not found or already decided", 404);
+    const note = req.body.note ?? "";
+    check(typeof note === "string" && note.length <= 500, "Invalid review note", 400);
     if (decision === "approve") await confirm(req, `Approve ${found.tool} for agent ${found.agent}`);
     const updated = await one(
-      "update agent_approvals set status=$2,decided_by=$3,decided_at=now() where id=$1 and status='pending' returning run_id",
-      id,
-      decision === "approve" ? "approved" : "denied",
-      req.user.id,
+      `with eligible as (${decidable} and a.id=$2 for update of r),
+       decided as (
+         update agent_approvals a set status=$3,decided_by=$1,decided_at=now()
+         from eligible e where a.id=e.id and a.status='pending' and a.expires_at>clock_timestamp()
+         returning a.id,a.run_id
+       ), resumed as (
+         update agent_runs r set status='queued',lease_until=null from decided d
+         where r.id=d.run_id returning r.id
+       )
+       insert into review_history(source,request_id,run_id,reviewer,approved,note)
+       select 'Agents',id,run_id,$1,$3='approved',$4 from decided returning run_id`,
+      req.user.id, id, decision === "approve" ? "approved" : "denied", note.trim(),
     );
     check(updated, "Approval not found or already decided", 404);
-    await rows("update agent_runs set status='queued',lease_until=null where id=$1 and status='waiting_approval'", found.run_id);
     await event(
       req,
       "Agents",

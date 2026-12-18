@@ -418,18 +418,25 @@ export function installSecurityRoutes({
     );
     check(triage, "Triage record not found in this workspace", 404);
     check(triage.status === "pending_approval", "This triage decision has already been recorded", 409);
+    const note = req.body.note ?? "";
+    check(typeof note === "string" && note.length <= 500, "Invalid review note", 400);
     if (decision === "approved") await confirm(req, `Approve AI triage for incident #${triage.incident_id}`);
-    await rows(
-      "update security_triage set status=$1,decided_by=$2,decided_at=now() where id=$3",
-      decision,
-      req.user.id,
-      triage.id,
+    const recorded = await one(
+      `with decided as (
+        update security_triage t set status=$1,decided_by=$2,decided_at=now()
+        from people p where t.id=$3 and t.status='pending_approval'
+          and p.id=$2 and p.role='admin' and p.team=t.team
+        returning t.id,t.incident_id,t.team
+      ), changed as (
+        update security_incidents i set status=$4,updated_at=now()
+        from decided d where i.id=d.incident_id and i.team=d.team
+          and i.status not in ('closed','resolved')
+      )
+      insert into review_history(source,request_id,run_id,reviewer,approved,note)
+      select 'Security',id,incident_id,$2,$1='approved',$5 from decided returning request_id`,
+      decision, req.user.id, triage.id, decision === "approved" ? "triaged" : "open", note.trim(),
     );
-    await rows(
-      "update security_incidents set status=$1,updated_at=now() where id=$2",
-      decision === "approved" ? "triaged" : "open",
-      triage.incident_id,
-    );
+    check(recorded, "Triage no longer available", 409);
     await event(req, "Security", "Triage " + decision + " for incident #" + triage.incident_id);
     res.json({ ok: true, decision, execution: "not_executed" });
   });

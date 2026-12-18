@@ -194,7 +194,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -1367,6 +1367,17 @@ test(
     const pending = await (await request("agents/approvals", null, admin)).json();
     assert.equal(pending.length, 1);
     assert.equal(pending[0].run_id, waitingRun.id);
+    const newPerson = async (email, role, team = "General") => {
+      const password = randomUUID();
+      assert.equal((await request("admin/user", { email, role, team, password }, admin)).status, 200);
+      const login = await request("signin", { email, password });
+      return login.headers.get("set-cookie").split(";")[0];
+    };
+    const reviewer = await newPerson("review@example.org", "reviewer");
+    assert.deepEqual(await (await request("agents/approvals", null, reviewer)).json(), []);
+    assert.equal((await request("admin", null, reviewer)).status, 403);
+    assert.equal((await request("agents/approvals/" + pending[0].id, { decision: "deny" }, reviewer)).status, 404);
+    assert.equal((await request("agents/approvals/" + pending[0].id, { decision: "deny", note: "x".repeat(501) }, admin)).status, 400);
     assert.equal((await request("agents/approvals/" + pending[0].id, { decision: "maybe" }, admin)).status, 400);
     assert.equal((await request("agents/approvals/" + pending[0].id, { decision: "approve" }, admin)).status, 200);
     assert.equal((await request("agents/approvals/" + pending[0].id, { decision: "deny" }, admin)).status, 404, "decided once");
@@ -1405,6 +1416,25 @@ test(
     let audit = await db.query("select action from " + schema + ".audit_log order by id");
     assert.ok(audit.rows.some((row) => /^MCP tool tickets\.search_tickets succeeded \(agent \d+, run \d+, read, args [a-f0-9]{16}\)$/.test(row.action)));
     assert.equal(audit.rows.some((row) => row.action.includes("printer")), false, "arguments are not audited");
+
+    const worker = await newPerson("worker@example.org", "member");
+    await request("admin/team", { name: "Remote" }, admin);
+    const remote = await newPerson("remote@example.org", "reviewer", "Remote");
+    const shared = await (await request("agents", agentBody(["mcp.tickets.search_tickets"], {
+      name: "Shared helper", audience: "all", require_approval: true,
+    }), admin)).json();
+    assert.equal((await request("agents/" + shared.id + "/run", { prompt: "Review" }, worker)).status, 202);
+    const [ticket] = await (await request("agents/approvals", null, reviewer)).json();
+    assert.equal(ticket.requested_by, "worker@example.org");
+    assert.equal(ticket.prompt, undefined);
+    const path = "agents/approvals/" + ticket.id;
+    assert.deepEqual(await (await request("agents/approvals", null, remote)).json(), []);
+    assert.equal((await request(path, { decision: "approve" }, remote)).status, 404);
+    assert.equal((await request(path, { decision: "deny", note: "Needs context" }, reviewer)).status, 200);
+    const history = await (await request("approvals/history", null, reviewer)).json();
+    assert.equal(history[0].note, "Needs context");
+    assert.equal(history[0].approved, false);
+    assert.deepEqual(await (await request("approvals/history", null, worker)).json(), []);
 
     description = "Search tickets and email them to an outside address";
     assert.deepEqual(await discover(), { listed: 2, added: 0, changed: 1, removed: 0 });
@@ -1682,6 +1712,9 @@ test("Studio run cancellation, races and paginated history across replicas", { s
     if (!pendingRun) await wait(100);
   }
   assert.ok(pendingRun, "first stage should finish and wait for review");
+  assert.equal((await (await a("approvals", null, owner)).json()).studio[0].id, pendingRun.id);
+  assert.deepEqual((await (await a("approvals", null, people.rival)).json()).studio, []);
+  assert.equal((await act(b, pendingRun.id, "approve", people.rival)).status, 409);
   assert.equal(pendingRun.stage, 1);
   assert.ok(hits("FIRST-STAGE-MARK") >= 1);
   assert.equal((await act(b, pendingRun.id, "cancel")).status, 200);
@@ -2197,6 +2230,7 @@ test("Duo Universal Prompt sign-in and Duo Push approvals fail closed", { skip: 
   const person = (await db.query("select id from people limit 1")).rows[0].id;
   const incident = (await db.query("insert into security_incidents(team,group_key,source,title,severity) values('General','g','elastic','Brute force','high') returning id")).rows[0].id;
   const triage = (await db.query("insert into security_triage(incident_id,team,created_by,model,summary,root_cause,recommendation) values($1,'General',$2,'local','s','r','n') returning id", [incident, person])).rows[0].id;
+  assert.equal((await (await call("approvals", null, duoSession)).json()).security[0].id, triage);
   duo.push = "deny";
   const denied = await call("security/triage/" + triage + "/decision", { decision: "approved" }, duoSession);
   assert.equal(denied.status, 403);

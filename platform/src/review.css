@@ -309,3 +309,27 @@ aside .account-text small {
 .agent-detail .tabs button {
   padding: 7px 16px;
 }
+
+.review-center {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 32px);
+}
+.review-center [aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.review-center summary {
+  cursor: pointer;
+  line-height: 1.7;
+}
+.review-center pre {
+  max-height: 36dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 10px;
+}

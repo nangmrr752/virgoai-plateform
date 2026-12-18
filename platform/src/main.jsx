@@ -1,3 +1,4 @@
+import { Approvals } from "./approvals.jsx";
 import { AuditHistory } from "./audit.jsx";
 import Automation from "./automation.jsx";
 import { Graph, graphPrefix } from "./graph.jsx";
@@ -28,6 +29,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
+  ClipboardCheck,
   MessagesSquare,
   CodeXml,
   ShieldCheck,
@@ -74,6 +76,7 @@ const icons = {
   Studio: Workflow,
   Bots: Bot,
   Agents: BrainCircuit,
+  Approvals: ClipboardCheck,
   Knowledge: BookOpen,
   Admin: Settings,
 };
@@ -407,6 +410,7 @@ function Admin({ user, org, reload, fail }) {
             <>
               <div className="stack" hidden={tab !== "People"}>
                 <div className="card people-card">
+                  <small>The reviewer role adds access to view and decide other non-admin users’ MCP requests in the same workspace.</small>
                   <div className="row wrap people-head">
                     <h2>Accounts</h2>
                     <small className="right">
@@ -1981,6 +1985,8 @@ function App() {
           <Overview {...props} api={api} icons={icons} />
         ) : page === "Admin" ? (
           <Admin {...props} />
+        ) : page === "Approvals" ? (
+          <Approvals user={state.user} api={api} />
         ) : page === "Agents" ? (
           <AgentWorkspace {...props} api={api} />
         ) : page === "Security" ? (

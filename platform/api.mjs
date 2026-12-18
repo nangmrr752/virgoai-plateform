@@ -74,7 +74,8 @@ const app = express();
 app.use(httpMetrics);
 if (process.env.TRUST_PROXY === "true") app.set("trust proxy", 1);
 const roles = {
-  member: ["Chat", "Knowledge", "Bots", "Agents"],
+  member: ["Chat", "Knowledge", "Bots", "Agents", "Approvals"],
+  reviewer: [],
   developer: ["Coder", "Studio"],
   analyst: ["Security"],
   builder: ["Studio"],
@@ -489,6 +490,28 @@ const allow = (mod) => (req, res, next) => {
   check(req.user.modules.includes(mod));
   next();
 };
+app.get("/api/approvals", allow("Approvals"), async (req, res) => {
+  const { id, modules, role, team } = req.user;
+  const studio = modules.includes("Studio") ? await rows(
+    `select s.id,s.updated,s.stage,s.trigger_type,a.enabled,r.title,
+            case when s.stage=1 then s.output else s.input end as input
+     from studio_runs s join studio_automations a on a.id=s.automation
+     join resources r on r.id=case when s.stage=1 then a.followup else a.workflow end
+     where s.status='pending' and a.person=$1 order by s.updated`, id,
+  ) : [];
+  const security = role === "admin" ? await rows(
+    `select t.id,t.incident_id,t.summary,t.recommendation,t.created_at,i.title,i.severity
+     from security_triage t join security_incidents i on i.id=t.incident_id
+     where t.status='pending_approval' and t.team=$1 and i.team=$1 order by t.created_at`, team,
+  ) : [];
+  res.json({ studio, security });
+});
+app.get("/api/approvals/history", allow("Approvals"), async (req, res) => {
+  res.json(await rows(
+    "select * from review_history where reviewer=$1 order by decided_at desc limit 50",
+    req.user.id,
+  ));
+});
 app.use("/api/admin", allow("Admin"));
 app.post("/api/admin/runtime", (req, res, next) => {
   if (req.body?.load === true) requireApprovedModel(req.body.model);

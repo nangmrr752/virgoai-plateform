@@ -409,3 +409,27 @@ and blocked IDs fail without fallback. Unloading remains available.
 
 This controls model IDs only. It does not establish that a provider is local,
 restrict network destinations, or cover speech, embeddings or external tools.
+
+### Approval center
+
+Open **Approvals** to review pending requests, expand the details, and approve
+or reject. Refresh to check for new work. Existing confirmation rules, including
+Duo Push when configured, apply to approvals from either screen.
+
+| Request | Who can decide |
+| --- | --- |
+| Agent tool call | Run owner |
+| Agent MCP call | Run owner, same-workspace admin, or same-workspace reviewer for active non-admin owners |
+| Studio stage | Automation owner with Studio access |
+| Security triage | Same-workspace admin. A decision records the review without running remediation. |
+
+Assign the **reviewer** role under **Admin → People**. It gives member access
+plus the MCP review permission, replacing the previous role. Reviewers can see
+requester email, agent name, tool name, reason and arguments for eligible calls.
+Arguments may contain sensitive data. Reviewers do not receive other users'
+original prompts. This policy allows owners to decide their own requests.
+
+**My decisions** shows the latest 50 decisions made by the signed-in user since
+the review history migration, including decisions in the original workspaces.
+Optional notes are stored in PostgreSQL and visible through the application
+only to their author. Keep secrets out of notes. Audit events omit the notes.

@@ -175,11 +175,25 @@ export function installAutomations({
         check(false, "This run is already " + run.status + ".", 409);
       }
     } else if (action === "approve" || action === "reject") {
+      const note = req.body.note ?? "";
+      check(typeof note === "string" && note.length <= 500, "Invalid review note", 400);
+      const pendingRun = await one(
+        "select s.id from studio_runs s join studio_automations a on s.automation=a.id where s.id=$1 and a.person=$2 and s.status='pending'",
+        ...args,
+      );
+      check(pendingRun, "Action unavailable or run already active", 409);
       if (action === "approve") await confirm(req, "Approve Studio run #" + args[0]);
       result = await one(
-        `update studio_runs s set status=$3,updated=now() from studio_automations a where a.id=s.automation and s.id=$1 and a.person=$2 and s.status='pending' and (a.enabled or $3='rejected') returning s.id`,
-        ...args,
-        action === "approve" ? "queued" : "rejected",
+        `with decided as (
+          update studio_runs s set status=$3,updated=now()
+          from studio_automations a join people p on p.id=a.person
+          where a.id=s.automation and s.id=$1 and a.person=$2 and p.role=$5
+            and s.status='pending' and (a.enabled or $3='rejected') returning s.id
+        )
+        insert into review_history(source,request_id,run_id,reviewer,approved,note)
+        select 'Studio',id,id,$2,$3='queued',$4 from decided returning run_id`,
+        ...args, action === "approve" ? "queued" : "rejected", note.trim(),
+        req.user.role,
       );
     } else if (action === "run") {
       result = await one(
@@ -201,7 +215,7 @@ export function installAutomations({
       );
     }
     check(result, "Action unavailable or run already active", 409);
-    await event(req, "Studio", "Automation " + action);
+    await event(req, "Studio", "Automation " + action + (result.run_id ? " #" + result.run_id : ""));
     res.json({ ok: true, token });
   });
 
