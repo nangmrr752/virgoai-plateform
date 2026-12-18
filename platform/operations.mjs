@@ -1,3 +1,4 @@
+import { logReader, canSearch, installSearch } from "./log-search.mjs";
 import { monitoring, recordAlert } from "./monitoring.mjs";
 import { gitlabCI, installGitlab } from "./gitlab-ci.mjs";
 import { containsCredential } from "./governance.mjs";
@@ -278,6 +279,7 @@ export function jenkinsReader(team, env = process.env, request = fetch) {
   };
 }
 export function connectionReader(kind, s) {
+  if (kind === "log_search") return logReader(s, sanitize);
   if (["prometheus", "grafana"].includes(kind)) return monitoring(kind, s);
   if (kind === "gitlab_ci") return gitlabCI(s);
   if (kind === "kubernetes")
@@ -322,7 +324,7 @@ export function installOperations({
   app.get(base + "/connections", async (req, res) => {
     const team = req.user.team;
     const list = await rows(
-      "select kind,name from settings where enabled and kind in ('jenkins','kubernetes','gitlab_ci','prometheus','grafana') and config->>'team'=$1 order by name",
+      "select kind,name from settings where enabled and kind in ('jenkins','kubernetes','gitlab_ci','prometheus','grafana','log_search') and config->>'team'=$1 order by name",
       team,
     );
     const local = team === (process.env.OPS_TEAM || "General");
@@ -330,7 +332,9 @@ export function installOperations({
       list.unshift({ kind: "kubernetes", name: "" });
     if (local && process.env.JENKINS_JOB_URL)
       list.unshift({ kind: "jenkins", name: "" });
-    res.json(list);
+    res.json(
+      list.filter((x) => x.kind !== "log_search" || canSearch(req.user)),
+    );
   });
   async function resolve(req, kind) {
     const team = req.user.team;
@@ -421,6 +425,7 @@ export function installOperations({
       res.json(result);
     },
   );
+  installSearch({ app, base, resolve, check, allow, event, pool, sanitize });
   installGitlab({ app, base, resolve, check, event, confirm, sanitize });
   const buildLogs = (user) =>
     user.role === "admin" || user.grants.includes("BuildLogs");

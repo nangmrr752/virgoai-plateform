@@ -8,6 +8,7 @@
 !api.mjs
 !operations.mjs
 !monitoring.mjs
+!log-search.mjs
 !gitlab-ci.mjs
 !governance.mjs
 !access.mjs

@@ -91,6 +91,12 @@ export const catalog = {
   grafana: connection("Grafana", "List dashboards visible to a read-only service account.", [
     url("endpoint", "Grafana origin", {required:true,https:true,placeholder:"https://grafana.example.org"}),
   ]),
+  log_search: connection("Log Search", "Read recent logs from one index pattern or Loki stream selector. For Basic use a base64-encoded username and password.", [
+    select("provider","Provider",["Elasticsearch","OpenSearch","Loki"],{required:true}),
+    url("endpoint","HTTPS origin",{https:true,required:true}),
+    text("scope","Index pattern or Loki label",{required:true,placeholder:"logs-* or namespace=payments"}),
+    select("auth","Authorization scheme",["Bearer","ApiKey","Basic"],{required:true}),
+  ]),
   inference: {
     section: "AI secrets",
     label: "Inference credentials",
@@ -305,7 +311,7 @@ export const catalog = {
     label: "Elasticsearch / ELK",
     status: "stored",
     many: true,
-    description: "Search logs and ship audit events.",
+    description: "Legacy storage. Configure workspace log search in Infrastructure.",
     fields: [
       url("url", "URL", { required: true }),
       secret("api_key", "API key"),
@@ -595,7 +601,7 @@ export function installSettingsRoutes(
       try {
         connectionReader(kind, { ...config, ...merged });
       } catch {
-        bad("Check the HTTPS origin, namespace, project ID or Jenkins job URL");
+        bad(kind==="log_search"?"Check the HTTPS origin and index pattern or Loki label.":"Check the HTTPS origin, namespace, project ID or Jenkins job URL");
       }
     }
     const conflict = spec.requires?.(config, merged);

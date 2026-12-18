@@ -286,6 +286,7 @@ test(
     assert.equal(ops.team,"General");
     assert.ok(ops.api.rss>0);
     assert.equal((await request("operations/jenkins/console",{number:1},user)).status,403);
+    assert.equal((await request("operations/log-search?connection=app",{minutes:60},user)).status,403);
     assert.equal((await request("operations/logs",{pod:"demo",container:"app",previous:false},user)).status,403);
     const clearRights = {team:"General",revision:1,roles:[],groups:[],independent:[]};
     assert.equal((await configureRights(clearRights)).status, 200);
@@ -2034,6 +2035,16 @@ test("Admin settings encrypt secrets, never return them and send signed tests", 
   assert.equal((await save({...ci,config:{...ci.config,project:"99"},secrets:{token}})).status,400);
   assert.ok(!(await (await a("admin/settings",undefined,owner)).text()).includes("private-write-token"));
   assert.equal((await a("admin/settings/delete",ci,owner)).status,200);
+  const searchCfg={kind:"log_search",name:"Logs",config:{team:"Sales",provider:"Loki",scope:"app=checkout",auth:"Bearer",endpoint:"https://logs.example.org"},secrets:{token}};
+  assert.equal((await save(searchCfg)).status,200);
+  assert.deepEqual(await connections(),[]);
+  const logQuery=(body)=>a("operations/log-search?connection=Logs",body,owner);
+  assert.equal((await logQuery({minutes:15})).status,404);
+  assert.equal((await logQuery({minutes:4000})).status,400);
+  assert.equal((await logQuery({minutes:60,term:"password=abc"})).status,400);
+  assert.equal((await a("operations/log-search/incident?connection=Logs",{end:1,key:"a".repeat(64)},owner)).status,409);
+  assert.equal((await save({...searchCfg,config:{...searchCfg.config,team:"General",scope:"{}"}})).status,400);
+  assert.equal((await a("admin/settings/delete",searchCfg,owner)).status,200);
   for (const kind of ["prometheus","grafana"]) {
     const monitor={kind,name:"metrics",config:{team:"Sales",endpoint:"https://metrics.example.org"},secrets:{token}};
     assert.equal((await save(monitor)).status,200);
@@ -2937,4 +2948,38 @@ test("Prometheus incident identity follows the full label set and alert start ti
   assert.equal(first.key,(await sample({alertname:"Disk",job:"one",severity:"critical"})).key);
   assert.notEqual(first.key,(await sample({alertname:"Disk",job:"two",severity:"critical"})).key);
   assert.notEqual(first.key,(await sample({alertname:"Disk",job:"one",severity:"critical"},"2026-02-02T00:00:00Z")).key);
+});
+
+test("Log search bounds providers, filters metadata and keeps queries literal",async()=>{
+  const {logReader}=await import("./log-search.mjs");
+  const {sanitize}=await import("./operations.mjs");
+  const cfg={provider:"Elasticsearch",endpoint:"https://logs.example.org",auth:"ApiKey",token:"fixture",scope:"logs-*"};
+  for(const scope of ["*","../admin","a,b","logs-*/other","_all"])
+    assert.throws(()=>logReader({...cfg,scope},sanitize));
+  assert.throws(()=>logReader({...cfg,provider:"Loki",scope:'job=api"} |~ ".*'},sanitize));
+  const end=Date.now(), term='server" | json';
+  for(const provider of ["Elasticsearch","OpenSearch","Loki"]){
+    const loki=provider==="Loki";
+    const reader=logReader({...cfg,provider,scope:loki?"namespace=dev":cfg.scope},sanitize,async(url,opts)=>{
+      assert.equal(opts.redirect,"error");
+      assert.equal(opts.headers.authorization,"ApiKey fixture");
+      if(loki){
+        assert.equal(opts.method,"GET");
+        assert.equal(url.searchParams.get("query"),'{namespace="dev"} |= '+JSON.stringify(term));
+        return Response.json({status:"success",data:{resultType:"streams",result:[{stream:{namespace:"dev",token:"hidden",pod:"pod-1"},values:[[end+"000000",JSON.stringify({message:"ERROR token=hidden",trace_id:"abc"})]]}]}});
+      }
+      assert.equal(url.pathname,"/logs-*/_search");
+      const query=JSON.parse(opts.body);
+      assert.equal(query.size,100);
+      assert.equal(query.query.bool.filter[1].match_phrase.message,term);
+      return Response.json({hits:{hits:[{_source:{"@timestamp":end,message:"ERROR token=hidden",pod:"pod-1",trace:{id:"abc"},password:"hidden"}}]}});
+    });
+    const rows=await reader.search({term,minutes:60,end});
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].message,"[redacted]");
+    assert.equal(rows[0].pod,"pod-1");
+    assert.equal(rows[0].trace,"abc");
+    assert.doesNotMatch(JSON.stringify(rows),/hidden/);
+    assert.deepEqual(await reader.search({term,minutes:60,end}),rows);
+  }
 });

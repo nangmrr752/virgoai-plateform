@@ -1,3 +1,4 @@
+import { LogSearch } from "./log-search.jsx";
 import { Monitoring } from "./monitoring.jsx";
 import { GitlabCI } from "./gitlab-ci.jsx";
 import React, { useEffect, useState } from "react";
@@ -330,7 +331,13 @@ function LogReview({ api, pod, model, build, connection }) {
         <FileText />
         <h2>Log analysis</h2>
       </div>
-      {build && (
+      {build?.excerpt && (
+        <small>
+          Centralized logs · Review and remove sensitive information before
+          sending.
+        </small>
+      )}
+      {build && !build.excerpt && (
         <small>
           {build.provider || "Jenkins"} · {build.job} #{build.number} ·{" "}
           {build.text ? "Last 16,000 characters at most" : "Empty console"}
@@ -555,9 +562,26 @@ function Dashboard({ api, org, list, openIncident }) {
             >
               GitLab
             </button>
+            <button
+              aria-pressed={tab === "search"}
+              onClick={() => show("search")}
+            >
+              Log search
+            </button>
             <button aria-pressed={tab === "logs"} onClick={() => show("logs")}>
               Log analysis
             </button>
+          </div>
+          <div hidden={tab !== "search"}>
+            <LogSearch
+              api={api}
+              list={list}
+              openIncident={openIncident}
+              review={(text) => {
+                open(null);
+                setBuild({ excerpt: true, id: Date.now(), text });
+              }}
+            />
           </div>
           {tab === "monitoring" && (
             <Monitoring

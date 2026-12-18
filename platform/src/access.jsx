@@ -10,6 +10,7 @@ const labels = {
   PodLogs: "Read pod logs",
   BuildLogs: "Read Jenkins console logs",
   GitLabLogs: "Read GitLab job logs",
+  LogSearch: "Search centralized logs",
   PipelineRetry: "Retry failed GitLab pipelines with Duo",
   MCPReview: "Review MCP calls",
   StudioReview: "Review Studio runs",

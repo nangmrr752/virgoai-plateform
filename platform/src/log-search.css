@@ -1,0 +1,75 @@
+.log-search {
+  overflow-wrap: anywhere;
+}
+.log-search button {
+  white-space: normal;
+}
+.log-search .ops-controls label:first-child {
+  flex-grow: 3;
+}
+.log-summary,
+.log-hit {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr);
+  gap: 16px;
+  align-items: center;
+}
+.log-search small {
+  display: block;
+}
+.log-summary {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 14px;
+}
+.log-bars {
+  display: flex;
+  align-items: end;
+  gap: 4px;
+  height: 36px;
+  margin-bottom: 4px;
+}
+.log-bars span {
+  background: light-dark(#b25219, #ffb779);
+  border-radius: 3px;
+  flex: 1;
+}
+.log-hit {
+  grid-template-columns: 170px minmax(0, 1fr);
+  align-items: start;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.log-hit b {
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+.log-hit pre {
+  margin: 10px 0;
+}
+.log-search summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (max-width: 800px) {
+  .log-summary,
+  .log-hit {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .log-hit > div:first-child {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .log-search .ops-controls label {
+    flex-basis: 100%;
+  }
+}
+.log-search .log-repeat {
+  display: block;
+  text-align: left;
+  margin-top: 8px;
+  max-width: 100%;
+}

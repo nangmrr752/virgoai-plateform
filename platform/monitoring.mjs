@@ -195,7 +195,6 @@ export function incidentSeverity(value) {
       : "low";
 }
 export async function recordAlert(pool, user, source, alert, clean) {
-  const client = await pool.connect();
   const title = "Prometheus · " + clean(alert.name || "Firing alert");
   const severity = incidentSeverity(alert.severity);
   const message = clean(
@@ -203,29 +202,47 @@ export async function recordAlert(pool, user, source, alert, clean) {
       .filter(Boolean)
       .join(" · "),
   );
-  const key = "prometheus:" + alert.key;
+  return recordEvidence(pool, user, {
+    source: "Prometheus",
+    category: "Monitoring",
+    key: "prometheus:" + alert.key,
+    since: alert.since,
+    severity,
+    title,
+    message,
+    resource: { connection: source, instance: clean(alert.instance) },
+  });
+}
+export async function recordEvidence(
+  pool,
+  user,
+  { source, category, key, since, severity, title, message, resource },
+) {
+  const client = await pool.connect();
   try {
     await client.query("begin");
     const evidence = await client.query(
       `insert into security_events(team,source,fingerprint,occurred_at,severity,category,summary,message,resource)
- values($1,'Prometheus',$2,$3,$4,'Monitoring',$5,$6,$7)
+ values($1,$8,$2,$3,$4,$9,$5,$6,$7)
  on conflict(team,source,fingerprint) do nothing returning id`,
       [
         user.team,
         key,
-        alert.since,
+        since,
         severity,
         title,
         message,
-        { connection: source, instance: clean(alert.instance) },
+        resource,
+        source,
+        category,
       ],
     );
     let incident;
     if (evidence.rowCount) {
       const result = await client.query(
         `insert into security_incidents(team,group_key,source,title,severity,summary,first_seen,occurrence_count,created_by)
- values($1,$2,'Prometheus',$3,$4,$5,$6,1,$7) returning id,status`,
-        [user.team, key, title, severity, message, alert.since, user.id],
+ values($1,$2,$8,$3,$4,$5,$6,1,$7) returning id,status`,
+        [user.team, key, title, severity, message, since, user.id, source],
       );
       incident = result.rows[0];
       const ids = [incident.id, evidence.rows[0].id];
@@ -239,8 +256,8 @@ export async function recordAlert(pool, user, source, alert, clean) {
       );
     } else {
       const result = await client.query(
-        "select i.id,i.status from security_events e join security_incidents i on i.id=e.incident_id and i.team=e.team where e.team=$1 and e.source='Prometheus' and e.fingerprint=$2",
-        [user.team, key],
+        "select i.id,i.status from security_events e join security_incidents i on i.id=e.incident_id and i.team=e.team where e.team=$1 and e.source=$3 and e.fingerprint=$2",
+        [user.team, key, source],
       );
       incident = result.rows[0];
       if (!incident) throw Error("Missing linked incident");
