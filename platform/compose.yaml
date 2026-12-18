@@ -55,6 +55,7 @@ services:
       ORIGIN: ${ORIGIN:-http://localhost:3080}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       MODEL_URL: ${MODEL_URL:-http://host.docker.internal:11434/v1}
+      CHAT_MODEL_ALLOWLIST: ${CHAT_MODEL_ALLOWLIST:-}
       PROJECT_TEAM: ${PROJECT_TEAM:-}
       PROJECT_NAME: ${PROJECT_NAME:-}
       PROJECT_PROVIDER: ${PROJECT_PROVIDER:-}

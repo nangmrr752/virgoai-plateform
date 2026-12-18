@@ -354,6 +354,15 @@ function Admin({ user, org, reload, fail }) {
                 Discover models
               </button>
             </div>
+            {data?.approvedModels?.length ? (
+              <p>
+                <strong>Approved chat models</strong> · {data.approvedModels.join(", ")}
+                <br />
+                Deployment policy blocks other model IDs, including existing routes.
+              </p>
+            ) : data ? (
+              <small>No deployment allowlist configured. Set CHAT_MODEL_ALLOWLIST to restrict model IDs.</small>
+            ) : null}
             <datalist id="models">
               {models.map((m) => (
                 <option key={m}>{m}</option>

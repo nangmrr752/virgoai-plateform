@@ -393,3 +393,19 @@ Migration 0010 stores schedules and runs in PostgreSQL. Workers recheck the
 owner's role and workflow revision and apply normal inference and usage limits.
 Runs interrupted for five minutes are marked failed. Check failed runs before
 manually retrying. Run inputs and outputs are private data included in backups.
+
+### Restrict chat model IDs
+
+Set `CHAT_MODEL_ALLOWLIST` in the deployment environment to a comma-separated
+list of exact, case-sensitive IDs, for example `local-chat,local-coder`.
+Check existing routes and agent definitions before enabling it. Recreate the
+app container and review **Admin → Models** to confirm the effective list.
+Unset or empty keeps all IDs available under the existing application permissions.
+
+The list filters discovery during setup and in Admin, validates route changes,
+blocks unapproved runtime loads, and checks every request to the shared
+chat-completions endpoint before sending data. Existing routes are preserved
+and blocked IDs fail without fallback. Unloading remains available.
+
+This controls model IDs only. It does not establish that a provider is local,
+restrict network destinations, or cover speech, embeddings or external tools.

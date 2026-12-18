@@ -273,6 +273,17 @@ app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
 const duo = createDuo({ read: (...a) => settingsStore.read(...a) });
 const mfa = installMfa({ app, rows, one, check, event, session, consumeLoginAttempt, duo });
 app.use("/api", mfa.gate);
+// Deployment policy is independent of administrator-editable model routes.
+const approvedModels = new Set(
+  (process.env.CHAT_MODEL_ALLOWLIST || "").split(",").map(id => id.trim()).filter(Boolean),
+);
+if (process.env.CHAT_MODEL_ALLOWLIST && !approvedModels.size)
+  throw Error("CHAT_MODEL_ALLOWLIST must contain at least one model ID");
+const permittedModel = id => !approvedModels.size || approvedModels.has(id);
+function requireApprovedModel(id) {
+  check(permittedModel(id), "Model blocked by deployment policy", 403);
+}
+
 app.get("/api/state", async (req, res) => {
   const org = await one("select name,models from org");
   res.json({
@@ -355,7 +366,8 @@ app.post("/api/setup/models", async (req, res) => {
         (Array.isArray(data?.data) ? data.data : [])
           .map((m) => m?.id)
           .filter((id) => typeof id === "string" && id.trim())
-          .map((id) => id.trim().slice(0, 120)),
+          .map((id) => id.trim().slice(0, 120))
+          .filter(permittedModel),
       ),
     ].slice(0, 50);
     res.json({ ok: true, models });
@@ -382,6 +394,7 @@ app.post("/api/signin", async (req, res) => {
   );
   if (b.setup) {
     check(b.key === SETUP_KEY, "Invalid installation key");
+    requireApprovedModel(field(b.model));
     const hash = await password(b.password);
     user = await one(
       "with created as (insert into org values(1,$1,jsonb_build_object('Chat',$2::text)) on conflict do nothing returning id) insert into people(email,hash,role) select $3,$4,'admin' from created returning id",
@@ -477,6 +490,10 @@ const allow = (mod) => (req, res, next) => {
   next();
 };
 app.use("/api/admin", allow("Admin"));
+app.post("/api/admin/runtime", (req, res, next) => {
+  if (req.body?.load === true) requireApprovedModel(req.body.model);
+  next();
+});
 integrations(app, allow, event);
 const settingsStore = installSettingsRoutes(app, { rows, one, event, check });
 installWorkspace({
@@ -558,6 +575,7 @@ installSecurityRoutes({
 app.get("/api/admin", async (req, res) =>
   res.json({
     people: await rows("select id,email,role,team,totp_enabled_at is not null mfa from people order by id"),
+    approvedModels: [...approvedModels],
     roles: Object.keys(roles),
     teams: (await rows("select name from teams order by name")).map(
       (t) => t.name,
@@ -769,6 +787,7 @@ app.post("/api/voice/speech", allow("Chat"), async (req, res) => {
   res.type("audio/mpeg").send(bytes);
 });
 async function upstream(path, data, signal, base = MODEL_URL, key = MODEL_KEY) {
+  if (path === "/chat/completions") requireApprovedModel(data?.model);
   const response = await fetch(base.replace(/\/$/, "") + path, {
     method: data ? "POST" : "GET",
     redirect: "error",
@@ -798,7 +817,7 @@ app.get("/api/admin/models", async (req, res) =>
       await (
         await upstream("/models", undefined, AbortSignal.timeout(7000))
       ).json()
-    ).data.map((m) => m.id),
+    ).data.map((m) => m.id).filter(permittedModel),
   ),
 );
 app.post("/api/admin/models", async (req, res) => {
@@ -815,6 +834,7 @@ app.post("/api/admin/models", async (req, res) => {
   };
   for (const key of ["Coder", "Security", "Studio", "Bots"])
     if (req.body[key]) models[key] = field(req.body[key]);
+  Object.values(models).flat().forEach(requireApprovedModel);
   await rows("update org set models=$1", models);
   await event(req, "Admin", "Updated model routes");
   res.json({ ok: true });

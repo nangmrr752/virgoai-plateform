@@ -33,7 +33,7 @@ test(
       if (req.url === "/api/generate") return res.end("{}");
       if (req.url === "/metrics")
         return res.end('DCGM_FI_DEV_GPU_UTIL{gpu="0"} 34');
-      if (req.method === "GET") return res.end('{"data":[{"id":"local"}]}');
+      if (req.method === "GET") return res.end('{"data":[{"id":"local"},{"id":"blocked"}]}');
       let body = "";
       for await (const c of req) body += c;
       if (req.url.endsWith("/transcriptions"))
@@ -155,6 +155,7 @@ test(
         ...process.env,
         PORT: "32859",
         ORIGIN: origin,
+        CHAT_MODEL_ALLOWLIST: " local,other ",
         MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
         MODEL_KEY: "",
         MODEL_USAGE_STREAM: "true",
@@ -219,6 +220,15 @@ test(
       await (await request("admin/models", null, admin)).json(),
       ["local"],
     );
+    for (const [route, body] of [
+      ["models", { Chat: "blocked" }],
+      ["models", { Chat: "local", Coder: "blocked" }],
+      ["models", { Chat: "local", choices: "other,blocked" }],
+      ["probe", { model: "blocked" }],
+      ["runtime", { model: "blocked", load: true }],
+    ]) {
+      assert.equal((await request("admin/" + route, body, admin)).status, 403);
+    }
     const member = {
       email: "user@example.org",
       password: randomUUID(),
