@@ -1,3 +1,4 @@
+import { Operations } from "./operations.jsx";
 import { Governance } from "./governance.jsx";
 import { Sessions } from "./sessions.jsx";
 import { Access } from "./access.jsx";
@@ -32,6 +33,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
+  Server,
   ClipboardCheck,
   MessagesSquare,
   CodeXml,
@@ -73,6 +75,7 @@ import "./review.css";
 import "./calm.css";
 const icons = {
   Overview: LayoutDashboard,
+  Operations: Server,
   Chat: MessagesSquare,
   Coder: CodeXml,
   Security: ShieldCheck,
@@ -1996,6 +1999,8 @@ function App() {
           <Overview {...props} api={api} icons={icons} />
         ) : page === "Admin" ? (
           <Admin {...props} />
+        ) : page === "Operations" ? (
+          <Operations api={api} org={state.org} />
         ) : page === "Approvals" ? (
           <Approvals user={state.user} api={api} />
         ) : page === "Agents" ? (

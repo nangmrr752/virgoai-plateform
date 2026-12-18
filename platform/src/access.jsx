@@ -6,6 +6,8 @@ const labels = {
   Coder: "Coder",
   Studio: "Studio",
   Security: "Security",
+  Operations: "Operations",
+  PodLogs: "Read pod logs",
   MCPReview: "Review MCP calls",
   StudioReview: "Review Studio runs",
 };
@@ -263,7 +265,7 @@ export function Access({ api, teams, user, reload }) {
                 )}
                 {role && (
                   <small>
-                    Require MFA applies to password accounts and needs
+                    Read pod logs also needs Operations access. Require MFA applies to password accounts and needs
                     SETTINGS_KEY. Studio includes building agents and publishing
                     knowledge. MCP reviewers can see tool arguments. Studio
                     reviewers also need Studio access and can see pending inputs

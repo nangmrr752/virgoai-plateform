@@ -541,3 +541,38 @@ or disabled keys use the deployment defaults. The endpoints themselves
 remain deployment-controlled. Protect the settings key separately from
 database backups. Test credentials against the intended endpoints before
 rolling out a policy.
+
+## IT operations
+
+Open **Operations** and use Refresh for a new snapshot. Platform health and pasted log analysis work without Kubernetes. Admins have access. For a custom role grant Operations and add PodLogs only for people allowed to fetch container logs.
+
+To connect one workspace to one namespace, configure the following server environment variables and recreate the app container.
+
+| Setting | Value |
+| --- | --- |
+| OPS_TEAM | Exact workspace name, default General |
+| OPS_KUBE_URL | HTTPS API origin such as https://cluster.example.org:6443 |
+| OPS_NAMESPACE | Namespace to read |
+| OPS_KUBE_TOKEN | Bearer token for a dedicated service account, supplied privately |
+
+For a private issuer, mount the CA bundle read-only and set NODE_EXTRA_CA_CERTS to its container path. Rotate the token before expiry and recreate the app with the new value. Keep credentials out of version control.
+
+Bind a namespaced Role to that service account with only the required rules. Omit the last rule to disable log access at the cluster.
+
+```yaml
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+```
+
+CPU and memory depend on the [resource metrics API](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/). Missing readings appear as dashes. Virgo requests up to 100 lines from the [current or previous container](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/) and keeps up to 16,000 characters for review. Remove sensitive information manually because automatic filtering can miss secrets. Only Analyze with AI sends the excerpt to the configured model. Model provider retention policies apply. The analyst cannot run tools or change workloads.

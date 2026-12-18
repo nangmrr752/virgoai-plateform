@@ -156,6 +156,7 @@ test(
       env: {
         ...process.env,
         PORT: "32859",
+        OPS_KUBE_URL: "",
         SETTINGS_KEY: "ef".repeat(32),
         ORIGIN: origin,
         CHAT_MODEL_ALLOWLIST: " local,other ",
@@ -241,6 +242,8 @@ test(
     const user = await session(member);
     const userState = await (await request("state", null, user)).json();
     assert.ok(userState.user.modules.includes("Agents"));
+    assert.equal((await request("operations", null, user)).status,403);
+    assert.equal((await request("operations/analyze", {text:"test"}, user)).status,403);
     const listSessions = async (cookie,scope="account") => (await request(scope+"/sessions",null,cookie)).json();
     const [own] = await listSessions(user);
     assert.ok(own.current && own.id && own.started && own.method==="password");
@@ -262,7 +265,7 @@ test(
       team: "General", revision: 0, independent: [],
       roles: [
         { name: "Coding", permissions: ["Coder"], members: [userState.user.id] },
-        { name: "Operations", permissions: ["Security","Studio"], members: [] },
+        { name: "Operations", permissions: ["Security","Studio","Operations"], members: [] },
       ],
       groups: [{ name: "On call", roles: ["Operations"], members: [userState.user.id] }],
     };
@@ -278,6 +281,11 @@ test(
     assert.equal((await request("admin", null, user)).status, 403);
     assert.equal((await request("security/dashboard", null, user)).status, 200);
     assert.equal((await request("studio/sources", null, user)).status, 200);
+    const ops = await (await request("operations",null,user)).json();
+    assert.equal(ops.cluster,null);
+    assert.equal(ops.team,"General");
+    assert.ok(ops.api.rss>0);
+    assert.equal((await request("operations/logs",{pod:"demo",container:"app",previous:false},user)).status,403);
     const clearRights = {team:"General",revision:1,roles:[],groups:[],independent:[]};
     assert.equal((await configureRights(clearRights)).status, 200);
     assert.equal((await request("studio/sources", null, user)).status, 403);
@@ -935,6 +943,10 @@ test(
       (await request("project/open", { path: "app.js" }, foreign)).status,
       403,
     );
+    assert.equal((await request("operations",null,user)).status,403);
+    assert.equal((await request("operations/logs",{pod:"../other",container:"demo",previous:false},admin)).status,400);
+    assert.equal((await request("operations/analyze",{text:"Failed to start"},admin)).status,200);
+    assert.ok((await (await request("admin/usage",null,admin)).json()).byModel.some(row=>row.module==="Operations"));
     const policy = {
       team: "General", revision: 0, models: ["local"], local_only: true,
       screen_credentials: true, prices: [{ model: "local", input: 1, output: 2 }],
@@ -2702,4 +2714,45 @@ test("Inference policy recognizes private endpoints and screens text without exp
   const rules=governance({app:{get(){},post(){}},one:async()=>({local_only:true}),event:async()=>{},check:assert.ok});
   for(const path of ["/chat/completions","/embeddings","/audio/speech"])
     await assert.rejects(rules.enforce({team:"Restricted"},path,{},"https://example.org/v1"),/local inference/);
+});
+
+test("Operations limits Kubernetes reads to a fixed workspace, namespace and bounded log tail", async () => {
+  const {clusterReader,sanitize}=await import("./operations.mjs");
+  const env={OPS_TEAM:"IT",OPS_NAMESPACE:"checkout",OPS_KUBE_URL:"https://cluster.example.org",OPS_KUBE_TOKEN:"fixture-token"};
+  const seen=[];
+  const fixture=async(url,opts)=>{
+    seen.push(url);
+    assert.equal(url.origin,env.OPS_KUBE_URL);
+    assert.match(url.pathname,/\/namespaces\/checkout\//);
+    assert.equal(opts.method,"GET");
+    assert.equal(opts.redirect,"error");
+    assert.equal(opts.headers.authorization,"Bearer fixture-token");
+    if(url.pathname.endsWith("/log"))return new Response("ERROR timeout\nAuthorization: Bearer example-credential\npassword=hidden");
+    const metadata={name:"api-2",namespace:"checkout"};
+    if(url.pathname.includes("metrics.k8s.io"))return Response.json({items:[{metadata,containers:[{usage:{cpu:"75000000n",memory:"65536Ki"}}]}]});
+    if(url.pathname.endsWith("/deployments"))return new Response(null,{status:403});
+    return Response.json({metadata:{continue:"next"},items:[
+      {metadata,spec:{containers:[{name:"api",env:[{name:"PASSWORD",value:"never-return-this"}]}]},status:{phase:"Running",containerStatuses:[{ready:false,restartCount:2,state:{waiting:{reason:"CrashLoopBackOff"}}}]}},
+      {metadata:{name:"hidden",namespace:"other"}}
+    ]});
+  };
+  assert.equal(clusterReader("Sales",env,fixture),null);
+  assert.throws(()=>clusterReader("IT",{...env,OPS_KUBE_URL:"http://cluster.example.org"},fixture));
+  const reader=clusterReader("IT",env,fixture);
+  const snap=await reader.snapshot();
+  assert.equal(snap.partial,true);
+  assert.equal(snap.deployments,null);
+  assert.equal(snap.pods.length,1);
+  assert.equal(snap.pods[0].cpu,75);
+  assert.equal(snap.pods[0].memory,64);
+  assert.equal(snap.pods[0].phase,"CrashLoopBackOff");
+  assert.equal(snap.pods[0].restarts,2);
+  assert.doesNotMatch(JSON.stringify(snap),/never-return-this|fixture-token/);
+  for(const name of ["..","test/other","%2f","one?two","a..b"])
+    await assert.rejects(reader.logs(name,"app",false));
+  assert.equal(seen.length,3);
+  assert.equal(await reader.logs("api-2","api",true),"ERROR timeout\n[redacted]\n[redacted]");
+  assert.equal(seen[3].searchParams.get("tailLines"),"100");
+  assert.equal(seen[3].searchParams.get("previous"),"true");
+  assert.doesNotMatch(sanitize("-----BEGIN PRIVATE KEY-----\nhidden\n-----END PRIVATE KEY-----"),/hidden/);
 });

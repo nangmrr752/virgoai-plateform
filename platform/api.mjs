@@ -1,3 +1,4 @@
+import { installOperations } from "./operations.mjs";
 import { governance } from "./governance.mjs";
 import { installAccess } from "./access.mjs";
 import { installWorkspace } from "./workspace.mjs";
@@ -81,13 +82,13 @@ const roles = {
   developer: ["Coder", "Studio"],
   analyst: ["Security"],
   builder: ["Studio"],
-  admin: ["Coder", "Studio", "Security", "Admin"],
+  admin: ["Coder", "Studio", "Security", "Operations", "Admin"],
   disabled: [],
 };
 function access(role, grants = []) {
   return role === "disabled"
     ? []
-    : [...new Set([...roles.member, ...roles[role], ...grants.filter(p => ["Coder","Studio","Security"].includes(p))])];
+    : [...new Set([...roles.member, ...roles[role], ...grants.filter(p => ["Coder","Studio","Security","Operations"].includes(p))])];
 }
 const random = () => randomBytes(32).toString("hex");
 const digest = (s) => createHash("sha256").update(s).digest("hex");
@@ -583,6 +584,7 @@ const agentQueue = installAgentRoutes({
     return user;
   },
 });
+installOperations({ app, one, rows, allow, event, check, field, upstream, reserveUsage, releaseUsage, estimateTokens, maxResponseTokens: MAX_RESPONSE_TOKENS });
 installSecurityRoutes({
   app,
   confirm: (req, summary) => duo.confirm(req.user, summary),

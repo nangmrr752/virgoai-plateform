@@ -1,0 +1,122 @@
+.ops {
+  width: min(100%, 1160px);
+  margin: 0 auto;
+  padding: clamp(14px, 2.5vw, 30px);
+}
+.ops [hidden] {
+  display: none;
+}
+.ops button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.ops-metrics,
+.ops-workload {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.ops-metric small,
+.ops-summary,
+.ops-summary span,
+.ops-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ops-metric strong {
+  display: block;
+  font-size: 1.6rem;
+  margin-top: 8px;
+}
+.ops-summary,
+.ops-controls {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 14px;
+}
+.ops-summary span {
+  font-size: 0.9rem;
+}
+.ops-controls {
+  align-items: end;
+}
+.ops-controls input,
+.ops-controls label {
+  flex: 1 1 145px;
+}
+.ops-workload {
+  grid-template-columns: minmax(180px, 2.3fr) repeat(4, minmax(64px, 1fr)) auto;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+.ops-workload small {
+  display: block;
+  text-transform: capitalize;
+}
+.ops-good {
+  color: light-dark(#126a53, #6ee7bd);
+}
+.ops-warn {
+  color: light-dark(#a1451b, #ffc397);
+}
+.ops pre,
+.ops textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    14px/1.6 ui-monospace,
+    monospace;
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 14px;
+}
+.ops textarea {
+  width: 100%;
+  resize: vertical;
+}
+@media (max-width: 1050px) {
+  .ops-metrics {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .ops-workload {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  .ops-workload > div:first-child,
+  .ops-workload button {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 540px) {
+  .ops .ops-metric {
+    padding: 12px;
+  }
+  .ops-metric small {
+    min-height: 40px;
+  }
+  .ops-metric strong {
+    font-size: 1.25rem;
+  }
+  .ops-summary {
+    align-items: start;
+    flex-direction: column;
+  }
+  .ops-workload {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ops-controls > * {
+    width: 100%;
+  }
+  .ops-controls .row button {
+    flex: 1;
+  }
+  .ops textarea {
+    font-size: 16px;
+  }
+}
