@@ -617,7 +617,8 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
                           {(triage.evidence || []).join(", ") ||
                             "No event IDs cited"}
                         </small>
-                        {isAdmin && triage.status === "pending_approval" && (
+                        {triage.independent && triage.status === "pending_approval" && <small>Waiting for another administrator.</small>}
+                        {isAdmin && !triage.independent && triage.status === "pending_approval" && (
                           <div className="row wrap">
                             <button
                               className="primary"

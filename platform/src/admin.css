@@ -319,3 +319,46 @@ a.button svg,
     gap: 4px;
   }
 }
+
+.access-editor fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.access-editor article {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.access-editor form input {
+  flex: 1 1 150px;
+}
+.access-editor summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.access-editor .grant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr));
+  gap: 6px;
+}
+.access-editor .grant {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--bg);
+}
+.access-editor .grant:has(:checked) {
+  background: var(--soft);
+}
+.access-editor .grant input {
+  margin: 0;
+  padding: 0;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+}

@@ -1,3 +1,4 @@
+import { installAccess } from "./access.mjs";
 import { installWorkspace } from "./workspace.mjs";
 import {installAutomations,installWebhook} from "./automations.mjs";
 import { prefix, parseGraph, executeGraph, sourceNames } from "./workflow.mjs";
@@ -82,10 +83,10 @@ const roles = {
   admin: ["Coder", "Studio", "Security", "Admin"],
   disabled: [],
 };
-function access(role) {
+function access(role, grants = []) {
   return role === "disabled"
     ? []
-    : [...new Set([...roles.member, ...roles[role]])];
+    : [...new Set([...roles.member, ...roles[role], ...grants.filter(p => ["Coder","Studio","Security"].includes(p))])];
 }
 const random = () => randomBytes(32).toString("hex");
 const digest = (s) => createHash("sha256").update(s).digest("hex");
@@ -259,11 +260,11 @@ app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
     req.headers.cookie?.match(/(?:^|; )virgo=([a-f0-9]{64})/)?.[1] || "",
   );
   req.user = await one(
-    "select id,email,role,team,hash is not null local,totp_enabled_at is not null mfa_on from people join sessions on person=id where token=$1 and expires>now() and role!='disabled'",
+    "select id,email,role,team,access_grants(team,id) grants,hash is not null local,totp_enabled_at is not null mfa_on from people join sessions on person=id where token=$1 and expires>now() and role!='disabled'",
     req.token,
   );
   if (req.user) {
-    req.user.modules = access(req.user.role);
+    req.user.modules = access(req.user.role, req.user.grants);
     req.user.project = project(req.user);
     req.user.feeds =
       req.user.team === "General" ? available(req.user.modules) : [];
@@ -493,16 +494,18 @@ const allow = (mod) => (req, res, next) => {
 app.get("/api/approvals", allow("Approvals"), async (req, res) => {
   const { id, modules, role, team } = req.user;
   const studio = modules.includes("Studio") ? await rows(
-    `select s.id,s.updated,s.stage,s.trigger_type,a.enabled,r.title,
+    `select s.id,s.updated,s.stage,s.trigger_type,a.enabled,r.title,p.email owner,
             case when s.stage=1 then s.output else s.input end as input
      from studio_runs s join studio_automations a on a.id=s.automation
-     join resources r on r.id=case when s.stage=1 then a.followup else a.workflow end
-     where s.status='pending' and a.person=$1 order by s.updated`, id,
+     join people p on p.id=a.person join resources r on r.id=case when s.stage=1 then a.followup else a.workflow end
+     where s.status='pending' and studio_decider($1,a.person) order by s.updated`, id,
   ) : [];
   const security = role === "admin" ? await rows(
     `select t.id,t.incident_id,t.summary,t.recommendation,t.created_at,i.title,i.severity
      from security_triage t join security_incidents i on i.id=t.incident_id
-     where t.status='pending_approval' and t.team=$1 and i.team=$1 order by t.created_at`, team,
+     where t.status='pending_approval' and t.team=$1 and i.team=$1
+       and (t.created_by<>$2 or not independent_review(t.team,'Security'))
+     order by t.created_at`, team, id,
   ) : [];
   res.json({ studio, security });
 });
@@ -513,6 +516,7 @@ app.get("/api/approvals/history", allow("Approvals"), async (req, res) => {
   ));
 });
 app.use("/api/admin", allow("Admin"));
+installAccess(app, { one, rows, check, field });
 app.post("/api/admin/runtime", (req, res, next) => {
   if (req.body?.load === true) requireApprovedModel(req.body.model);
   next();
@@ -566,11 +570,11 @@ const agentQueue = installAgentRoutes({
   repository,
   loadUser: async (id) => {
     const user = await one(
-      "select id,email,role,team from people where id=$1 and role!='disabled'",
+      "select id,email,role,team,access_grants(team,id) grants from people where id=$1 and role!='disabled'",
       id,
     );
     if (user) {
-      user.modules = access(user.role);
+      user.modules = access(user.role, user.grants);
       user.project = project(user);
       user.feeds = user.team === "General" ? available(user.modules) : [];
     }

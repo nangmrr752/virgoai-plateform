@@ -768,6 +768,7 @@ export function AgentWorkspace({ user, org, fail, api }) {
 }
 
 function ApprovalCard({ approval, decide }) {
+  if (approval.independent) return <p role="status">Waiting for another reviewer.</p>;
   return (
     <div
       className="agent-approval"

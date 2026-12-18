@@ -386,9 +386,10 @@ export default function Automation({ api, items, fail }) {
           )}
           {(r.status === "pending" || r.status === "queued") && (
             <div className="row wrap">
+              {r.status === "pending" && detail?.id === r.id && detail.independent && <small>Waiting for another reviewer.</small>}
               {r.status === "pending" &&
                 detail?.id === r.id &&
-                detail.status === "pending" && (
+                detail.status === "pending" && !detail.independent && (
                   <>
                     <button
                       disabled={busy}

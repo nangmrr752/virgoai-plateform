@@ -1,3 +1,4 @@
+import { Access } from "./access.jsx";
 import { Approvals } from "./approvals.jsx";
 import { AuditHistory } from "./audit.jsx";
 import Automation from "./automation.jsx";
@@ -322,6 +323,9 @@ function Admin({ user, org, reload, fail }) {
         />
         <div className="admin-main stack">
           <h2 className="admin-title">{tab}</h2>
+          {tab === "Roles & groups" && data && (
+            <Access api={api} teams={data.teams} user={user} reload={reload} />
+          )}
           {settingsSections.includes(tab) && (
             <SettingsSection key={tab} section={tab} api={api} fail={fail} />
           )}

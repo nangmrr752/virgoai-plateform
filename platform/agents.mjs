@@ -821,8 +821,8 @@ export function installAgentRoutes({
     const run = await one("select * from agent_runs where id=$1 and person=$2", id, user.id);
     if (run?.status === "waiting_approval")
       run.approval = await one(
-        "select id,tool,arguments,reason,expires_at from agent_approvals where run_id=$1 and status='pending' order by id limit 1",
-        id,
+        "select id,tool,arguments,reason,expires_at,tool like 'mcp.%' and independent_review($2,'MCP') as independent from agent_approvals where run_id=$1 and status='pending' order by id limit 1",
+        id, user.team,
       );
     return run;
   };
@@ -903,7 +903,9 @@ export function installAgentRoutes({
      join people actor on actor.id=$1 and actor.team=r.team and actor.role!='disabled'
     where a.status='pending' and a.expires_at > now() and r.status='waiting_approval'
       and (r.person=actor.id or (a.tool like 'mcp.%' and
-        (actor.role='admin' or (actor.role='reviewer' and p.role not in ('admin','disabled')))))`;
+        (actor.role='admin' or ((actor.role='reviewer' or access_grants(actor.team,actor.id) ? 'MCPReview')
+          and p.role not in ('admin','disabled')))))
+      and not (r.person=actor.id and a.tool like 'mcp.%' and independent_review(r.team,'MCP'))`;
 
   app.get("/api/agents/approvals", async (req, res) => {
     const found = await rows(decidable + " order by a.expires_at", req.user.id);

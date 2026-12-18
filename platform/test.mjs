@@ -194,7 +194,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -238,6 +238,30 @@ test(
     const user = await session(member);
     const userState = await (await request("state", null, user)).json();
     assert.ok(userState.user.modules.includes("Agents"));
+    const rights = {
+      team: "General", revision: 0, independent: [],
+      roles: [
+        { name: "Coding", permissions: ["Coder"], members: [userState.user.id] },
+        { name: "Operations", permissions: ["Security","Studio"], members: [] },
+      ],
+      groups: [{ name: "On call", roles: ["Operations"], members: [userState.user.id] }],
+    };
+    const configureRights = body => request("admin/access", body, admin);
+    assert.equal((await request("admin/access", rights, user)).status, 403);
+    assert.equal((await request("admin/access", null, user)).status, 403);
+    assert.equal((await configureRights({ ...rights, roles: [{name:"Root",permissions:["Admin"],members:[]}]})).status, 400);
+    assert.equal((await configureRights({ ...rights, independent:["Security"] })).status, 409);
+    assert.equal((await configureRights(rights)).status, 200);
+    assert.equal((await configureRights(rights)).status, 409);
+    const granted = (await (await request("state", null, user)).json()).user;
+    for (const mod of ["Coder","Studio","Security"]) assert.ok(granted.modules.includes(mod));
+    assert.equal((await request("admin", null, user)).status, 403);
+    assert.equal((await request("security/dashboard", null, user)).status, 200);
+    assert.equal((await request("studio/sources", null, user)).status, 200);
+    const clearRights = {team:"General",revision:1,roles:[],groups:[],independent:[]};
+    assert.equal((await configureRights(clearRights)).status, 200);
+    assert.equal((await request("studio/sources", null, user)).status, 403);
+    assert.equal((await request("chat/Coder", null, user)).status, 403);
     const availableSkills = await (await request("agents/skills", null, user)).json();
     assert.ok(availableSkills.some((skill) => skill.name === "memory.remember"));
     assert.equal(
@@ -416,7 +440,13 @@ test(
       (await request("security/triage/" + triage.id + "/decision", { decision: "approved" }, user)).status,
       403,
     );
-    const approval = await request("security/triage/" + triage.id + "/decision", { decision: "approved" }, admin);
+    const deputy = {email:"deputy@example.org",password:randomUUID(),role:"admin"};
+    assert.equal((await request("admin/user", deputy, admin)).status, 200);
+    const secondAdmin = await session(deputy);
+    assert.equal((await configureRights({...clearRights,revision:2,independent:["Security"]})).status, 200);
+    assert.deepEqual((await (await request("approvals", null, admin)).json()).security, []);
+    assert.equal((await request("security/triage/" + triage.id + "/decision", {decision:"approved"},admin)).status,403);
+    const approval = await request("security/triage/" + triage.id + "/decision", { decision: "approved" }, secondAdmin);
     assert.equal(approval.status, 200);
     const approvalResult = await approval.json();
     assert.equal(approvalResult.execution, "not_executed");
@@ -1420,6 +1450,15 @@ test(
     const worker = await newPerson("worker@example.org", "member");
     await request("admin/team", { name: "Remote" }, admin);
     const remote = await newPerson("remote@example.org", "reviewer", "Remote");
+    await newPerson("second@example.org", "admin");
+    const custom = await newPerson("custom@example.org","member");
+    const accountId = async cookie => (await (await request("state",null,cookie)).json()).user.id;
+    const grantReview = id => request("admin/access", {
+      team:"General", revision:0, groups:[], independent:["MCP"],
+      roles:[{name:"Review",members:[id],permissions:["MCPReview"]}],
+    },admin);
+    assert.equal((await grantReview(await accountId(remote))).status,400);
+    assert.equal((await grantReview(await accountId(custom))).status,200);
     const shared = await (await request("agents", agentBody(["mcp.tickets.search_tickets"], {
       name: "Shared helper", audience: "all", require_approval: true,
     }), admin)).json();
@@ -1428,6 +1467,9 @@ test(
     assert.equal(ticket.requested_by, "worker@example.org");
     assert.equal(ticket.prompt, undefined);
     const path = "agents/approvals/" + ticket.id;
+    assert.deepEqual(await (await request("agents/approvals",null,worker)).json(),[]);
+    assert.equal((await request(path,{decision:"approve"},worker)).status,404);
+    assert.equal((await (await request("agents/approvals",null,custom)).json())[0].id,ticket.id);
     assert.deepEqual(await (await request("agents/approvals", null, remote)).json(), []);
     assert.equal((await request(path, { decision: "approve" }, remote)).status, 404);
     assert.equal((await request(path, { decision: "deny", note: "Needs context" }, reviewer)).status, 200);
@@ -1722,6 +1764,18 @@ test("Studio run cancellation, races and paginated history across replicas", { s
   await settle();
   assert.equal((await runOf(pendingRun.id)).status, "cancelled");
   assert.equal(hits("SECOND-STAGE-MARK"), 0);
+
+  const deputy = {email:"delegate@example.org",role:"admin",password:randomUUID()};
+  assert.equal((await a("admin/user",deputy,owner)).status,200);
+  const peer = await session(deputy);
+  const policy = {team:"General",revision:0,roles:[],groups:[],independent:["Studio"]};
+  assert.equal((await a("admin/access",policy,owner)).status,200);
+  const gate = (await db.query("insert into studio_runs(automation,trigger_type,input,status) values($1,'manual','review','pending') returning id",[auto])).rows[0].id;
+  assert.equal((await act(a,gate,"approve")).status,409);
+  assert.equal((await act(b,gate,"approve",people.rival)).status,409);
+  assert.equal((await (await a("approvals",null,peer)).json()).studio[0].id,gate);
+  assert.equal((await act(b,gate,"reject",peer)).status,200);
+  assert.equal((await a("admin/access",{...policy,revision:1,independent:[]},owner)).status,200);
 
   // 3. Concurrent decisions on two replicas: exactly one transition wins.
   for (let i = 0; i < 6; i++) {

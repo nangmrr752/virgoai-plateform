@@ -332,7 +332,7 @@ default input and optionally a second saved workflow. The second workflow
 receives the first answer as its input (up to 32,000 characters). With
 approval enabled, open a pending run to review its input and approve or
 reject it. For two stages the checkpoint occurs between them. Approval
-belongs to the workflow owner. It does not require a separate reviewer.
+belongs to the workflow owner unless independent Studio review is enabled.
 
 Choose manual, hourly, six-hour, daily or weekly runs. The first scheduled
 run occurs one interval after configuration. One run per automation can
@@ -416,7 +416,7 @@ Open **Approvals** to review pending requests, expand the details, and approve
 or reject. Refresh to check for new work. Existing confirmation rules, including
 Duo Push when configured, apply to approvals from either screen.
 
-| Request | Who can decide |
+| Request | Default decision access |
 | --- | --- |
 | Agent tool call | Run owner |
 | Agent MCP call | Run owner, same-workspace admin, or same-workspace reviewer for active non-admin owners |
@@ -427,9 +427,41 @@ Assign the **reviewer** role under **Admin → People**. It gives member access
 plus the MCP review permission, replacing the previous role. Reviewers can see
 requester email, agent name, tool name, reason and arguments for eligible calls.
 Arguments may contain sensitive data. Reviewers do not receive other users'
-original prompts. This policy allows owners to decide their own requests.
+original prompts. By default owners can decide their own requests.
 
 **My decisions** shows the latest 50 decisions made by the signed-in user since
 the review history migration, including decisions in the original workspaces.
 Optional notes are stored in PostgreSQL and visible through the application
 only to their author. Keep secrets out of notes. Audit events omit the notes.
+
+### Workspace permissions and independent review
+
+In **Admin → Roles & groups**, select a workspace, add custom roles, and
+check the permissions each role should grant. Expand **Direct assignments**
+to select users. Alternatively, create a group, check its roles and expand
+**Group members**. Review the access preview and save. A stale revision
+is rejected to avoid overwriting another administrator's changes.
+
+Custom roles supplement the base role. A user keeps a permission until every
+grant is removed, including grants from the base role. Custom roles can add
+Coder, Studio, Security, MCP review and Studio review. They cannot grant
+Admin, change the base role used for document audiences or MFA policies, or
+enable a disabled account. Membership is local to Virgo. Session permissions
+refresh on the next API request. Refresh an open page to update its menu.
+
+Independent review is off by default. Enabling it excludes the requester
+from both approval and rejection of pending checkpoints for that channel.
+It does not force previously ungated operations to request approval.
+
+- **MCP** covers agent MCP approvals. Other tool approvals remain owner-only.
+  Administrators and MCP reviewers may decide eligible calls.
+- **Studio** covers pending workflow stages. Reviewers must have Studio access
+  and the Studio review permission, or be administrators. Reviewers can see
+  the stage input, including output from the previous stage.
+- **Security** excludes the person who generated the triage recommendation.
+  Only another administrator may decide it.
+
+All reviewers must belong to the same workspace. Only an administrator can
+review another administrator's requests. Saving an independent policy requires
+two active admins in that workspace. Keep that coverage when changing accounts.
+If reviewer coverage is lost, restore it or disable the affected policy.

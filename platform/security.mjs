@@ -279,8 +279,8 @@ export function installSecurityRoutes({
       incident.id,
     );
     const triage = await rows(
-      "select id,model,summary,root_cause,recommendation,confidence,evidence,status,created_at,decided_at from security_triage where incident_id=$1 order by id desc limit 10",
-      incident.id,
+      "select id,model,summary,root_cause,recommendation,confidence,evidence,status,created_at,decided_at,created_by=$2 and independent_review(team,'Security') as independent from security_triage where incident_id=$1 order by id desc limit 10",
+      incident.id, req.user.id,
     );
     res.json({ incident, events, triage });
   });
@@ -412,11 +412,12 @@ export function installSecurityRoutes({
     const decision = field(req.body.decision, 20);
     check(["approved", "rejected"].includes(decision), "Choose approved or rejected", 400);
     const triage = await one(
-      "select id,incident_id,status from security_triage where id=$1 and team=$2",
+      "select id,incident_id,status,created_by=$3 and independent_review(team,'Security') as independent from security_triage where id=$1 and team=$2",
       req.params.id,
-      req.user.team,
+      req.user.team, req.user.id,
     );
     check(triage, "Triage record not found in this workspace", 404);
+    check(!triage.independent, "A different administrator must review this recommendation", 403);
     check(triage.status === "pending_approval", "This triage decision has already been recorded", 409);
     const note = req.body.note ?? "";
     check(typeof note === "string" && note.length <= 500, "Invalid review note", 400);
@@ -426,6 +427,7 @@ export function installSecurityRoutes({
         update security_triage t set status=$1,decided_by=$2,decided_at=now()
         from people p where t.id=$3 and t.status='pending_approval'
           and p.id=$2 and p.role='admin' and p.team=t.team
+          and (t.created_by<>$2 or not independent_review(t.team,'Security'))
         returning t.id,t.incident_id,t.team
       ), changed as (
         update security_incidents i set status=$4,updated_at=now()

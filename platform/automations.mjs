@@ -101,7 +101,7 @@ export function installAutomations({
   });
   app.get(base + "/runs/:id", async (req, res) => {
     const run = await one(
-      "select s.* from studio_runs s join studio_automations a on s.automation=a.id where s.id=$1 and a.person=$2",
+      "select s.*,not studio_decider($2,a.person) as independent from studio_runs s join studio_automations a on s.automation=a.id where s.id=$1 and a.person=$2",
       req.params.id,
       req.user.id,
     );
@@ -178,7 +178,7 @@ export function installAutomations({
       const note = req.body.note ?? "";
       check(typeof note === "string" && note.length <= 500, "Invalid review note", 400);
       const pendingRun = await one(
-        "select s.id from studio_runs s join studio_automations a on s.automation=a.id where s.id=$1 and a.person=$2 and s.status='pending'",
+        "select s.id from studio_runs s join studio_automations a on s.automation=a.id where s.id=$1 and studio_decider($2,a.person) and s.status='pending'",
         ...args,
       );
       check(pendingRun, "Action unavailable or run already active", 409);
@@ -186,14 +186,13 @@ export function installAutomations({
       result = await one(
         `with decided as (
           update studio_runs s set status=$3,updated=now()
-          from studio_automations a join people p on p.id=a.person
-          where a.id=s.automation and s.id=$1 and a.person=$2 and p.role=$5
+          from studio_automations a
+          where a.id=s.automation and s.id=$1 and studio_decider($2,a.person)
             and s.status='pending' and (a.enabled or $3='rejected') returning s.id
         )
         insert into review_history(source,request_id,run_id,reviewer,approved,note)
         select 'Studio',id,id,$2,$3='queued',$4 from decided returning run_id`,
         ...args, action === "approve" ? "queued" : "rejected", note.trim(),
-        req.user.role,
       );
     } else if (action === "run") {
       result = await one(
@@ -231,13 +230,13 @@ export function installAutomations({
     if (!job) return;
     try {
       const config = await one(
-        "select a.*,p.role,p.team from studio_automations a join people p on p.id=a.person where a.id=$1",
+        "select a.*,p.role,p.team,access_grants(p.team,p.id) grants from studio_automations a join people p on p.id=a.person where a.id=$1",
         job.automation,
       );
       check(
         config?.enabled &&
           config.role !== "disabled" &&
-          access(config.role).includes("Studio"),
+          access(config.role,config.grants).includes("Studio"),
       );
       const resource = job.stage ? config.followup : config.workflow;
       const revision = job.stage ? config.followup_revision : config.revision;

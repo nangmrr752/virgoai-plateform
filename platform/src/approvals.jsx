@@ -22,7 +22,7 @@ function requests(agents, { studio, security }) {
       title: s.title,
       time: s.updated,
       context:
-        "Your workflow · Stage " + (s.stage + 1) + " · " + s.trigger_type,
+        s.owner + " · Stage " + (s.stage + 1) + " · " + s.trigger_type,
       detail: s.input,
       paused: !s.enabled,
       effect: s.enabled
@@ -125,9 +125,9 @@ export function Approvals({ api, user }) {
       <p>
         {user.role === "admin"
           ? "Review your requests, team MCP calls and security triage."
-          : user.role === "reviewer"
+          : user.role === "reviewer" || user.grants?.includes("MCPReview")
             ? "Review your requests and non-admin MCP calls in your workspace."
-            : "Review requests from your own runs."}
+            : "Review requests you are authorized to decide."}
       </p>
       <div className="row wrap">
         <button aria-pressed={!past} onClick={() => showPast(false)}>

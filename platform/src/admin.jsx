@@ -22,6 +22,7 @@ export const adminGroups = [
     title: "Organization",
     items: [
       ["People", Users],
+      ["Roles & groups", Lock],
       ["Usage", BarChart3],
       ["Audit", ScrollText],
     ],
