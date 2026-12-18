@@ -399,3 +399,37 @@ a.button svg,
   .gov .rate { grid-template-columns: 1fr 1fr auto; }
   .gov .rate label:first-child { grid-column: 1 / -1; }
 }
+.connection-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.connection-entry .connection-info,
+.connection-entry > small {
+  grid-column: 2;
+}
+.connection-info {
+  display: grid;
+  gap: 4px;
+}
+.connection-entry .admin-entry-actions {
+  grid-column: 3;
+  grid-row: 1 / 4;
+}
+@media (max-width: 820px) {
+  .connection-entry {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .connection-entry .admin-entry-actions {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-left: 0;
+  }
+  .connection-entry .admin-entry-actions button {
+    min-height: 44px;
+  }
+  .admin-console .admin-kind:has(.connection-entry) > .row {
+    flex-wrap: wrap;
+  }
+}

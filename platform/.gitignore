@@ -1,3 +1,6 @@
 dist/
 .env
 workspace/
+
+# Local review encryption key
+/compose.override.yaml

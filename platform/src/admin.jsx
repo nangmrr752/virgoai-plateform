@@ -49,6 +49,7 @@ export const adminGroups = [
   {
     title: "Integrations",
     items: [
+      ["Infrastructure", Monitor],
       ["Notifications", Bell],
       ["Source control", GitBranch],
       ["Connectors", Plug],
@@ -61,6 +62,7 @@ export const settingsSections = [
   "Providers",
   "Sign-in",
   "Two-step",
+  "Infrastructure",
   "Notifications",
   "Source control",
   "Connectors",
@@ -88,7 +90,10 @@ export function AdminNav({ tab, go }) {
 }
 
 const intro = {
-  "AI secrets": "Manage encrypted keys for deployment-wide inference. Saved keys are never displayed.",
+  Infrastructure:
+    "Manage read-only connections by workspace. Test a saved connection to check access. Enabled connections appear in Operations.",
+  "AI secrets":
+    "Manage encrypted keys for deployment-wide inference. Saved keys are never displayed.",
   Providers:
     "Model endpoints and their keys. Chat still uses MODEL_URL until provider routing ships.",
   "Sign-in":
@@ -103,7 +108,7 @@ const intro = {
     "Log, telemetry and security tools. Stored now; data flows ship connector by connector.",
 };
 
-export function Settings({ section, api, fail }) {
+export function Settings({ section, api, fail, teams }) {
   const [data, setData] = useState(null);
   const [adding, setAdding] = useState(null);
   const load = () => api("admin/settings").then(setData).catch(fail);
@@ -125,6 +130,13 @@ export function Settings({ section, api, fail }) {
         </p>
       )}
       {kinds.map(([kind, spec]) => {
+        if (spec.connection && teams?.length)
+          spec = {
+            ...spec,
+            fields: spec.fields.map((f) =>
+              f.name === "team" ? { ...f, type: "select", options: teams } : f,
+            ),
+          };
         const entries = data.items.filter((x) => x.kind === kind);
         const canAdd = spec.many || !entries.length;
         return (
@@ -134,7 +146,7 @@ export function Settings({ section, api, fail }) {
                 <h2>
                   {spec.label}{" "}
                   <span className={"admin-status " + spec.status}>
-                    {spec.status === "live" ? "Live" : "Stored"}
+                    {spec.connection ? "Read-only" : spec.status === "live" ? "Live" : "Stored"}
                   </span>
                 </h2>
                 <small>{spec.description}</small>
@@ -217,7 +229,18 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
       })
       .catch(fail);
   }
+  const [testing, setTesting] = useState(false);
+  const health = entry?.config.health;
   const test = () => {
+    if (spec.connection) {
+      setTesting(true);
+      setNote("");
+      api("admin/settings/test", { kind, name: entry.name })
+        .then(reload)
+        .catch((e) => setNote(e.message))
+        .finally(() => setTesting(false));
+      return;
+    }
     setNote("Sending…");
     api("admin/settings/test", { kind, name: entry.name })
       .then((r) =>
@@ -232,23 +255,46 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
       .catch(fail);
   if (!open)
     return (
-      <div className="admin-entry row wrap">
+      <div className={spec.connection ? "admin-entry connection-entry" : "admin-entry row wrap"}>
         <span
           className={"admin-dot" + (entry.enabled ? " on" : "")}
           aria-hidden="true"
         />
         <strong>{spec.single ? spec.label : entry.name}</strong>
+        {spec.connection && (
+          <div className="connection-info">
+            <small>
+              {entry.config.team} ·{" "}
+              {entry.config.namespace || entry.config.username}
+            </small>
+            <small>{entry.config.endpoint}</small>
+            <small
+              role="status"
+              className={health?.result === "Failed" ? "admin-warn" : ""}
+            >
+              {testing
+                ? "Testing connection…"
+                : health
+                  ? health.result +
+                    " · " +
+                    health.ms +
+                    " ms · " +
+                    new Date(health.checked).toLocaleString()
+                  : "Untested"}
+            </small>
+          </div>
+        )}
         <small>
           {entry.enabled ? "Enabled" : "Disabled"}
           {entry.locked && " · secrets need the original SETTINGS_KEY"}
           {entry.updated_by && " · updated by " + entry.updated_by}
           {" · " + new Date(entry.updated).toLocaleString()}
         </small>
-        <span className="row right admin-entry-actions">
+        <span className="row wrap right admin-entry-actions">
           {note && <small role="status">{note}</small>}
           {spec.test && (
-            <button onClick={test}>
-              <Send /> Test
+            <button disabled={testing} onClick={test}>
+              {spec.connection ? <Plug /> : <Send />} Test
             </button>
           )}
           <button onClick={() => setOpen(true)}>Edit</button>
@@ -284,7 +330,11 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
         if (f.type === "bool")
           return (
             <label className="admin-check" key={f.name}>
-              <input type="checkbox" name={f.name} defaultChecked={value === undefined ? !!f.default : value} />{" "}
+              <input
+                type="checkbox"
+                name={f.name}
+                defaultChecked={value === undefined ? !!f.default : value}
+              />{" "}
               {f.label}
             </label>
           );
@@ -354,6 +404,12 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
           </label>
         );
       })}
+      {spec.connection && entry && (
+        <small>
+          Re-enter the token if you change the destination, account or
+          workspace.
+        </small>
+      )}
       <label className="admin-check">
         <input
           type="checkbox"
@@ -388,8 +444,10 @@ function Deliveries({ api, fail }) {
         <div>
           <h2>Recent deliveries</h2>
           <small>
-            Sent automatically for agent approvals, new high and critical incidents, AI triage awaiting approval and (by email, to the owner) Studio runs awaiting approval.
-            Checked every 15 seconds; each item is sent once.
+            Sent automatically for agent approvals, new high and critical
+            incidents, AI triage awaiting approval and (by email, to the owner)
+            Studio runs awaiting approval. Checked every 15 seconds; each item
+            is sent once.
           </small>
         </div>
         <button className="right" onClick={load}>
@@ -398,10 +456,17 @@ function Deliveries({ api, fail }) {
       </div>
       {list && !list.length && <small>Nothing sent yet.</small>}
       {(list || []).map((n) => {
-        const ok = n.results.filter((r) => r.status >= 200 && r.status < 300).length;
+        const ok = n.results.filter(
+          (r) => r.status >= 200 && r.status < 300,
+        ).length;
         return (
           <div className="admin-entry row wrap" key={n.source + n.ref_id}>
-            <span className={"admin-dot" + (ok === n.results.length && ok ? " on" : "")} aria-hidden="true" />
+            <span
+              className={
+                "admin-dot" + (ok === n.results.length && ok ? " on" : "")
+              }
+              aria-hidden="true"
+            />
             <strong>{n.title}</strong>
             <small className="right">
               {n.results.length
@@ -409,7 +474,10 @@ function Deliveries({ api, fail }) {
                 : "No destinations subscribed"}
               {n.results
                 .filter((r) => !(r.status >= 200 && r.status < 300))
-                .map((r) => " · " + r.name + ": " + (r.error || "HTTP " + r.status))
+                .map(
+                  (r) =>
+                    " · " + r.name + ": " + (r.error || "HTTP " + r.status),
+                )
                 .join("")}
               {" · " + new Date(n.created).toLocaleString()}
             </small>

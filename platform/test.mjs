@@ -2005,6 +2005,27 @@ test("Admin settings encrypt secrets, never return them and send signed tests", 
   assert.equal(signin.status, 200);
   const owner = signin.headers.get("set-cookie").split(";")[0];
   const signingSecret = "whsec-" + randomUUID();
+  const profile = {kind:"jenkins",name:"Stage",config:{team:"General",endpoint:"https://127.0.0.1:1/job/test",username:"reader"}};
+  const token = randomUUID();
+  const save = (data) => a("admin/settings",data,owner);
+  assert.equal((await save({...profile,secrets:{token}})).status,200);
+  const connections = async () => (await a("operations/connections",undefined,owner)).json();
+  assert.deepEqual(await connections(),[{kind:"jenkins",name:"Stage"}]);
+  assert.equal((await save({...profile,config:{...profile.config,team:"Sales"}})).status,400);
+  assert.equal((await save({...profile,config:{...profile.config,endpoint:"https://other.example/job/main"}})).status,400);
+  assert.equal((await save({...profile,kind:"kubernetes",config:{team:"General",endpoint:"https://example.org",namespace:"../prod"},secrets:{token}})).status,400);
+  const tested = await a("admin/settings/test",profile,owner);
+  assert.equal((await tested.json()).health.result,"Failed");
+  const catalog = await (await a("admin/settings",undefined,owner)).text();
+  assert.ok(!catalog.includes(token));
+  assert.equal(JSON.parse(catalog).items.find(x=>x.kind==="jenkins").config.health.result,"Failed");
+  assert.equal((await save({...profile,enabled:false})).status,200);
+  assert.deepEqual(await connections(),[]);
+  assert.equal((await (await a("operations/jenkins?connection=Stage",undefined,owner)).json()).pipeline,null);
+  assert.equal((await save({...profile,config:{...profile.config,team:"Sales"},secrets:{token}})).status,200);
+  assert.deepEqual(await connections(),[]);
+  assert.equal((await a("operations/jenkins/console?connection=Stage",{number:1},owner)).status,404);
+  assert.equal((await a("admin/settings/delete",profile,owner)).status,200);
   const hookUrl = "http://127.0.0.1:" + hook.address().port + "/hook";
 
   // Validation: Teams needs https, credentials may not hide in URLs, unknown kinds fail.

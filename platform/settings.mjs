@@ -1,3 +1,4 @@
+import { connectionReader } from "./operations.mjs";
 // Admin settings store: typed configuration per integration, with secret
 // fields encrypted (AES-256-GCM) under SETTINGS_KEY, which never touches the
 // database. Secret values are write-only through the API.
@@ -58,7 +59,27 @@ const subscriptions = [
 
 // status "live": used by the platform now. "stored": saved and validated for
 // the runtime work that follows; the UI says so.
+function connection(label, description, fields) {
+  return {
+    label, description, section: "Infrastructure", status: "live", many: true,
+    test: true, connection: true,
+    fields: [
+      text("team", "Workspace", { required: true, placeholder: "General" }),
+      ...fields,
+      secret("token", "Read-only API token", { required: true }),
+    ],
+  };
+}
+
 export const catalog = {
+  kubernetes: connection("Kubernetes", "Read pods, deployments and optional metrics in one namespace.", [
+    url("endpoint", "API origin", { required: true, https: true, placeholder: "https://cluster.example.org:6443" }),
+    text("namespace", "Namespace", { required: true }),
+  ]),
+  jenkins: connection("Jenkins", "Read build history and review console output for one job.", [
+    url("endpoint", "Job URL", { required: true, https: true, placeholder: "https://ci.example.org/job/main/" }),
+    text("username", "Service account", { required: true }),
+  ]),
   inference: {
     section: "AI secrets",
     label: "Inference credentials",
@@ -458,7 +479,7 @@ export function installSettingsRoutes(
   // Server-side only: decrypted settings for runtime use.
   async function read(kind, name = "default") {
     const row = await one(
-      "select enabled,config,secrets,key_id from settings where kind=$1 and name=$2",
+      "select enabled,config,secrets,key_id,updated::text revision from settings where kind=$1 and name=$2",
       kind,
       name,
     );
@@ -472,7 +493,7 @@ export function installSettingsRoutes(
         );
       secrets = open(key, row.secrets, aad(kind, name));
     }
-    return { enabled: row.enabled, ...row.config, ...secrets };
+    return { enabled: row.enabled, ...row.config, ...secrets, ...(catalog[kind]?.connection ? {revision:row.revision} : {}) };
   }
 
   app.get("/api/admin/settings", async (req, res) => {
@@ -533,7 +554,7 @@ export function installSettingsRoutes(
       400,
     );
     const existing = await one(
-      "select secrets,key_id from settings where kind=$1 and name=$2",
+      "select config,secrets,key_id from settings where kind=$1 and name=$2",
       kind,
       name,
     );
@@ -554,6 +575,18 @@ export function installSettingsRoutes(
         (f.type === "secret" ? !merged[f.name] : config[f.name] === undefined)
       )
         bad(f.label + " is required");
+    if (spec.connection) {
+      if (spec.fields.some(f => f.type !== "secret" && !config[f.name]))
+        bad("Complete all connection fields");
+      if (existing && !secrets.token && spec.fields.some(f =>
+        f.type !== "secret" && existing.config[f.name] !== config[f.name]))
+        bad("Re-enter the token when changing the workspace or destination");
+      try {
+        connectionReader(kind, { ...config, ...merged });
+      } catch {
+        bad("Check the API origin and namespace or Jenkins job URL");
+      }
+    }
     const conflict = spec.requires?.(config, merged);
     if (conflict) bad(conflict);
     const hasSecrets = Object.keys(merged).length > 0;
@@ -606,6 +639,29 @@ export function installSettingsRoutes(
     const s = await read(kind, name);
     check(s, "Save this setting first", 404);
     const started = Date.now();
+    if (spec.connection) {
+      let result = "Failed";
+      try {
+        const reader = connectionReader(kind, s);
+        if (kind === "jenkins") {
+          await reader.history();
+          result = "Connected";
+        } else {
+          const snapshot = await reader.snapshot();
+          if (snapshot.pods || snapshot.deployments)
+            result = snapshot.pods && snapshot.deployments && snapshot.metrics
+              ? "Connected" : "Partial access";
+        }
+      } catch { /* Never expose upstream errors or credentials. */ }
+      const health = { result, ms: Date.now() - started, checked: new Date() };
+      const saved = await one(
+        "update settings set config=jsonb_set(config,'{health}',$3::jsonb) where kind=$1 and name=$2 and updated::text=$4 returning name",
+        kind, name, health, s.revision,
+      );
+      check(saved, "Connection changed during test. Refresh and try again.", 409);
+      await event(req, "Admin", `Tested ${spec.label} "${name}" for ${s.team} · ${result}`);
+      return res.json({health});
+    }
     let status;
     try {
       status = await deliver(kind, s, {

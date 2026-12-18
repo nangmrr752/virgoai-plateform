@@ -35,9 +35,8 @@ function Workloads({ cluster, logs, open }) {
         <h2>Kubernetes</h2>
         <strong>No cluster connected to this workspace</strong>
         <p>
-          Configure OPS_KUBE_URL, OPS_NAMESPACE, OPS_TEAM and a read-only
-          OPS_KUBE_TOKEN on the server. You can still analyze a pasted log
-          excerpt.
+          Ask your administrator to enable a Kubernetes connection in Admin →
+          Infrastructure. You can still analyze a pasted log excerpt.
         </p>
       </section>
     );
@@ -185,7 +184,7 @@ function Workloads({ cluster, logs, open }) {
   );
 }
 
-function Pipeline({ api, open }) {
+function Pipeline({ api, open, connection }) {
   const [data, set] = useState(null),
     [error, warn] = useState(""),
     [busy, lock] = useState(null),
@@ -195,9 +194,12 @@ function Pipeline({ api, open }) {
     warn("");
     try {
       if (number) {
-        const { text } = await api("operations/jenkins/console", { number });
+        const { text } = await api(
+          "operations/jenkins/console" + selection(connection),
+          { number },
+        );
         open({ number, text, job: data.pipeline.job });
-      } else set(await api("operations/jenkins"));
+      } else set(await api("operations/jenkins" + selection(connection)));
     } catch (e) {
       warn(e.message);
     } finally {
@@ -281,7 +283,7 @@ function Pipeline({ api, open }) {
     </section>
   );
 }
-function LogReview({ api, pod, model, build }) {
+function LogReview({ api, pod, model, build, connection }) {
   const [container, select] = useState(pod?.containers[0]),
     [previous, toggle] = useState(false);
   const [text, edit] = useState(build?.text || ""),
@@ -302,7 +304,7 @@ function LogReview({ api, pod, model, build }) {
     try {
       if (action === "logs") {
         clear();
-        const result = await api("operations/logs", {
+        const result = await api("operations/logs" + selection(connection), {
           pod: pod.name,
           container,
           previous,
@@ -429,18 +431,60 @@ function LogReview({ api, pod, model, build }) {
   );
 }
 
+const selection = (name) =>
+  name ? "?connection=" + encodeURIComponent(name) : "";
+
+function ConnectionPicker({ list, kind, value, onChange, disabled }) {
+  const options = list.filter((x) => x.kind === kind);
+  if (!options.length) return null;
+  return (
+    <label>
+      {kind === "jenkins" ? "Jenkins job" : "Kubernetes cluster"}
+      <select
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {options.map((x) => (
+          <option key={x.name} value={x.name}>
+            {x.name || "Server default"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function Operations({ api, org }) {
+  const [list, setList] = useState(null),
+    [error, warn] = useState("");
+  useEffect(() => {
+    api("operations/connections")
+      .then(setList)
+      .catch((e) => warn(e.message));
+  }, []);
+  if (error) return <p role="alert">{error}</p>;
+  if (!list) return <p>Loading connections…</p>;
+  return <Dashboard api={api} org={org} list={list} />;
+}
+function Dashboard({ api, org, list }) {
+  const [cluster, chooseCluster] = useState(
+    list.find((x) => x.kind === "kubernetes")?.name || "",
+  );
+  const [job, chooseJob] = useState(
+    list.find((x) => x.kind === "jenkins")?.name || "",
+  );
   const [data, set] = useState(null),
     [error, warn] = useState(""),
     [busy, lock] = useState(false),
     [pod, select] = useState(null),
     [build, setBuild] = useState(null),
     [tab, show] = useState("health");
-  async function refresh() {
+  async function refresh(name = cluster) {
     lock(true);
     warn("");
     try {
-      set(await api("operations"));
+      set(await api("operations" + selection(name)));
     } catch (e) {
       warn(e.message);
     } finally {
@@ -462,7 +506,7 @@ export function Operations({ api, org }) {
       <div className="row wrap">
         <h1>IT operations</h1>
         {tab === "health" && (
-          <button className="right" disabled={busy} onClick={refresh}>
+          <button className="right" disabled={busy} onClick={() => refresh()}>
             <RefreshCw />
             {busy ? "Refreshing…" : "Refresh"}
           </button>
@@ -492,8 +536,31 @@ export function Operations({ api, org }) {
               Log analysis
             </button>
           </div>
+          {tab === "health" && (
+            <ConnectionPicker
+              kind="kubernetes"
+              list={list}
+              value={cluster}
+              disabled={busy}
+              onChange={(name) => {
+                chooseCluster(name);
+                set({ ...data, cluster: null });
+                refresh(name);
+              }}
+            />
+          )}
+          {tab === "ci" && (
+            <ConnectionPicker
+              kind="jenkins"
+              list={list}
+              value={job}
+              onChange={chooseJob}
+            />
+          )}
           {tab === "ci" && (
             <Pipeline
+              key={job}
+              connection={job}
               api={api}
               open={(item) => {
                 open(null);
@@ -538,12 +605,23 @@ export function Operations({ api, org }) {
                   Database query · {data.api.queryMs} ms
                 </span>
               </div>
-              <Workloads cluster={data.cluster} logs={data.logs} open={open} />
+              <Workloads
+                cluster={data.cluster}
+                logs={data.logs}
+                open={(pod) => open({ ...pod, connection: cluster })}
+              />
             </div>
           </div>
           <div hidden={tab !== "logs"}>
             <LogReview
-              key={build ? "ci-" + build.id : pod?.name || "paste"}
+              key={
+                build
+                  ? "ci-" + build.id
+                  : pod
+                    ? JSON.stringify([pod.name, pod.connection])
+                    : "paste"
+              }
+              connection={pod?.connection}
               build={build}
               pod={pod}
               api={api}

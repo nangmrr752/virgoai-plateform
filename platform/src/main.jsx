@@ -336,7 +336,7 @@ function Admin({ user, org, reload, fail }) {
             <Access api={api} teams={data.teams} user={user} reload={reload} />
           )}
           {settingsSections.includes(tab) && (
-            <SettingsSection key={tab} section={tab} api={api} fail={fail} />
+            <SettingsSection teams={data?.teams} key={tab} section={tab} api={api} fail={fail} />
           )}
           <div className="stack" hidden={tab !== "Models"}>
             <Runtime api={api} fail={fail} />

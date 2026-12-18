@@ -546,7 +546,15 @@ rolling out a policy.
 
 Open **Operations** and use Refresh for a new snapshot. Platform health and pasted log analysis work without Kubernetes. Admins have access. For a custom role grant Operations and add PodLogs only for people allowed to fetch container logs.
 
-To connect one workspace to one namespace, configure the following server environment variables and recreate the app container.
+### Infrastructure connections
+
+In **Admin → Infrastructure**, add a named Kubernetes namespace or Jenkins job. Choose its workspace, enter the HTTPS destination and a dedicated read-only token, then save. Use distinct names such as Payments staging and Payments production. Each name is unique within its connection type across the organization. Endpoint URLs, account names and connection names are visible to administrators. Keep credentials in the token field. Set a persistent `SETTINGS_KEY` before saving connections and back it up separately from the database. Re-enter the token if you change the workspace, destination, namespace or account.
+
+**Test** checks the saved configuration, including disabled entries. It reads Jenkins history or Kubernetes list endpoints. Partial access means some Kubernetes data is unavailable. A successful test does not verify console or pod log access. Results show the latest manual test time and duration. Saving changes clears that result. Tests, changes and log reads appear in the audit log.
+
+Reopen **Operations** after configuration changes. Choose a cluster in Health or a job in Builds. Users see enabled entries assigned to their workspace. Disabling or removing an entry blocks subsequent reads through that entry. Existing environment connections remain available independently under Server default.
+
+To provision a Kubernetes default through Compose instead, configure these variables and recreate the app container.
 
 | Setting | Value |
 | --- | --- |
@@ -579,7 +587,7 @@ CPU and memory depend on the [resource metrics API](https://kubernetes.io/docs/t
 
 ### Jenkins build history
 
-Open **Operations → Builds** to inspect up to 20 recent builds for one job. Configure OPS_TEAM and the following variables privately on the server, then recreate the app container.
+Open **Operations → Builds** to inspect up to 20 recent builds for one job. To provision a server default, configure OPS_TEAM and these variables privately on the server, then recreate the app container.
 
 - JENKINS_JOB_URL is the full HTTPS job URL, including any folder and branch, such as https://ci.example.org/job/platform/job/main/
 - JENKINS_USER and JENKINS_API_TOKEN belong to a dedicated read-only account with access to that job. See [Jenkins scripted client authentication](https://www.jenkins.io/doc/book/system-administration/authenticating-scripted-clients/) and the [remote API](https://www.jenkins.io/doc/book/using/remote-access-api/).

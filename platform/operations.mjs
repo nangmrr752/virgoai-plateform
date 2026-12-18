@@ -275,7 +275,26 @@ export function jenkinsReader(team, env = process.env, request = fetch) {
     },
   };
 }
+export function connectionReader(kind, s) {
+  if (kind === "kubernetes")
+    return clusterReader(s.team, {
+      OPS_TEAM: s.team,
+      OPS_NAMESPACE: s.namespace,
+      OPS_KUBE_URL: s.endpoint,
+      OPS_KUBE_TOKEN: s.token,
+    });
+  if (kind === "jenkins")
+    return jenkinsReader(s.team, {
+      OPS_TEAM: s.team,
+      JENKINS_JOB_URL: s.endpoint,
+      JENKINS_USER: s.username,
+      JENKINS_API_TOKEN: s.token,
+    });
+  throw Error("Unknown connection");
+}
+
 export function installOperations({
+  settings,
   app,
   one,
   rows,
@@ -294,11 +313,34 @@ export function installOperations({
     res.set("Cache-Control", "no-store");
     next();
   });
+  app.get(base + "/connections", async (req, res) => {
+    const team = req.user.team;
+    const list = await rows(
+      "select kind,name from settings where enabled and kind in ('jenkins','kubernetes') and config->>'team'=$1 order by name",
+      team,
+    );
+    const local = team === (process.env.OPS_TEAM || "General");
+    if (local && process.env.OPS_KUBE_URL)
+      list.unshift({ kind: "kubernetes", name: "" });
+    if (local && process.env.JENKINS_JOB_URL)
+      list.unshift({ kind: "jenkins", name: "" });
+    res.json(list);
+  });
+  async function resolve(req, kind) {
+    const team = req.user.team;
+    const name = req.query.connection;
+    if (name === undefined || name === "")
+      return kind === "jenkins" ? jenkinsReader(team) : clusterReader(team);
+    if (typeof name !== "string") return null;
+    const s = await settings.read(kind, name);
+    if (!s?.enabled || s.team !== team) return null;
+    return connectionReader(kind, s);
+  }
   const buildLogs = (user) =>
     user.role === "admin" || user.grants.includes("BuildLogs");
   app.get(base + "/jenkins", async (req, res) => {
     try {
-      const reader = jenkinsReader(req.user.team);
+      const reader = await resolve(req, "jenkins");
       res.json({
         pipeline: reader ? await reader.history() : null,
         logs: buildLogs(req.user),
@@ -321,7 +363,7 @@ export function installOperations({
     );
     let text;
     try {
-      const reader = jenkinsReader(req.user.team);
+      const reader = await resolve(req, "jenkins");
       if (reader) text = await reader.console(number);
     } catch {
       check(
@@ -331,7 +373,14 @@ export function installOperations({
       );
     }
     check(text !== undefined, "No Jenkins job configured", 404);
-    await event(req, "Operations", "Read Jenkins console #" + number);
+    await event(
+      req,
+      "Operations",
+      "Read Jenkins console #" +
+        number +
+        " · " +
+        (req.query.connection || "Server default"),
+    );
     res.json({ text });
   });
   const canRead = (user) =>
@@ -355,7 +404,7 @@ export function installOperations({
     };
     let cluster = null;
     try {
-      const reader = clusterReader(team);
+      const reader = await resolve(req, "kubernetes");
       if (reader) cluster = await reader.snapshot();
     } catch {
       cluster = {
@@ -384,7 +433,7 @@ export function installOperations({
     );
     let text;
     try {
-      const reader = clusterReader(req.user.team);
+      const reader = await resolve(req, "kubernetes");
       if (reader) text = await reader.logs(pod, container, previous);
     } catch {
       check(
@@ -402,7 +451,9 @@ export function installOperations({
         "pod log for " +
         pod +
         "/" +
-        container,
+        container +
+        " · " +
+        (req.query.connection || "Server default"),
     );
     res.json({ text });
   });
