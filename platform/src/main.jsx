@@ -1795,6 +1795,7 @@ function App() {
     [error, warn] = useState(""),
     [dark, theme] = useState(localStorage.theme === "dark"),
     [account, setAccount] = useState(false);
+  const drawerRef = useRef(null);
   const fail = (e) => warn(e.message);
   const reload = () => api("state").then(set);
   useEffect(() => {
@@ -1815,6 +1816,40 @@ function App() {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     localStorage.theme = document.documentElement.dataset.theme;
   }, [dark]);
+  // The phone drawer covers the page, so give it what the native <Sheet> dialog
+  // gets for free: Escape closes it, focus moves inside and returns to the opener.
+  useEffect(() => {
+    if (!drawer || !matchMedia("(max-width: 760px)").matches) return;
+    const opener = document.activeElement;
+    const controls = () => [
+      ...(drawerRef.current?.querySelectorAll("button:not([disabled])") || []),
+    ];
+    controls()[0]?.focus();
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        open(false);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const list = controls();
+      if (!list.length) return;
+      const first = list[0],
+        last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => {
+      removeEventListener("keydown", onKey);
+      opener?.focus?.();
+    };
+  }, [drawer]);
   function go(k) {
     document.querySelector("main")?.scrollTo(0, 0);
     route(k);
@@ -1850,7 +1885,7 @@ function App() {
           onClick={() => open(false)}
         />
       )}
-      <aside className={drawer ? "visible" : ""}>
+      <aside ref={drawerRef} className={drawer ? "visible" : ""}>
         <Brand />
         <small>
           {state.org.name} · {state.user.team}
@@ -1930,10 +1965,12 @@ function App() {
           </button>
         </header>
         {error && (
-          <button role="alert" onClick={() => warn("")}>
-            {error}
-            <X />
-          </button>
+          <div role="alert">
+            <button onClick={() => warn("")}>
+              {error}
+              <X />
+            </button>
+          </div>
         )}
         {page === "Overview" ? (
           <Overview {...props} api={api} icons={icons} />

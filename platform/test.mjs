@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { setTimeout as wait } from "node:timers/promises";
 // Captured before any test can mock the global.
@@ -2461,4 +2462,44 @@ test("Coder workspace: GitLab browse hides secrets and commits only to a new vir
   assert.equal(huge.entries.length, 500);
   assert.equal(huge.truncated, true);
   await assert.rejects(gitlabList(cfg, "api", "", { fetcher: async () => new Response("{}", { status: 429 }) }), (e) => e.status === 429);
+});
+
+test("UI accessibility: focus ring contrast, alert semantics and phone drawer keyboard", async () => {
+  const read = (name) => readFile(new URL(`./src/${name}`, import.meta.url), "utf8");
+  const [polish, style, refresh, main] = await Promise.all([
+    read("polish.css"),
+    read("style.css"),
+    read("refresh.css"),
+    read("main.jsx"),
+  ]);
+  const tokens = (css, name) =>
+    [...css.matchAll(new RegExp(`${name}:\\s*(#[0-9a-f]{3,6}|white)`, "gi"))].map((m) =>
+      m[1].toLowerCase() === "white" ? "#ffffff" : m[1].toLowerCase(),
+    );
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  };
+  const contrast = (a, b) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const [focus] = tokens(polish, "--focus");
+  const [gold] = tokens(polish, "--gold");
+  const [surfaceLight, surfaceDark] = tokens(style, "--surface");
+  const [bgLight, bgDark] = tokens(refresh, "--bg");
+  // WCAG 2.2 SC 1.4.11 needs 3:1 between a focus indicator and the surface behind it.
+  assert.match(polish, /:focus-visible\s*\{\s*outline:\s*2px solid var\(--focus\)/, "focus ring uses the focus token");
+  assert.match(polish, /--focus:\s*var\(--gold\)/, "dark mode keeps the gold focus ring");
+  assert.ok(contrast(focus, surfaceLight) >= 3, `light focus ring ${focus} on surface ${surfaceLight}`);
+  assert.ok(contrast(focus, bgLight) >= 3, `light focus ring ${focus} on background ${bgLight}`);
+  assert.ok(contrast(gold, surfaceDark) >= 3, `dark focus ring ${gold} on surface ${surfaceDark}`);
+  assert.ok(contrast(gold, bgDark) >= 3, `dark focus ring ${gold} on background ${bgDark}`);
+  // role="alert" is a live region, not a control: it must not replace the button role.
+  assert.doesNotMatch(main, /<button[^>]*role="alert"/, "alert must not override the dismiss button role");
+  assert.match(main, /<div role="alert">\s*<button onClick=\{\(\) => warn\(""\)\}>/, "the error text stays inside the dismissing button");
+  // The phone drawer covers the page, so keyboard users need Escape and a focus return.
+  assert.match(main, /e\.key === "Escape"/, "the phone drawer closes on Escape");
+  assert.match(main, /matchMedia\("\(max-width: 760px\)"\)\.matches/, "drawer keyboard handling stays inside the mobile breakpoint");
 });
