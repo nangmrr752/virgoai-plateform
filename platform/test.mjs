@@ -542,6 +542,18 @@ test(
     assert.equal(missing.status, 404);
     const audit = await (await request("admin/audit?limit=100", null, admin)).json();
     assert.ok(audit.some((entry) => entry.action === "completed" && entry.module === "Chat"));
+    const filtered = await (await request("admin/audit?days=7&q=cHaT", null, admin)).json();
+    assert.ok(filtered.length);
+    assert.ok(filtered.every(row => [row.email, row.team, row.module, row.action].join(" ").toLowerCase().includes("chat")));
+    const older = await (await request("admin/audit?before=" + audit[0].id + "&limit=1", null, admin)).json();
+    assert.deepEqual(older, [audit[1]]);
+    for (const path of ["admin/audit", "admin/audit.csv"]) {
+      assert.equal((await request(path + "?before=invalid", null, admin)).status, 400);
+      assert.equal((await request(path + "?days=99", null, admin)).status, 400);
+      assert.equal((await request(path, null, user)).status, 403);
+    }
+    const emptyCsv = await request("admin/audit.csv?q=%25_no_matching_event", null, admin);
+    assert.equal((await emptyCsv.text()).split("\n").length, 1);
     const auditCsv = await request("admin/audit.csv?days=30", null, admin);
     assert.equal(auditCsv.status, 200);
     assert.ok(auditCsv.headers.get("content-type").includes("text/csv"));

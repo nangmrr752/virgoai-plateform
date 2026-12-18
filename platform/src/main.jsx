@@ -1,3 +1,4 @@
+import { AuditHistory } from "./audit.jsx";
 import Automation from "./automation.jsx";
 import { Graph, graphPrefix } from "./graph.jsx";
 import { Overview } from "./overview.jsx";
@@ -313,7 +314,7 @@ function Admin({ user, org, reload, fail }) {
           go={(name) => {
             switchTab(name);
             notice("");
-            if (name === "Audit" || name === "People") load();
+            if (name === "People") load();
           }}
         />
         <div className="admin-main stack">
@@ -640,30 +641,7 @@ function Admin({ user, org, reload, fail }) {
                   <button className="primary">Save budget</button>
                 </form>
               </div>
-              <div className="card stack" hidden={tab !== "Audit"}>
-                <div className="row wrap">
-                  <h2>Audit history</h2>
-                  <a className="right" href="/api/admin/audit.csv?days=30">
-                    Export CSV
-                  </a>
-                </div>
-                <p>
-                  Append-only application audit events. Prompts, responses and
-                  secret values are not copied into this log.
-                </p>
-                {(data.audit || []).map((entry, i) => (
-                  <div className="row wrap" key={i}>
-                    <small>
-                      {new Date(entry.created).toLocaleString()} · {entry.email}{" "}
-                      · {entry.team} · {entry.module}
-                    </small>
-                    <small className="right">{entry.action}</small>
-                  </div>
-                ))}
-                {!(data.audit || []).length && (
-                  <small>No audit events recorded yet.</small>
-                )}
-              </div>
+              {tab === "Audit" && <AuditHistory api={api} />}
             </>
           )}
         </div>

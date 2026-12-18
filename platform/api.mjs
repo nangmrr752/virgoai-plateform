@@ -630,29 +630,33 @@ app.post("/api/admin/budget", async (req, res) => {
   res.json({ ok: true });
 });
 
+function auditRecords(query, limit, csv = false) {
+  const { q = "", before, days = csv ? "30" : undefined } = query;
+  check(typeof q === "string" && q.length <= 100, "Invalid audit search", 400);
+  check(days === undefined || ["7", "30", "90"].includes(days), "Choose 7, 30 or 90 days", 400);
+  check(before === undefined || (typeof before === "string" && /^[1-9][0-9]{0,18}$/.test(before)
+    && BigInt(before) <= 9223372036854775807n), "Invalid audit cursor", 400);
+  return rows(
+    `select a.id, coalesce(p.email,'deleted account') email, a.team,
+       a.module, a.action, a.ms,
+       ${csv ? "to_char(a.created at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')" : "a.created"} created
+     from audit_log a left join people p on p.id=a.person
+     where ($2::int is null or a.created >= now()-($2::int * interval '1 day'))
+       and ($3::bigint is null or a.id < $3)
+       and ($4::text = '' or strpos(lower(concat_ws(' ', coalesce(p.email,'deleted account'),
+         a.team, a.module, a.action)), lower($4)) > 0)
+     order by a.id desc limit $1`,
+    limit, days, before, q.trim(),
+  );
+}
+
 app.get("/api/admin/audit", async (req, res) => {
   const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit || "100", 10) || 100));
-  res.json(await rows(
-    `select coalesce(people.email,'deleted account') email,audit_log.team,
-      audit_log.module,audit_log.action,audit_log.ms,audit_log.created
-     from audit_log left join people on people.id=audit_log.person
-     order by audit_log.id desc limit $1`,
-    limit,
-  ));
+  res.json(await auditRecords(req.query, limit));
 });
 
 app.get("/api/admin/audit.csv", async (req, res) => {
-  const days = Number(req.query.days || 30);
-  check([7, 30, 90].includes(days), "Choose 7, 30 or 90 days", 400);
-  const records = await rows(
-    `select coalesce(people.email,'deleted account') email,audit_log.team,
-      audit_log.module,audit_log.action,audit_log.ms,
-      to_char(audit_log.created at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') created
-     from audit_log left join people on people.id=audit_log.person
-     where audit_log.created >= now()-($1::int * interval '1 day')
-     order by audit_log.id desc limit 5000`,
-    days,
-  );
+  const records = await auditRecords(req.query, 5000, true);
   const cell = (value) =>
     '"' + String(value ?? "").replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
   const csv = [

@@ -296,3 +296,26 @@ a.button svg,
   width: 17px;
   height: 17px;
 }
+
+.audit-search,
+.audit-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 12px;
+}
+.audit-event {
+  grid-template-columns: 1fr 1fr auto;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  align-items: center;
+}
+@media (max-width: 1050px) {
+  .audit-search,
+  .audit-event {
+    grid-template-columns: 1fr;
+  }
+  .audit-event {
+    gap: 4px;
+  }
+}
