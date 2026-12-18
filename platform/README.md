@@ -576,3 +576,12 @@ rules:
 ```
 
 CPU and memory depend on the [resource metrics API](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/). Missing readings appear as dashes. Virgo requests up to 100 lines from the [current or previous container](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/) and keeps up to 16,000 characters for review. Remove sensitive information manually because automatic filtering can miss secrets. Only Analyze with AI sends the excerpt to the configured model. Model provider retention policies apply. The analyst cannot run tools or change workloads.
+
+### Jenkins build history
+
+Open **Operations → Builds** to inspect up to 20 recent builds for one job. Configure OPS_TEAM and the following variables privately on the server, then recreate the app container.
+
+- JENKINS_JOB_URL is the full HTTPS job URL, including any folder and branch, such as https://ci.example.org/job/platform/job/main/
+- JENKINS_USER and JENKINS_API_TOKEN belong to a dedicated read-only account with access to that job. See [Jenkins scripted client authentication](https://www.jenkins.io/doc/book/system-administration/authenticating-scripted-clients/) and the [remote API](https://www.jenkins.io/doc/book/using/remote-access-api/).
+
+Operations grants history access. Also grant BuildLogs for console reads. Administrators have both permissions. The server accepts positive build numbers for the configured job, including older builds. It rejects redirects and consoles over four million characters. Review log records the read in the audit trail and opens up to the last 16,000 filtered characters for editing. Check for remaining secrets before selecting Analyze with AI. Refresh builds manually for updates. This integration cannot trigger or retry jobs.

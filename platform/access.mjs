@@ -4,6 +4,7 @@ const permissions = [
   "Security",
   "Operations",
   "PodLogs",
+  "BuildLogs",
   "MCPReview",
   "StudioReview",
   "RequireMFA",

@@ -285,6 +285,7 @@ test(
     assert.equal(ops.cluster,null);
     assert.equal(ops.team,"General");
     assert.ok(ops.api.rss>0);
+    assert.equal((await request("operations/jenkins/console",{number:1},user)).status,403);
     assert.equal((await request("operations/logs",{pod:"demo",container:"app",previous:false},user)).status,403);
     const clearRights = {team:"General",revision:1,roles:[],groups:[],independent:[]};
     assert.equal((await configureRights(clearRights)).status, 200);
@@ -943,6 +944,8 @@ test(
       (await request("project/open", { path: "app.js" }, foreign)).status,
       403,
     );
+    assert.equal((await request("operations/jenkins",null,user)).status,403);
+    assert.equal((await request("operations/jenkins/console",{number:"../"},admin)).status,400);
     assert.equal((await request("operations",null,user)).status,403);
     assert.equal((await request("operations/logs",{pod:"../other",container:"demo",previous:false},admin)).status,400);
     assert.equal((await request("operations/analyze",{text:"Failed to start"},admin)).status,200);
@@ -2755,4 +2758,24 @@ test("Operations limits Kubernetes reads to a fixed workspace, namespace and bou
   assert.equal(seen[3].searchParams.get("tailLines"),"100");
   assert.equal(seen[3].searchParams.get("previous"),"true");
   assert.doesNotMatch(sanitize("-----BEGIN PRIVATE KEY-----\nhidden\n-----END PRIVATE KEY-----"),/hidden/);
+});
+
+test("Jenkins limits build reads to the configured workspace and filters console output",async()=>{
+  const {jenkinsReader}=await import("./operations.mjs");
+  const env={OPS_TEAM:"IT",JENKINS_JOB_URL:"https://ci.example.org/job/team/job/main",JENKINS_USER:"reader",JENKINS_API_TOKEN:"fixture"};
+  assert.equal(jenkinsReader("HR",env),null);
+  assert.throws(()=>jenkinsReader("IT",{...env,JENKINS_JOB_URL:"http://ci.example.org/job/main"}));
+  const reader=jenkinsReader("IT",env,(url,options)=>{
+    assert.equal(options.method,"GET");
+    assert.equal(options.redirect,"error");
+    assert.equal(options.headers.authorization,"Basic "+Buffer.from("reader:fixture").toString("base64"));
+    assert.ok(url.pathname.startsWith("/job/team/job/main/"));
+    if(url.pathname.endsWith("/api/json"))return Response.json({fullDisplayName:"main",builds:[{number:7,result:"FAILURE",timestamp:1,duration:2,actions:["private"]}]});
+    assert.ok(url.pathname.endsWith("/7/consoleText"));
+    return new Response("failed\ntoken=never-show");
+  });
+  assert.deepEqual((await reader.history()).builds,[{number:7,status:"FAILURE",timestamp:1,duration:2}]);
+  assert.equal(await reader.console(7),"failed\n[redacted]");
+  await assert.rejects(reader.console("../"));
+  await assert.rejects(jenkinsReader("IT",env,()=>new Response("<html>login",{headers:{"content-type":"text/html"}})).history());
 });

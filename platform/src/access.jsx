@@ -8,6 +8,7 @@ const labels = {
   Security: "Security",
   Operations: "Operations",
   PodLogs: "Read pod logs",
+  BuildLogs: "Read Jenkins console logs",
   MCPReview: "Review MCP calls",
   StudioReview: "Review Studio runs",
 };

@@ -180,6 +180,101 @@ export function sanitize(text) {
     .join("\n");
 }
 
+export function jenkinsReader(team, env = process.env, request = fetch) {
+  if (team !== (env.OPS_TEAM || "General") || !env.JENKINS_JOB_URL) return null;
+  const url = new URL(env.JENKINS_JOB_URL);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !/\/job\/[^/]+\/?$/.test(url.pathname) ||
+    !env.JENKINS_USER ||
+    !env.JENKINS_API_TOKEN
+  )
+    throw Error("Invalid Jenkins configuration");
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  const authorization =
+    "Basic " +
+    Buffer.from(env.JENKINS_USER + ":" + env.JENKINS_API_TOKEN).toString(
+      "base64",
+    );
+  async function read(path, consoleLog = false) {
+    const response = await request(new URL(path, url), {
+      method: "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        authorization,
+        accept: consoleLog ? "text/plain" : "application/json",
+      },
+    });
+    if (
+      !response.ok ||
+      !response.headers
+        .get("content-type")
+        ?.startsWith(consoleLog ? "text/plain" : "application/json")
+    ) {
+      await response.body?.cancel();
+      throw Error("Unexpected Jenkins response");
+    }
+    let body = "";
+    for await (const chunk of response.body.pipeThrough(
+      new TextDecoderStream(),
+    )) {
+      body += chunk;
+      if (body.length > (consoleLog ? 4000000 : 256000))
+        throw Error("Build response too large");
+    }
+    return body;
+  }
+  return {
+    async history() {
+      const data = JSON.parse(
+        await read(
+          "api/json?tree=fullDisplayName,builds[number,result,building,timestamp,duration]{0,20}",
+        ),
+      );
+      if (typeof data.fullDisplayName !== "string") throw Error("Invalid job");
+      return {
+        job: data.fullDisplayName.slice(0, 200),
+        builds: data.builds
+          .slice(0, 20)
+          .map(({ number, result, building, timestamp, duration }) => {
+            if (
+              !Number.isSafeInteger(number) ||
+              number < 1 ||
+              !Number.isFinite(timestamp) ||
+              !Number.isFinite(duration)
+            )
+              throw Error("Invalid build");
+            return {
+              number,
+              status: building
+                ? "RUNNING"
+                : [
+                      "SUCCESS",
+                      "FAILURE",
+                      "UNSTABLE",
+                      "ABORTED",
+                      "NOT_BUILT",
+                    ].includes(result)
+                  ? result
+                  : "UNKNOWN",
+              timestamp,
+              duration,
+            };
+          }),
+      };
+    },
+    async console(number) {
+      if (!Number.isSafeInteger(number) || number < 1)
+        throw Error("Invalid build");
+      return sanitize(await read(number + "/consoleText", true)).slice(-16000);
+    },
+  };
+}
 export function installOperations({
   app,
   one,
@@ -198,6 +293,46 @@ export function installOperations({
   app.use(base, allow("Operations"), (req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
+  });
+  const buildLogs = (user) =>
+    user.role === "admin" || user.grants.includes("BuildLogs");
+  app.get(base + "/jenkins", async (req, res) => {
+    try {
+      const reader = jenkinsReader(req.user.team);
+      res.json({
+        pipeline: reader ? await reader.history() : null,
+        logs: buildLogs(req.user),
+      });
+    } catch {
+      check(
+        false,
+        "Cannot read Jenkins. Check the job URL and read permissions.",
+        502,
+      );
+    }
+  });
+  app.post(base + "/jenkins/console", async (req, res) => {
+    check(buildLogs(req.user), "Build log permission required", 403);
+    const number = req.body.number;
+    check(
+      Number.isSafeInteger(number) && number > 0,
+      "Invalid build number",
+      400,
+    );
+    let text;
+    try {
+      const reader = jenkinsReader(req.user.team);
+      if (reader) text = await reader.console(number);
+    } catch {
+      check(
+        false,
+        "Cannot read this build. Check access and the 4 million character console limit.",
+        502,
+      );
+    }
+    check(text !== undefined, "No Jenkins job configured", 404);
+    await event(req, "Operations", "Read Jenkins console #" + number);
+    res.json({ text });
   });
   const canRead = (user) =>
     user.role === "admin" || user.grants.includes("PodLogs");

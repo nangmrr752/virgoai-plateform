@@ -185,10 +185,106 @@ function Workloads({ cluster, logs, open }) {
   );
 }
 
-function LogReview({ api, pod, model }) {
+function Pipeline({ api, open }) {
+  const [data, set] = useState(null),
+    [error, warn] = useState(""),
+    [busy, lock] = useState(null),
+    [issues, filter] = useState(false);
+  async function load(number) {
+    lock(number || "refresh");
+    warn("");
+    try {
+      if (number) {
+        const { text } = await api("operations/jenkins/console", { number });
+        open({ number, text, job: data.pipeline.job });
+      } else set(await api("operations/jenkins"));
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      lock(null);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  const pipeline = data?.pipeline;
+  const builds = pipeline?.builds || [];
+  const failures = builds.filter((b) =>
+    ["FAILURE", "UNSTABLE"].includes(b.status),
+  );
+  const success = builds.filter((b) => b.status === "SUCCESS").length;
+  return (
+    <section className="stack">
+      <div className="row wrap">
+        <h2>Jenkins</h2>
+        <button className="right" disabled={!!busy} onClick={() => load()}>
+          <RefreshCw />
+          {busy === "refresh" ? "Refreshing…" : "Refresh builds"}
+        </button>
+      </div>
+      {error && <span role="alert">{error}</span>}
+      {data && !pipeline && (
+        <div className="card stack">
+          <strong>No Jenkins job connected</strong>
+          <p>
+            Ask your administrator to configure a read-only Jenkins job for this
+            workspace. You can also paste console output in Log analysis.
+          </p>
+        </div>
+      )}
+      {pipeline && (
+        <div className="card stack">
+          <strong style={{ overflowWrap: "anywhere" }}>{pipeline.job}</strong>
+          <div className="ops-summary">
+            <small>
+              {builds.length} recent builds · {success} successful ·{" "}
+              {failures.length} failed or unstable
+            </small>
+            <button aria-pressed={issues} onClick={() => filter(!issues)}>
+              Failed or unstable
+            </button>
+          </div>
+          {!(issues ? failures : builds).length && (
+            <p>
+              {issues
+                ? "No failed or unstable builds in this history."
+                : "No builds yet."}
+            </p>
+          )}
+          {(issues ? failures : builds).map((b) => (
+            <div key={b.number} className="ops-build">
+              <strong>#{b.number}</strong>
+              <b className={failures.includes(b) ? "ops-warn" : ""}>
+                {b.status.toLowerCase().replace("_", " ")}
+              </b>
+              <small>
+                {new Date(b.timestamp).toLocaleString(undefined, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </small>
+              <small>
+                {b.status === "RUNNING"
+                  ? "In progress"
+                  : Math.round(b.duration / 1000) + " s"}
+              </small>
+              {data.logs && (
+                <button disabled={!!busy} onClick={() => load(b.number)}>
+                  <FileText />
+                  {busy === b.number ? "Reading…" : "Review log"}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+function LogReview({ api, pod, model, build }) {
   const [container, select] = useState(pod?.containers[0]),
     [previous, toggle] = useState(false);
-  const [text, edit] = useState(""),
+  const [text, edit] = useState(build?.text || ""),
     [analysis, set] = useState(null),
     [busy, lock] = useState(""),
     [error, warn] = useState(""),
@@ -230,6 +326,12 @@ function LogReview({ api, pod, model }) {
         <FileText />
         <h2>Log analysis</h2>
       </div>
+      {build && (
+        <small>
+          Jenkins · {build.job} #{build.number} ·{" "}
+          {build.text ? "Last 16,000 characters at most" : "Empty console"}
+        </small>
+      )}
       {pod && (
         <>
           <strong>{pod.name}</strong>
@@ -294,7 +396,8 @@ function LogReview({ api, pod, model }) {
         />
       </label>
       <small>
-        {lines.length} non-empty {lines.length === 1 ? "line" : "lines"} · {errors} {errors === 1 ? "line" : "lines"} with error keywords ·{" "}
+        {lines.length} non-empty {lines.length === 1 ? "line" : "lines"} ·{" "}
+        {errors} {errors === 1 ? "line" : "lines"} with error keywords ·{" "}
         {text.length.toLocaleString()} / 16,000 characters
       </small>
       <p>
@@ -331,7 +434,8 @@ export function Operations({ api, org }) {
     [error, warn] = useState(""),
     [busy, lock] = useState(false),
     [pod, select] = useState(null),
-    [logs, show] = useState(false);
+    [build, setBuild] = useState(null),
+    [tab, show] = useState("health");
   async function refresh() {
     lock(true);
     warn("");
@@ -348,7 +452,8 @@ export function Operations({ api, org }) {
   }, []);
   function open(workload) {
     select(workload);
-    show(true);
+    setBuild(null);
+    show("logs");
     document.querySelector("main")?.scrollTo(0, 0);
   }
   const stats = data?.stats;
@@ -356,27 +461,47 @@ export function Operations({ api, org }) {
     <section className="ops stack">
       <div className="row wrap">
         <h1>IT operations</h1>
-        <button className="right" disabled={busy} onClick={refresh}>
-          <RefreshCw />
-          {busy ? "Refreshing…" : "Refresh"}
-        </button>
+        {tab === "health" && (
+          <button className="right" disabled={busy} onClick={refresh}>
+            <RefreshCw />
+            {busy ? "Refreshing…" : "Refresh"}
+          </button>
+        )}
       </div>
       {error && <span role="alert">{error}</span>}
       {data && (
         <>
           <small>
-            {data.team} · Read-only · Updated{" "}
-            {new Date(data.updated).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+            {data.team} · Read-only · Health updated{" "}
+            {new Date(data.updated).toLocaleString(undefined, {
+              dateStyle: "short",
+              timeStyle: "short",
+            })}
           </small>
           <div className="row wrap">
-            <button aria-pressed={!logs} onClick={() => show(false)}>
+            <button
+              aria-pressed={tab === "health"}
+              onClick={() => show("health")}
+            >
               Health
             </button>
-            <button aria-pressed={logs} onClick={() => show(true)}>
+            <button aria-pressed={tab === "ci"} onClick={() => show("ci")}>
+              Builds
+            </button>
+            <button aria-pressed={tab === "logs"} onClick={() => show("logs")}>
               Log analysis
             </button>
           </div>
-          <div hidden={logs}>
+          {tab === "ci" && (
+            <Pipeline
+              api={api}
+              open={(item) => {
+                open(null);
+                setBuild({ ...item, id: Date.now() });
+              }}
+            />
+          )}
+          <div hidden={tab !== "health"}>
             <div className="stack">
               <div className="ops-metrics">
                 <Metric
@@ -416,9 +541,10 @@ export function Operations({ api, org }) {
               <Workloads cluster={data.cluster} logs={data.logs} open={open} />
             </div>
           </div>
-          <div hidden={!logs}>
+          <div hidden={tab !== "logs"}>
             <LogReview
-              key={pod?.name || "paste"}
+              key={build ? "ci-" + build.id : pod?.name || "paste"}
+              build={build}
               pod={pod}
               api={api}
               model={org.models.Chat}
