@@ -14,6 +14,7 @@
 !access.mjs
 !agents.mjs
 !runbooks.mjs
+!execution.mjs
 !security.mjs
 !incident-response.mjs
 !features.mjs

@@ -42,7 +42,7 @@
   resize: vertical;
   line-height: 1.45;
 }
-.rb-layout > .stack:first-child {
+.rb-layout > .stack:first-child:not(.rb-fields) {
   max-height: 55vh;
   overflow: auto;
 }
@@ -51,11 +51,48 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
-  .rb-layout > .stack:first-child {
+  .rb-layout > .stack:first-child:not(.rb-fields) {
     max-height: 26vh;
   }
   .rb-panel button {
     white-space: normal;
     min-height: 44px;
   }
+}
+.rb-step {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.rb-step b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--soft);
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.rb-step[aria-current] {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.rb-step .rb-copy::first-line {
+  font-weight: 600;
+}
+.rb label {
+  display: grid;
+  gap: 8px;
+}
+.rb textarea,
+.rb select,
+.rb progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.rb .card {
+  min-width: 0;
 }

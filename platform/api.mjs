@@ -1,3 +1,4 @@
+import {installExecution} from "./execution.mjs";
 import {installRunbooks,matchingBooks} from "./runbooks.mjs";
 import { installOperations } from "./operations.mjs";
 import { governance } from "./governance.mjs";
@@ -515,7 +516,8 @@ app.get("/api/approvals", allow("Approvals"), async (req, res) => {
      order by t.created_at`,team,id) : [];
   const runbooks=role==="admin"?await rows(
     "select id,incident_id,version,title,body,created_at from runbook_versions where team=$1 and author<>$2 and status='pending' order by created_at",team,id):[];
-  res.json({ studio, security, remediation, runbooks });
+  const executions=role==="admin"?await rows("select r.*,b.title,b.version,p.email from runbook_runs r join published_runbooks b on b.id=r.book join people p on p.id=r.operator where b.team=$1 and r.operator<>$2 and r.status='pending' order by r.id",team,id):[];
+  res.json({ studio, security, remediation, runbooks, executions });
 });
 app.get("/api/approvals/history", allow("Approvals"), async (req, res) => {
   res.json(await rows(
@@ -594,6 +596,7 @@ const agentQueue = installAgentRoutes({
 });
 installOperations({ app, pool, confirm: (req, summary) => duo.confirm(req.user, summary), one, rows, settings: settingsStore, allow, event, check, field, upstream, reserveUsage, releaseUsage, estimateTokens, maxResponseTokens: MAX_RESPONSE_TOKENS });
 installRunbooks({app,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
+installExecution({app,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
 installSecurityRoutes({
   settings:settingsStore,
   app,

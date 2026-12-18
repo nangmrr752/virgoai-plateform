@@ -656,3 +656,9 @@ From **Security → Incidents → Response**, open **Find similar incidents and 
 3. A different workspace administrator reviews the exact submitted version in **Approvals**. Approval publishes its title and procedure to the whole workspace. Private review notes remain in the reviewer's history. The previous publication remains available until its replacement is approved or it is retired.
 4. **Knowledge → Runbooks** searches up to 100 published results. Chat automatic keyword search, agent knowledge.search and Studio Knowledge nodes (including scheduled runs) retrieve current publications. Vector-only search continues to use indexed documents. Retrieving a runbook never grants permission to execute it.
 5. Administrators can retire a publication from Knowledge. Future searches exclude it and do not restore older versions. Earlier conversations and completed runs retain their original content.
+
+### Guided runbook execution
+
+Open Knowledge → Runbooks → Create workflow. Operators need Studio and the matching RunbookStaging or RunbookProduction workspace grant. Administrators have both. Blank lines separate checkpoints, so review the order before requesting approval. Drafts and dry runs stay in the open page. Preview checks the published text and displays the operator’s verification and rollback plans. It does not probe infrastructure.
+
+A different administrator reviews each frozen request in Approvals. The requester records each manual result, including final verification, in Run history. A failed step stops progress and allows rollback evidence. Replacing or retiring a publication blocks approval and advancement. Operators can still cancel pending requests or record failure and recovery. History shows up to 100 runs with outstanding work first. Administrators see workspace runs. Other operators see their own. Keep evidence free of secrets. The application records results and never executes commands or performs rollback.

@@ -10,6 +10,7 @@ const permissions = [
   "PipelineRetry",
   "MCPReview",
   "StudioReview",
+  "RunbookStaging", "RunbookProduction",
   "RequireMFA",
 ];
 const channels = ["MCP", "Studio", "Security"];

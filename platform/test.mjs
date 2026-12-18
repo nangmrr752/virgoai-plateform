@@ -202,7 +202,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance","0021_incident_response","0022_runbooks"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance","0021_incident_response","0022_runbooks","0023_runbook_execution"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -548,6 +548,23 @@ test(
     assert.match(relatedBooks.books[0].title,/Runbook v2/);
     const latestBook=await submitBook(3);
     assert.equal((await reviewBook(latestBook,"approved",secondAdmin)).status,200);
+    const planRun={book:latestBook,environment:"Production",verification:"Check latency",rollback:"Restore baseline"};
+    const startRun=(cookie)=>request("executions",planRun,cookie);
+    const stepRun=(id,action,position,cookie=admin)=>request("executions/"+id,{action,position,note:"Checked"},cookie);
+    assert.equal((await startRun(user)).status,403);
+    const preview=await (await request("executions?book="+latestBook,null,admin)).json();
+    assert.equal(preview.runs.length,0);
+    assert.deepEqual(preview.preview.steps,[draft.body]);
+    const execution=(await (await startRun(admin)).json()).id;
+    assert.equal((await stepRun(execution,"approve",0)).status,403);
+    assert.equal((await stepRun(execution,"pass",0)).status,409);
+    assert.equal((await stepRun(execution,"approve",0,secondAdmin)).status,200);
+    assert.equal((await stepRun(execution,"pass",0,secondAdmin)).status,403);
+    assert.equal((await stepRun(execution,"pass",0)).status,200);
+    assert.equal((await stepRun(execution,"pass",0)).status,409);
+    assert.equal((await (await stepRun(execution,"pass",1)).json()).status,"completed");
+    const retiredRun=(await (await startRun(admin)).json()).id;
+    assert.equal((await stepRun(retiredRun,"approve",0,secondAdmin)).status,200);
     assert.deepEqual((await published(user)).map(x=>x.version),[4]);
     assert.equal((await respond({action:"propose",body:"Stale request"})).status,409);
     assert.equal((await respond({action:"note",body:"Follow-up verified"})).status,200);
@@ -971,6 +988,9 @@ test(
     const findAsAgent=async ()=>(await (await request(agentPath,{prompt:"lookup procedure"},admin)).json()).answer;
     assert.equal(await findAsAgent(),"Found approved procedure");
     assert.equal((await reviewBook(latestBook,"retired",admin)).status,200);
+    assert.equal((await stepRun(retiredRun,"pass",0)).status,409);
+    assert.equal((await stepRun(retiredRun,"fail",0)).status,200);
+    assert.equal((await (await stepRun(retiredRun,"rollback",0)).json()).status,"rolled_back");
     assert.deepEqual(await published(admin),[]);
     assert.doesNotMatch(await findRunbook(admin),/Runbook v4/);
     assert.equal(await findAsAgent(),"No approved procedure");

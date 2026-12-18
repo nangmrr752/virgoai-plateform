@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { ClipboardCheck, RefreshCw } from "lucide-react";
 
-function requests(agents, { studio, security, remediation, runbooks }) {
+function requests(
+  agents,
+  { studio, security, remediation, runbooks, executions },
+) {
   return [
     ...agents.map((a) => ({
       source: "Agents",
@@ -28,6 +31,21 @@ function requests(agents, { studio, security, remediation, runbooks }) {
         ? "Approval queues this stage for execution."
         : "This workflow is paused. Resume it in Studio to approve.",
       path: "studio-automation/" + s.id,
+      payload: (ok) => ({ action: ok ? "approve" : "reject" }),
+    })),
+    ...executions.map((r) => ({
+      source: "Execution",
+      id: r.id,
+      title: r.environment + " · " + r.title,
+      time: r.created_at,
+      context: r.email + " · Version " + r.version,
+      detail: [
+        ...r.steps.map((step, i) => i + 1 + ". " + step),
+        "Rollback\n" + r.rollback,
+      ].join("\n\n"),
+      effect:
+        "Allows the requester to record manual steps. No commands run automatically.",
+      path: "executions/" + r.id,
       payload: (ok) => ({ action: ok ? "approve" : "reject" }),
     })),
     ...runbooks.map((b) => ({

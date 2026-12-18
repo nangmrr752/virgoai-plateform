@@ -14,6 +14,7 @@ const labels = {
   PipelineRetry: "Retry failed GitLab pipelines with Duo",
   MCPReview: "Review MCP calls",
   StudioReview: "Review Studio runs",
+  RunbookStaging: "Run staging procedures", RunbookProduction: "Run production procedures",
 };
 const policies = {
   MCP: "Agent MCP calls awaiting approval",

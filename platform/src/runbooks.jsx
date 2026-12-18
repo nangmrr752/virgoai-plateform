@@ -36,6 +36,17 @@ export function RunbookLibrary({ api, back, user }) {
       clearTimeout(timer);
     };
   }, [q, rev]);
+  const [workflow, openWorkflow] = useState(null);
+  const studio = user.modules.includes("Studio");
+  if (workflow)
+    return (
+      <Execution
+        api={api}
+        user={user}
+        book={workflow.id}
+        back={() => openWorkflow(null)}
+      />
+    );
   async function retire() {
     if (
       !confirm(
@@ -58,6 +69,11 @@ export function RunbookLibrary({ api, back, user }) {
           Documents
         </button>
         <h1>Runbooks</h1>
+        {studio && (
+          <button className="right" onClick={() => openWorkflow({})}>
+            Run history
+          </button>
+        )}
       </div>
       <p>
         Approved procedures for {user.team}. Chat, agents and Studio can find
@@ -117,6 +133,14 @@ export function RunbookLibrary({ api, back, user }) {
                 </small>
               </div>
               <h2>{selected.title}</h2>
+              {studio && (
+                <button
+                  className="primary"
+                  onClick={() => openWorkflow(selected)}
+                >
+                  Create workflow
+                </button>
+              )}
               <div className="rb-copy">{selected.body}</div>
               {user.role === "admin" && (
                 <button className="right" onClick={retire}>
@@ -368,5 +392,292 @@ export function IncidentRunbooks(props) {
       </button>
       {shown && <RunbookPanel {...props} />}
     </>
+  );
+}
+
+function Execution({ api, user, book, back }) {
+  const [data, set] = useState(null),
+    [id, select] = useState(null),
+    [error, warn] = useState(""),
+    [busy, wait] = useState(false),
+    [environment, target] = useState(""),
+    [verification, verify] = useState(""),
+    [rollback, restore] = useState(""),
+    [note, record] = useState(""),
+    [preview, show] = useState(false);
+  async function load(action) {
+    wait(true);
+    warn("");
+    try {
+      let selected = id;
+      if (action === "submit") {
+        selected = (
+          await api("executions", { book, verification, environment, rollback })
+        ).id;
+        select(selected);
+      } else if (action) {
+        await api("executions/" + id, {
+          action,
+          note: action === "cancel" ? "Cancelled by operator" : note,
+          position: run.position,
+        });
+        record("");
+      }
+      const next = await api(
+        "executions" + (book && !selected ? "?book=" + book : ""),
+      );
+      set(next);
+      if (!environment) target(next.environments[0] || "");
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  const run = data?.runs.find((r) => r.id === id),
+    draft = !id && data?.preview,
+    item = run || draft;
+  const own = run?.operator === user.id;
+  const ready = verification.trim() && rollback.trim() && environment;
+  const steps =
+    run?.steps ||
+    (draft
+      ? [
+          ...draft.steps,
+          "Verification\n" + (verification || "Define the success criteria."),
+        ]
+      : []);
+  const actionButton = (action, label, disabled = false) => (
+    <button
+      disabled={busy || disabled}
+      className={["pass", "submit"].includes(action) ? "primary" : ""}
+      onClick={() => load(action)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <section className="build rb">
+      <div className="row wrap">
+        <button onClick={back}>
+          <ArrowLeft /> Runbooks
+        </button>
+        <h1>
+          {draft ? (preview ? "Dry run" : "Workflow draft") : "Run history"}
+        </h1>
+        {!draft && actionButton(null, "Refresh")}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {data && (
+        <div className="rb-layout">
+          {draft ? (
+            <div className="card stack rb-fields">
+              <strong>Execution plan</strong>
+              <p>
+                Manual checkpoints only. Another administrator must approve the
+                plan before you start.
+              </p>
+              {preview ? (
+                <strong>
+                  {environment} · {steps.length} checkpoints
+                </strong>
+              ) : (
+                <>
+                  {data.environments.length ? (
+                    <label>
+                      Environment
+                      <select
+                        disabled={preview}
+                        value={environment}
+                        onChange={(e) => target(e.target.value)}
+                      >
+                        {data.environments.map((e) => (
+                          <option key={e}>{e}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <p>Ask an administrator for a runbook environment grant.</p>
+                  )}
+                  <label>
+                    Verification
+                    <textarea
+                      rows={3}
+                      disabled={preview}
+                      placeholder="How will you confirm recovery?"
+                      maxLength={1000}
+                      value={verification}
+                      onChange={(e) => verify(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Rollback instructions
+                    <textarea
+                      rows={4}
+                      disabled={preview}
+                      placeholder="How will you restore the previous state?"
+                      maxLength={1000}
+                      value={rollback}
+                      onChange={(e) => restore(e.target.value)}
+                    />
+                  </label>
+                </>
+              )}
+              {preview ? (
+                <>
+                  <button onClick={() => show(false)}>Edit plan</button>
+                  {actionButton("submit", "Request approval", !ready)}
+                </>
+              ) : (
+                <button
+                  className="primary"
+                  disabled={!ready}
+                  onClick={() => show(true)}
+                >
+                  Preview dry run
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="stack">
+              {!data.runs.length && <p>No runs yet.</p>}
+              {data.runs.map((r) => (
+                <button
+                  key={r.id}
+                  className="rb-choice"
+                  aria-pressed={r.id === id}
+                  onClick={() => {
+                    select(r.id);
+                    record("");
+                    warn("");
+                  }}
+                  disabled={busy}
+                >
+                  <span>
+                    #{r.id} · {r.title}
+                    <small>
+                      {r.environment} · {r.status.replace("_", " ")}
+                    </small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {item ? (
+            <article className="card stack">
+              <small>
+                {run?.environment || environment} · Version {item.version} ·{" "}
+                {steps.length} checkpoints
+              </small>
+              <h2>{item.title}</h2>
+              {preview && draft && (
+                <p>
+                  Dry run only. No request has been sent and no commands will
+                  run.
+                </p>
+              )}
+              {run && (
+                <>
+                  <small>
+                    {run.email} · {new Date(run.created_at).toLocaleString()}
+                  </small>
+                  {run.status === "pending" && (
+                    <p>
+                      Waiting for another administrator to review this plan in
+                      Approvals.
+                    </p>
+                  )}
+                  {!run.current_version && (
+                    <p>
+                      This version is no longer published. Further steps are
+                      blocked.
+                    </p>
+                  )}
+                  <progress
+                    value={run.position}
+                    max={steps.length}
+                    aria-label="Steps completed"
+                  />
+                </>
+              )}
+              {steps.map((s, i) => (
+                <div
+                  className="rb-step"
+                  key={i}
+                  aria-current={
+                    run?.position === i && run.status === "active"
+                      ? "step"
+                      : undefined
+                  }
+                >
+                  <b>{i < run?.position ? "✓" : i + 1}</b>
+                  <div className="rb-copy">{s}</div>
+                </div>
+              ))}
+              <div className="rb-panel">
+                <strong>Rollback</strong>
+                <div className="rb-copy">
+                  {run?.rollback ||
+                    rollback ||
+                    "Add recovery instructions before review."}
+                </div>
+              </div>
+              {own &&
+                run.status === "pending" &&
+                actionButton("cancel", "Cancel request")}
+              {own && ["active", "failed"].includes(run.status) && (
+                <>
+                  <label>
+                    {run.status === "failed"
+                      ? "Rollback evidence"
+                      : "Step " + (run.position + 1) + " result"}
+                    <textarea
+                      rows={3}
+                      value={note}
+                      maxLength={1000}
+                      onChange={(e) => record(e.target.value)}
+                    />
+                  </label>
+                  <div className="row wrap">
+                    {run.status === "failed" ? (
+                      actionButton(
+                        "rollback",
+                        "Record completed rollback",
+                        !note.trim(),
+                      )
+                    ) : (
+                      <>
+                        {actionButton("fail", "Record failure", !note.trim())}
+                        {actionButton(
+                          "pass",
+                          run.position === steps.length - 1
+                            ? "Verify and finish"
+                            : "Complete step",
+                          !note.trim() ||
+                            !run.current_version ||
+                            !data.environments.includes(run.environment),
+                        )}
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+              {run?.history.map((h, i) => (
+                <small key={i}>
+                  {new Date(h.at).toLocaleString()} · User #{h.actor} ·{" "}
+                  {h.action}{" "}
+                  {h.note && " · Step " + (h.position + 1) + " · " + h.note}
+                </small>
+              ))}
+            </article>
+          ) : (
+            <p>Select a run to review its checkpoints and results.</p>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
