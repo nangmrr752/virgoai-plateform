@@ -74,6 +74,10 @@ test(
           }));
         const hasTool = (name) =>
           request.tools?.some((tool) => tool.function?.name === name);
+        if(hasTool("virgo_knowledge_search") && last?.content==="lookup procedure")
+          return res.end(JSON.stringify({choices:[{message:{role:"assistant",content:null,tool_calls:[{id:"search-1",type:"function",function:{name:"virgo_knowledge_search",arguments:JSON.stringify({query:"checkoutlatency"})}}]}}]}));
+        if(hasTool("virgo_knowledge_search") && last?.role==="tool")
+          return res.end(JSON.stringify({choices:[{message:{role:"assistant",content:last.content.includes("Runbook v4")?"Found approved procedure":"No approved procedure"}}]}));
         if (hasTool("virgo_memory_remember") && last?.content === "remember note")
           return res.end(JSON.stringify({
             choices: [{
@@ -198,7 +202,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance","0021_incident_response"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance","0021_incident_response","0022_runbooks"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -514,6 +518,37 @@ test(
     );
     const resolved=await (await request("security/incidents/"+incidentId,null,admin)).json();
     assert.ok(resolved.incident.resolved_at);
+    const rbPath="runbooks/incident/"+incidentId;
+    const draft={action:"draft",title:"Checkout latency",body:"Check checkoutlatency and queue depth.",version:0};
+    const published=async cookie=>(await (await request("runbooks",null,cookie)).json());
+    const writeBook=(data)=>request(rbPath,data,admin);
+    assert.equal((await request(rbPath,null,user)).status,403);
+    assert.equal((await request(rbPath,draft,user)).status,403);
+    assert.equal((await writeBook({...draft,body:"token=private"})).status,400);
+    assert.equal((await writeBook(draft)).status,201);
+    assert.equal((await writeBook(draft)).status,409);
+    const submitBook=async version=>{
+      const saved=await writeBook({...draft,action:"pending",version});
+      assert.equal(saved.status,201);
+      return (await saved.json()).id;
+    };
+    const bookId=await submitBook(1);
+    assert.deepEqual(await published(user),[]);
+    assert.equal((await writeBook({...draft,version:2})).status,409);
+    const reviewBook=(id,decision,cookie)=>request("runbooks/review/"+id,{decision},cookie);
+    assert.equal((await reviewBook(bookId,"approved",admin)).status,403);
+    assert.equal((await reviewBook(bookId,"approved",user)).status,403);
+    assert.equal((await reviewBook(bookId,"approved",secondAdmin)).status,200);
+    assert.equal((await reviewBook(bookId,"approved",secondAdmin)).status,409);
+    assert.equal((await published(user))[0].version,2);
+    const newer=await submitBook(2);
+    assert.equal((await reviewBook(newer,"rejected",secondAdmin)).status,200);
+    const relatedBooks=await (await request(rbPath+"?q=checkoutlatency",null,admin)).json();
+    assert.equal(relatedBooks.history.length,3);
+    assert.match(relatedBooks.books[0].title,/Runbook v2/);
+    const latestBook=await submitBook(3);
+    assert.equal((await reviewBook(latestBook,"approved",secondAdmin)).status,200);
+    assert.deepEqual((await published(user)).map(x=>x.version),[4]);
     assert.equal((await respond({action:"propose",body:"Stale request"})).status,409);
     assert.equal((await respond({action:"note",body:"Follow-up verified"})).status,200);
     const noLongerActive = await (await request("security/dashboard", null, admin)).json();
@@ -918,6 +953,27 @@ test(
     );
     assert.equal((await request("admin/user", other, admin)).status, 200);
     const foreign = await session(other);
+    assert.deepEqual(await published(foreign),[]);
+    const findRunbook=async cookie=>(await request("chat/Chat",{thread:randomUUID(),resource:"auto",prompt:"checkoutlatency"},cookie)).text();
+    assert.match(await findRunbook(admin),/Runbook v4/);
+    assert.doesNotMatch(await findRunbook(foreign),/Runbook v4/);
+    const runbookFlow="virgo-flow:2\n"+JSON.stringify({nodes:[
+      {id:"entry",kind:"start",next:"lookup",text:""},
+      {id:"lookup",kind:"knowledge",text:"{{last}}",next:"reply"},
+      {id:"reply",kind:"model",text:"Review {{last}}",repeat:1},
+    ].map(n=>({...n,x:0,y:0}))});
+    const rbFlow=await one("insert into resources(kind,title,body,author) values('Studio','Runbook lookup',$1,$2) returning id",runbookFlow,owner.id);
+    const runFlow=await request("chat/Studio",{thread:randomUUID(),resource:rbFlow.id,prompt:"checkoutlatency"},secondAdmin);
+    assert.match(await runFlow.text(),/Runbook v4/);
+    const lookupAgent=await request("agents",{name:"Runbook lookup",description:"Search workspace procedures",instructions:"Retrieve relevant troubleshooting steps from workspace knowledge.",model:"local",audience:"all",tools:["knowledge.search"],memory_enabled:false,allow_delegation:false,max_tool_rounds:2},admin);
+    assert.equal(lookupAgent.status,201);
+    const agentPath="agents/"+(await lookupAgent.json()).id+"/run";
+    const findAsAgent=async ()=>(await (await request(agentPath,{prompt:"lookup procedure"},admin)).json()).answer;
+    assert.equal(await findAsAgent(),"Found approved procedure");
+    assert.equal((await reviewBook(latestBook,"retired",admin)).status,200);
+    assert.deepEqual(await published(admin),[]);
+    assert.doesNotMatch(await findRunbook(admin),/Runbook v4/);
+    assert.equal(await findAsAgent(),"No approved procedure");
     assert.deepEqual(
       await (await request("library", null, foreign)).json(),
       [],

@@ -1,0 +1,61 @@
+.rb-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+  gap: 20px;
+  align-items: start;
+}
+.rb .rb-choice {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+  white-space: normal;
+}
+.rb-choice small {
+  display: block;
+  margin-top: 4px;
+}
+.rb-choice[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.rb,
+.rb-panel {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rb-copy {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+.rb-panel {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.rb-panel summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-weight: 600;
+}
+.rb-panel textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+.rb-layout > .stack:first-child {
+  max-height: 55vh;
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .rb-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .rb-layout > .stack:first-child {
+    max-height: 26vh;
+  }
+  .rb-panel button {
+    white-space: normal;
+    min-height: 44px;
+  }
+}

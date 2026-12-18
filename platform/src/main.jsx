@@ -1144,6 +1144,7 @@ function Workspace({ page, user, org, fail }) {
     return (
       <>
         <Library
+          api={api}
           kind={kind}
           Icon={Icon}
           items={items}

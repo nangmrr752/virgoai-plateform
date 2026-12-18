@@ -646,3 +646,13 @@ Security responders can add investigation notes, reference related workspace inc
 A different administrator reviews each proposal in **Approvals**. Approving a plan uses the configured Duo approval policy. Private decision notes stay in the reviewer's history. Approval authorizes manual work and never runs a command. The owner or an administrator records the outcome after approval, or cancels the task with a reason. Refresh Security after an external review. Complete or cancel pending and approved tasks before resolving the incident.
 
 Use **Update → Resolve with notes** to record recovery. **Download report** creates a local text file with assignment, target, resolution, timeline, remediation history, up to 100 recent evidence events and the latest 10 AI assessments. AI root cause assessments are advisory. Check the file for sensitive information before sharing it.
+
+### Incident runbooks
+
+From **Security → Incidents → Response**, open **Find similar incidents and runbooks** on active incidents or **Runbook and history** on resolved and closed incidents. Search ranks keyword matches in approved procedures and the titles and resolutions of prior incidents within the workspace.
+
+1. Start with the resolution, completed manual actions and any approved triage recommendation. Remove identifying information, credentials and internal details that should stay in Security. Use **Draft with AI** optionally. Confirming sends the visible procedure to the configured Chat model using the workspace's model controls and usage accounting. Review the output for correctness.
+2. **Save draft** records a version visible only to Security users. **Submit for review** records a new version in Approvals. A pending version prevents another submission. Rejected versions remain in history.
+3. A different workspace administrator reviews the exact submitted version in **Approvals**. Approval publishes its title and procedure to the whole workspace. Private review notes remain in the reviewer's history. The previous publication remains available until its replacement is approved or it is retired.
+4. **Knowledge → Runbooks** searches up to 100 published results. Chat automatic keyword search, agent knowledge.search and Studio Knowledge nodes (including scheduled runs) retrieve current publications. Vector-only search continues to use indexed documents. Retrieving a runbook never grants permission to execute it.
+5. Administrators can retire a publication from Knowledge. Future searches exclude it and do not restore older versions. Earlier conversations and completed runs retain their original content.

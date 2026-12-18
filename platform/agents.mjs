@@ -1,3 +1,4 @@
+import {matchingBooks} from "./runbooks.mjs";
 import { createHash } from "node:crypto";
 import { usableTools, callApprovedTool } from "./mcp.mjs";
 
@@ -449,6 +450,7 @@ export function installAgentRoutes({
                   user.role,
                   user.team,
                 );
+                docs.unshift(...await matchingBooks(rows,user.team,query));
                 result = retrieve(docs, query, false).map(({ title, part, text }) => ({ title, part, text }));
                 break;
               }

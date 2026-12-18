@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ClipboardCheck, RefreshCw } from "lucide-react";
 
-function requests(agents, { studio, security, remediation }) {
+function requests(agents, { studio, security, remediation, runbooks }) {
   return [
     ...agents.map((a) => ({
       source: "Agents",
@@ -29,6 +29,18 @@ function requests(agents, { studio, security, remediation }) {
         : "This workflow is paused. Resume it in Studio to approve.",
       path: "studio-automation/" + s.id,
       payload: (ok) => ({ action: ok ? "approve" : "reject" }),
+    })),
+    ...runbooks.map((b) => ({
+      source: "Runbook",
+      id: b.id,
+      title: b.title,
+      time: b.created_at,
+      context: "Incident #" + b.incident_id + " · Version " + b.version,
+      detail: b.body,
+      effect:
+        "Approval shares the title and procedure with this workspace, including Chat, agents and Studio knowledge search. Check for sensitive details before publishing.",
+      path: "runbooks/review/" + b.id,
+      payload: (ok) => ({ decision: ok ? "approved" : "rejected" }),
     })),
     ...remediation.map((t) => ({
       source: "Remediation",
@@ -135,7 +147,7 @@ export function Approvals({ api, user }) {
       </div>
       <p>
         {user.role === "admin"
-          ? "Review your requests, team MCP calls, security triage and manual remediation plans."
+          ? "Review your requests, team MCP calls, security triage, remediation plans and runbooks."
           : user.role === "reviewer" || user.grants?.includes("MCPReview")
             ? "Review your requests and non-admin MCP calls in your workspace."
             : "Review requests you are authorized to decide."}

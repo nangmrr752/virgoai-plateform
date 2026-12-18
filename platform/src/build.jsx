@@ -1,3 +1,4 @@
+import {RunbookLibrary} from "./runbooks.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Plus,
@@ -87,6 +88,7 @@ export function describe(kind, item, graphPrefix) {
 }
 
 export function Library({
+  api,
   kind,
   Icon,
   items,
@@ -105,6 +107,7 @@ export function Library({
   onRemove,
   onIndex,
 }) {
+  const [books,showBooks]=useState(false);
   const text = copy[kind];
   const [query, setQuery] = useState("");
   const [type, setType] = useState("All");
@@ -137,6 +140,8 @@ export function Library({
       d.type === type;
     return matches && typed;
   });
+  if (kind === "Knowledge" && books)
+    return <RunbookLibrary api={api} user={user} back={() => showBooks(false)} />;
   return (
     <section className="build" data-kind={kind}>
       <div className="page-head build-head">
@@ -150,6 +155,7 @@ export function Library({
           </div>
         </div>
         <div className="row build-actions">
+          {kind==="Knowledge"&&<button onClick={()=>showBooks(true)}>Runbooks</button>}
           {onAutomations && (
             <button onClick={onAutomations}>
               <Clock /> Automations

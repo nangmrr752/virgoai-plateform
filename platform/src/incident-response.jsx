@@ -1,3 +1,4 @@
+import {IncidentRunbooks} from "./runbooks.jsx";
 import React, { useEffect, useState } from "react";
 import { Download, Clock3 } from "lucide-react";
 import "./incident-response.css";
@@ -304,6 +305,7 @@ export function Response({ detail: d, user, api, refresh, openIncident }) {
           <p>{i.resolution || "No notes recorded."}</p>
         </div>
       )}
+      <IncidentRunbooks api={api} detail={d} openIncident={openIncident}/>
       {active.map((t) => (
         <section className="stack response-task" key={t.id}>
           <strong>

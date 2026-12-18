@@ -13,6 +13,7 @@
 !governance.mjs
 !access.mjs
 !agents.mjs
+!runbooks.mjs
 !security.mjs
 !incident-response.mjs
 !features.mjs
