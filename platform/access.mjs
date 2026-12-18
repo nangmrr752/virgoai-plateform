@@ -5,6 +5,8 @@ const permissions = [
   "Operations",
   "PodLogs",
   "BuildLogs",
+  "GitLabLogs",
+  "PipelineRetry",
   "MCPReview",
   "StudioReview",
   "RequireMFA",

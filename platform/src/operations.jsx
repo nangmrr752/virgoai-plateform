@@ -1,3 +1,4 @@
+import { GitlabCI } from "./gitlab-ci.jsx";
 import React, { useEffect, useState } from "react";
 import {
   Activity,
@@ -330,7 +331,7 @@ function LogReview({ api, pod, model, build, connection }) {
       </div>
       {build && (
         <small>
-          Jenkins · {build.job} #{build.number} ·{" "}
+          {build.provider || "Jenkins"} · {build.job} #{build.number} ·{" "}
           {build.text ? "Last 16,000 characters at most" : "Empty console"}
         </small>
       )}
@@ -439,7 +440,11 @@ function ConnectionPicker({ list, kind, value, onChange, disabled }) {
   if (!options.length) return null;
   return (
     <label>
-      {kind === "jenkins" ? "Jenkins job" : "Kubernetes cluster"}
+      {kind === "gitlab_ci"
+        ? "GitLab project"
+        : kind === "jenkins"
+          ? "Jenkins job"
+          : "Kubernetes cluster"}
       <select
         disabled={disabled}
         value={value}
@@ -470,6 +475,9 @@ export function Operations({ api, org }) {
 function Dashboard({ api, org, list }) {
   const [cluster, chooseCluster] = useState(
     list.find((x) => x.kind === "kubernetes")?.name || "",
+  );
+  const [project, chooseProject] = useState(
+    list.find((x) => x.kind === "gitlab_ci")?.name || "",
   );
   const [job, chooseJob] = useState(
     list.find((x) => x.kind === "jenkins")?.name || "",
@@ -516,7 +524,7 @@ function Dashboard({ api, org, list }) {
       {data && (
         <>
           <small>
-            {data.team} · Read-only · Health updated{" "}
+            {data.team} · Health updated{" "}
             {new Date(data.updated).toLocaleString(undefined, {
               dateStyle: "short",
               timeStyle: "short",
@@ -531,6 +539,12 @@ function Dashboard({ api, org, list }) {
             </button>
             <button aria-pressed={tab === "ci"} onClick={() => show("ci")}>
               Builds
+            </button>
+            <button
+              aria-pressed={tab === "gitlab"}
+              onClick={() => show("gitlab")}
+            >
+              GitLab
             </button>
             <button aria-pressed={tab === "logs"} onClick={() => show("logs")}>
               Log analysis
@@ -568,6 +582,34 @@ function Dashboard({ api, org, list }) {
               }}
             />
           )}
+          {tab === "gitlab" &&
+            (project ? (
+              <>
+                <ConnectionPicker
+                  list={list}
+                  kind="gitlab_ci"
+                  value={project}
+                  onChange={chooseProject}
+                />
+                <GitlabCI
+                  key={project}
+                  api={api}
+                  connection={project}
+                  open={(item) => {
+                    open(null);
+                    setBuild({ ...item, id: Date.now() });
+                  }}
+                />
+              </>
+            ) : (
+              <section className="card stack">
+                <h2>Connect GitLab CI/CD</h2>
+                <p>
+                  In Admin → Infrastructure, add a GitLab origin, numeric
+                  project ID and read-only token for this workspace.
+                </p>
+              </section>
+            ))}
           <div hidden={tab !== "health"}>
             <div className="stack">
               <div className="ops-metrics">

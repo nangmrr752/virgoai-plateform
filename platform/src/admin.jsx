@@ -91,7 +91,7 @@ export function AdminNav({ tab, go }) {
 
 const intro = {
   Infrastructure:
-    "Manage read-only connections by workspace. Test a saved connection to check access. Enabled connections appear in Operations.",
+    "Manage infrastructure connections by workspace. Test a saved connection to check access. Enabled connections appear in Operations.",
   "AI secrets":
     "Manage encrypted keys for deployment-wide inference. Saved keys are never displayed.",
   Providers:
@@ -146,7 +146,7 @@ export function Settings({ section, api, fail, teams }) {
                 <h2>
                   {spec.label}{" "}
                   <span className={"admin-status " + spec.status}>
-                    {spec.connection ? "Read-only" : spec.status === "live" ? "Live" : "Stored"}
+                    {kind === "gitlab_ci" ? "Live" : spec.connection ? "Read-only" : spec.status === "live" ? "Live" : "Stored"}
                   </span>
                 </h2>
                 <small>{spec.description}</small>
@@ -265,7 +265,8 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
           <div className="connection-info">
             <small>
               {entry.config.team} ·{" "}
-              {entry.config.namespace || entry.config.username}
+              {entry.config.namespace || entry.config.username || "Project #" + entry.config.project}
+              {kind === "gitlab_ci" && (entry.secrets.retry_token ? " · Duo retries enabled" : " · Read-only")}
             </small>
             <small>{entry.config.endpoint}</small>
             <small
@@ -406,7 +407,7 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
       })}
       {spec.connection && entry && (
         <small>
-          Re-enter the token if you change the destination, account or
+          Re-enter all saved tokens if you change the destination, account or
           workspace.
         </small>
       )}

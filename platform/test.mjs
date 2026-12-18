@@ -2026,6 +2026,13 @@ test("Admin settings encrypt secrets, never return them and send signed tests", 
   assert.deepEqual(await connections(),[]);
   assert.equal((await a("operations/jenkins/console?connection=Stage",{number:1},owner)).status,404);
   assert.equal((await a("admin/settings/delete",profile,owner)).status,200);
+  const ci = {kind:"gitlab_ci",name:"Project",config:{team:"Sales",endpoint:"https://gitlab.example.org",project:"12"},secrets:{token,retry_token:"private-write-token"}};
+  assert.equal((await save(ci)).status,200);
+  assert.deepEqual(await connections(),[]);
+  assert.equal((await a("operations/gitlab?connection=Project",undefined,owner)).status,404);
+  assert.equal((await save({...ci,config:{...ci.config,project:"99"},secrets:{token}})).status,400);
+  assert.ok(!(await (await a("admin/settings",undefined,owner)).text()).includes("private-write-token"));
+  assert.equal((await a("admin/settings/delete",ci,owner)).status,200);
   const hookUrl = "http://127.0.0.1:" + hook.address().port + "/hook";
 
   // Validation: Teams needs https, credentials may not hide in URLs, unknown kinds fail.
@@ -2799,4 +2806,52 @@ test("Jenkins limits build reads to the configured workspace and filters console
   assert.equal(await reader.console(7),"failed\n[redacted]");
   await assert.rejects(reader.console("../"));
   await assert.rejects(jenkinsReader("IT",env,()=>new Response("<html>login",{headers:{"content-type":"text/html"}})).history());
+});
+
+test("GitLab CI uses separate credentials, checks pipeline identity and requires fresh approval",async()=>{
+  const {gitlabCI,installGitlab}=await import("./gitlab-ci.mjs");
+  const cfg={endpoint:"https://ci.example.org",project:"42",token:"read",retry_token:"write",revision:"one"};
+  const failed={id:7,sha:"abcdef",ref:"main",status:"failed"};
+  let writes=0,approved=false,revision="one";
+  const request=async(url,opts)=>{
+    assert.equal(url.origin,cfg.endpoint);
+    assert.equal(opts.redirect,"error");
+    assert.ok(url.pathname.startsWith("/api/v4/projects/42/"));
+    if(opts.method==="POST"){
+      assert.equal(url.pathname,"/api/v4/projects/42/pipelines/7/retry");
+      assert.equal(opts.headers["PRIVATE-TOKEN"],"write");
+      writes++;
+      return Response.json({...failed,status:"pending"});
+    }
+    assert.equal(opts.headers["PRIVATE-TOKEN"],"read");
+    if(url.pathname.endsWith("/releases"))return new Response("",{status:403});
+    if(url.pathname.endsWith("/7"))return Response.json(failed);
+    return Response.json([{...failed,secret:"discard"}]);
+  };
+  assert.throws(()=>gitlabCI({...cfg,project:"../"}));
+  const reader=gitlabCI(cfg,request);
+  await assert.rejects(reader.trace("../../"));
+  const data=await reader.overview();
+  assert.equal(data.releases,null);
+  assert.equal(data.pipelines[0].status,"failed");
+  assert.ok(!JSON.stringify(data).includes("discard"));
+  const routes={};
+  const register=(name,handler)=>routes[name]=handler;
+  installGitlab({app:{post:register,get:register},base:"",event:async()=>{},
+    check:(ok,msg)=>{if(!ok)throw Error(msg)},confirm:async()=>approved,
+    resolve:async()=>gitlabCI({...cfg,revision},request)});
+  const user={role:"member",grants:[]};
+  const retry=()=>routes["/gitlab/retry"]({user,body:{number:7,sha:failed.sha},query:{connection:"demo"}},{json:r=>r});
+  await assert.rejects(retry(),/permission/);
+  user.grants.push("PipelineRetry");
+  await assert.rejects(retry(),/Duo/);
+  approved=true;
+  let reads=0;
+  const changed={post:register,get:register};
+  installGitlab({app:changed,base:"/race",event:async()=>{},confirm:async()=>true,
+    check:(ok,msg)=>{if(!ok)throw Error(msg)},resolve:async()=>gitlabCI({...cfg,revision:String(++reads)},request)});
+  await assert.rejects(routes["/race/gitlab/retry"]({user,body:{number:7,sha:failed.sha},query:{connection:"demo"}},{}),/changed/);
+  assert.equal(writes,0);
+  await retry();
+  assert.equal(writes,1);
 });

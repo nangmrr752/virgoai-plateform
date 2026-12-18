@@ -593,3 +593,15 @@ Open **Operations → Builds** to inspect up to 20 recent builds for one job. To
 - JENKINS_USER and JENKINS_API_TOKEN belong to a dedicated read-only account with access to that job. See [Jenkins scripted client authentication](https://www.jenkins.io/doc/book/system-administration/authenticating-scripted-clients/) and the [remote API](https://www.jenkins.io/doc/book/using/remote-access-api/).
 
 Operations grants history access. Also grant BuildLogs for console reads. Administrators have both permissions. The server accepts positive build numbers for the configured job, including older builds. It rejects redirects and consoles over four million characters. Review log records the read in the audit trail and opens up to the last 16,000 filtered characters for editing. Check for remaining secrets before selecting Analyze with AI. Refresh builds manually for updates. This integration cannot trigger or retry jobs.
+
+### GitLab CI/CD
+
+In **Admin → Infrastructure → GitLab CI/CD**, choose a workspace and enter a unique connection name, the HTTPS origin (for example https://gitlab.com), numeric project ID and a dedicated read-only API token. This connection is independent of Coder. GitLab installations under a URL subpath are unsupported. Test checks pipeline listing only.
+
+Reopen **Operations → GitLab** and select a project. Each view shows up to 20 recent records. Filters search those records locally. Merge request summaries show open requests, source and target branches, draft status and update time. Deployment filters accept an environment or Git ref. Unavailable sections can indicate missing access or disabled features.
+
+- Operations grants project metadata and failed job summaries. GitLabLogs separately grants access to project job traces. Traces over four million characters are rejected. Review the filtered excerpt (up to 16,000 characters) for remaining secrets before sending it to the configured model.
+- Leave the optional retry token empty for read-only use. To allow retries, supply a separate project-scoped token authorized to retry pipelines, enable Duo approvals under Admin → Two-step, and grant PipelineRetry alongside Operations. Administrators have both grants. Every retry requires the requesting user's Duo Push confirmation. This is single-user confirmation, not a second reviewer.
+- Retrying a failed pipeline can repeat deployment actions. Virgo checks the pipeline status and commit before and after approval, checks that the connection has not changed, and records requests and outcomes in the audit log. Verify an uncertain result in GitLab before repeating the request.
+
+See GitLab's [pipeline retry API](https://docs.gitlab.com/api/pipelines/#retry-jobs-in-a-pipeline) and [job trace API](https://docs.gitlab.com/api/jobs/#retrieve-a-log-file-for-a-job).

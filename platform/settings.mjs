@@ -80,6 +80,11 @@ export const catalog = {
     url("endpoint", "Job URL", { required: true, https: true, placeholder: "https://ci.example.org/job/main/" }),
     text("username", "Service account", { required: true }),
   ]),
+  gitlab_ci: connection("GitLab CI/CD", "Monitor one project. A separate retry token enables failed pipeline retries with Duo approval.", [
+    url("endpoint", "GitLab origin", { required: true, https: true, placeholder: "https://gitlab.com" }),
+    text("project", "Numeric project ID", { required: true }),
+    secret("retry_token", "Retry API token (optional)"),
+  ]),
   inference: {
     section: "AI secrets",
     label: "Inference credentials",
@@ -578,13 +583,13 @@ export function installSettingsRoutes(
     if (spec.connection) {
       if (spec.fields.some(f => f.type !== "secret" && !config[f.name]))
         bad("Complete all connection fields");
-      if (existing && !secrets.token && spec.fields.some(f =>
+      if (existing && (!secrets.token || (merged.retry_token && !secrets.retry_token)) && spec.fields.some(f =>
         f.type !== "secret" && existing.config[f.name] !== config[f.name]))
-        bad("Re-enter the token when changing the workspace or destination");
+        bad("Re-enter all saved tokens when changing the workspace or destination");
       try {
         connectionReader(kind, { ...config, ...merged });
       } catch {
-        bad("Check the API origin and namespace or Jenkins job URL");
+        bad("Check the HTTPS origin, namespace, project ID or Jenkins job URL");
       }
     }
     const conflict = spec.requires?.(config, merged);
@@ -643,7 +648,7 @@ export function installSettingsRoutes(
       let result = "Failed";
       try {
         const reader = connectionReader(kind, s);
-        if (kind === "jenkins") {
+        if (kind === "jenkins" || kind === "gitlab_ci") {
           await reader.history();
           result = "Connected";
         } else {

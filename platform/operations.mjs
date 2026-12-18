@@ -1,3 +1,4 @@
+import { gitlabCI, installGitlab } from "./gitlab-ci.mjs";
 import { containsCredential } from "./governance.mjs";
 
 const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -276,6 +277,7 @@ export function jenkinsReader(team, env = process.env, request = fetch) {
   };
 }
 export function connectionReader(kind, s) {
+  if (kind === "gitlab_ci") return gitlabCI(s);
   if (kind === "kubernetes")
     return clusterReader(s.team, {
       OPS_TEAM: s.team,
@@ -295,6 +297,7 @@ export function connectionReader(kind, s) {
 
 export function installOperations({
   settings,
+  confirm,
   app,
   one,
   rows,
@@ -316,7 +319,7 @@ export function installOperations({
   app.get(base + "/connections", async (req, res) => {
     const team = req.user.team;
     const list = await rows(
-      "select kind,name from settings where enabled and kind in ('jenkins','kubernetes') and config->>'team'=$1 order by name",
+      "select kind,name from settings where enabled and kind in ('jenkins','kubernetes','gitlab_ci') and config->>'team'=$1 order by name",
       team,
     );
     const local = team === (process.env.OPS_TEAM || "General");
@@ -329,6 +332,7 @@ export function installOperations({
   async function resolve(req, kind) {
     const team = req.user.team;
     const name = req.query.connection;
+    if (kind === "gitlab_ci" && !name) return null;
     if (name === undefined || name === "")
       return kind === "jenkins" ? jenkinsReader(team) : clusterReader(team);
     if (typeof name !== "string") return null;
@@ -336,6 +340,7 @@ export function installOperations({
     if (!s?.enabled || s.team !== team) return null;
     return connectionReader(kind, s);
   }
+  installGitlab({ app, base, resolve, check, event, confirm, sanitize });
   const buildLogs = (user) =>
     user.role === "admin" || user.grants.includes("BuildLogs");
   app.get(base + "/jenkins", async (req, res) => {

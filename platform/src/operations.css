@@ -139,3 +139,40 @@
     grid-column: span 2;
   }
 }
+.gl-record {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+}
+.gl-record small {
+  display: block;
+}
+.gl-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px minmax(120px, 1fr) minmax(
+      145px,
+      1fr
+    );
+  align-items: center;
+  gap: 12px;
+}
+.gl-line b {
+  text-transform: capitalize;
+}
+.gl-jobs {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 12px;
+  display: grid;
+  gap: 12px;
+}
+@media (max-width: 950px) {
+  .gl-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .gl-line > small,
+  .gl-line > .row {
+    grid-column: 1/-1;
+  }
+}

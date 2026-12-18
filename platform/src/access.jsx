@@ -9,6 +9,8 @@ const labels = {
   Operations: "Operations",
   PodLogs: "Read pod logs",
   BuildLogs: "Read Jenkins console logs",
+  GitLabLogs: "Read GitLab job logs",
+  PipelineRetry: "Retry failed GitLab pipelines with Duo",
   MCPReview: "Review MCP calls",
   StudioReview: "Review Studio runs",
 };

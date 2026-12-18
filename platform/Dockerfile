@@ -14,7 +14,7 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=3080
 COPY --from=build --chown=node:node /app/dist dist
 COPY --from=build --chown=node:node /app/node_modules node_modules
-COPY --chown=node:node operations.mjs governance.mjs access.mjs api.mjs automations.mjs metrics.mjs workflow.mjs agents.mjs security.mjs features.mjs capabilities.mjs integrations.mjs mcp.mjs settings.mjs notify.mjs mfa.mjs duo.mjs workspace.mjs schema.sql migrate.mjs ./
+COPY --chown=node:node gitlab-ci.mjs operations.mjs governance.mjs access.mjs api.mjs automations.mjs metrics.mjs workflow.mjs agents.mjs security.mjs features.mjs capabilities.mjs integrations.mjs mcp.mjs settings.mjs notify.mjs mfa.mjs duo.mjs workspace.mjs schema.sql migrate.mjs ./
 COPY --chown=node:node migrations ./migrations
 USER node
 EXPOSE 3080
