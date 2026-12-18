@@ -4,13 +4,17 @@ const permissions = [
   "Security",
   "MCPReview",
   "StudioReview",
+  "RequireMFA",
 ];
 const channels = ["MCP", "Studio", "Security"];
 
-export function installAccess(app, { one, rows, check, field }) {
+export function installAccess(app, { one, rows, check, field, event }) {
   const route = "/api/admin/access";
   const members = (team) =>
-    rows("select id,email,role from people where team=$1 order by email", team);
+    rows(
+      "select id,email,role,directory_groups,directory_synced from people where team=$1 order by email",
+      team,
+    );
   app.get(route, async (req, res) => {
     const team = field(req.query.team ?? req.user.team, 60);
     check(
@@ -26,6 +30,7 @@ export function installAccess(app, { one, rows, check, field }) {
       team,
       people: await members(team),
       permissions,
+      directoryEnabled: !!process.env.OIDC_ISSUER,
       channels,
       revision: stored?.revision ?? 0,
       ...(stored?.config ?? { roles: [], groups: [], independent: [] }),
@@ -79,8 +84,15 @@ export function installAccess(app, { one, rows, check, field }) {
       permissions: list(r.permissions, (p) => permissions.includes(p)),
     }));
     const groups = entries(req.body.groups, (g) => ({
+      directory: g.directory ? field(g.directory, 500) : "",
       roles: list(g.roles, (name) => roles.some((r) => r.name === name)),
     }));
+    check(
+      process.env.SETTINGS_KEY ||
+        !roles.some((r) => r.permissions.includes("RequireMFA")),
+      "Set SETTINGS_KEY before requiring authenticator enrollment.",
+      409,
+    );
     const independent = list(req.body.independent, (c) => channels.includes(c));
     const grants = {};
     for (const role of roles) {
@@ -123,4 +135,56 @@ export function installAccess(app, { one, rows, check, field }) {
     check(result, "Workspace access changed. Reload before saving.", 409);
     res.json({ ok: true });
   });
+
+  for (const admin of [false, true]) {
+    const base = admin ? "/api/admin/sessions" : "/api/account/sessions";
+    app.get(base, async (req, res) => {
+      res.set("Cache-Control", "no-store");
+      res.json(
+        await rows(
+          `select s.public_id as id,s.started,s.expires,s.method,p.email,p.team,
+          s.token=$1 as current from sessions s join people p on p.id=s.person
+         where s.expires>now() and p.role!='disabled' and ($2::boolean or p.id=$3)
+         order by current desc,s.expires desc`,
+          req.token,
+          admin,
+          req.user.id,
+        ),
+      );
+    });
+    app.post(base + "/revoke", async (req, res) => {
+      const id = req.body?.id;
+      const others = !admin && id === "others";
+      check(
+        others ||
+          (typeof id === "string" &&
+            /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)),
+        "Invalid session",
+        400,
+      );
+      const revoked = await rows(
+        `delete from sessions where token<>$1 and ($2::boolean or person=$3)
+          and ($4::uuid is null or public_id=$4) and expires>now() returning person`,
+        req.token,
+        admin,
+        req.user.id,
+        others ? null : id,
+      );
+      check(
+        others || revoked.length,
+        "Session not found or is your current session",
+        404,
+      );
+      if (revoked.length)
+        await event(
+          req,
+          "Admin",
+          "Revoked " +
+            revoked.length +
+            " session(s) for account #" +
+            revoked[0].person,
+        );
+      res.json({ revoked: revoked.length });
+    });
+  }
 }

@@ -67,15 +67,14 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
     return fromBase32(open(key, row.totp_secret, aad(row.id)).secret);
   };
 
-  let cached = { at: 0, value: null };
-  async function policy() {
-    if (Date.now() - cached.at < 5000) return cached.value;
-    const row = await one("select enabled,config from settings where kind='mfa' and name='default'");
-    const value = row?.enabled ? row.config.enforce || "off" : "off";
-    cached = { at: Date.now(), value };
-    return value;
+  async function requiredFor(user) {
+    if (user.grants?.includes("RequireMFA")) return true;
+    const row = await one("select config from settings where kind='mfa' and name='default' and enabled");
+    const policy = row?.config;
+    return policy?.enforce === "everyone" ||
+      (policy?.enforce === "admins" && user.role === "admin") ||
+      (policy?.enforce === "selected roles" && policy["role_" + user.role] === true);
   }
-  const requiredFor = (p, role) => p === "everyone" || (p === "admins" && role === "admin");
 
   async function newRecoveryCodes(person) {
     const codes = Array.from({ length: 10 }, () => {
@@ -104,10 +103,16 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
   // policy requires two-step sign-in for a password account without it.
   async function gate(req, res, next) {
     if (!req.user) return next();
-    const p = await policy();
+    const needsStep = req.user.local && !req.user.mfa_on && await requiredFor(req.user);
+    const useDuo = needsStep && await duo.signInEnabled();
+    if (useDuo && req.user.method !== "duo") {
+      await rows("delete from sessions where token=$1", req.token);
+      req.user = null;
+      return next();
+    }
+    delete req.user.method;
     req.user.mfa = req.user.mfa_on;
-    req.user.mfaSetupRequired =
-      requiredFor(p, req.user.role) && req.user.local && !req.user.mfa_on && !(await duo.signInEnabled());
+    req.user.mfaSetupRequired = needsStep && !useDuo;
     delete req.user.mfa_on;
     delete req.user.local;
     if (req.user.mfaSetupRequired && !/^\/(state|logout|account\/mfa(\/.*)?)$/.test(req.path))
@@ -141,7 +146,7 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
     check(ok, "That code didn't work. Try the current code.", 401);
     await rows("delete from mfa_tickets where token=$1", ticket);
     await rows("delete from login_attempts where key=$1", account);
-    await session(res, user.id);
+    await session(res, user.id, how);
     await event({ user }, "Admin", "Signed in with two-step (" + how + ")");
     res.json({ ok: true });
   });
@@ -195,7 +200,7 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
       return fail("Duo did not approve this sign-in.");
     }
     await rows("delete from login_attempts where key=$1", "account:" + createHash("sha256").update(user.email.toLowerCase()).digest("hex"));
-    await session(res, user.id);
+    await session(res, user.id, "duo");
     await event({ user }, "Admin", "Signed in with two-step (Duo)");
     res.redirect(303, "/");
   });
@@ -206,7 +211,7 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
     const left = await one("select count(*)::int n from mfa_recovery where person=$1 and used_at is null", req.user.id);
     res.json({
       enabled: !!me.totp_enabled_at, since: me.totp_enabled_at, recoveryLeft: left.n,
-      required: requiredFor(await policy(), req.user.role), passwordAccount: me.local, available: !!key,
+      required: me.local && await requiredFor(req.user), passwordAccount: me.local, available: !!key,
     });
   });
 
@@ -258,7 +263,7 @@ export function installMfa({ app, rows, one, check, event, session, consumeLogin
 
   app.post("/api/account/mfa/disable", async (req, res) => {
     check(req.user);
-    check(!requiredFor(await policy(), req.user.role), "Your organization requires two-step sign-in", 409);
+    check(!(await requiredFor(req.user)), "Your organization requires two-step sign-in", 409);
     await confirmOwner(req);
     await rows("update people set totp_secret=null,totp_key_id=null,totp_enabled_at=null,totp_step=0 where id=$1", req.user.id);
     await rows("delete from mfa_recovery where person=$1", req.user.id);

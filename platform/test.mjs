@@ -194,7 +194,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -238,6 +238,23 @@ test(
     const user = await session(member);
     const userState = await (await request("state", null, user)).json();
     assert.ok(userState.user.modules.includes("Agents"));
+    const listSessions = async (cookie,scope="account") => (await request(scope+"/sessions",null,cookie)).json();
+    const [own] = await listSessions(user);
+    assert.ok(own.current && own.id && own.started && own.method==="password");
+    assert.ok(!("token" in own));
+    assert.equal((await request("admin/sessions",null,user)).status,403);
+    const adminSession = (await listSessions(admin))[0];
+    assert.equal((await request("account/sessions/revoke",{id:adminSession.id},user)).status,404);
+    assert.equal((await request("admin/sessions/revoke",{id:adminSession.id},admin)).status,404);
+    const parallel = await session(member);
+    const otherSession = (await listSessions(parallel))[0];
+    assert.equal((await request("admin/sessions/revoke",{id:otherSession.id},user)).status,403);
+    assert.equal((await request("admin/sessions/revoke",{id:otherSession.id},admin)).status,200);
+    assert.equal((await request("metrics",null,parallel)).status,401);
+    const extra = await session(member);
+    assert.equal((await request("account/sessions/revoke",{id:"others"},user)).status,200);
+    assert.equal((await request("metrics",null,extra)).status,401);
+    assert.equal((await listSessions(user)).length,1);
     const rights = {
       team: "General", revision: 0, independent: [],
       roles: [
@@ -370,12 +387,11 @@ test(
     const me = (await (await request("state", null, user)).json()).user;
     const insertRun = async (fields) =>
       Number((await db.query(
-        `insert into agent_runs(agent_id,person,team,status,prompt,model,lease_until,attempts,tool_in_progress)
-         values($1,$2,'General',$3,$4,'local',$5,$6,$7) returning id`,
+        `insert into agent_runs(agent_id,person,team,status,prompt,model,lease_until,attempts,tool_in_progress,not_before)
+         values($1,$2,'General',$3,$4,'local',$5,$6,$7,case when $3='queued' then now()+interval '1 hour' else now() end) returning id`,
         [memoryAgent.id, me.id, fields.status, fields.prompt, fields.lease ?? null, fields.attempts ?? 0, fields.tool ?? false],
       )).rows[0].id);
     const held = await insertRun({ status: "queued", prompt: "plain question" });
-    await db.query("update agent_runs set not_before=now()+interval '1 hour' where id=$1", [held]);
     const blocked = await request("agents/" + memoryAgent.id + "/run?wait=0", { prompt: "plain question" }, user);
     assert.equal(blocked.status, 429, "one active run per user");
     assert.equal((await (await request("agents/runs/" + held + "/cancel", {}, user)).json()).status, "cancelled");
@@ -388,7 +404,6 @@ test(
     assert.equal(resumed.status, "succeeded", "a run interrupted outside a tool call is retried");
     assert.equal((await db.query("select attempts from agent_runs where id=$1", [crashed])).rows[0].attempts, 2);
     const waiting = await insertRun({ status: "queued", prompt: "plain question" });
-    await db.query("update agent_runs set not_before=now()+interval '1 hour' where id=$1", [waiting]);
     const cancelled = await (await request("agents/runs/" + waiting + "/cancel", {}, user)).json();
     assert.equal(cancelled.status, "cancelled");
 
@@ -819,14 +834,28 @@ test(
     assert.ok(!(await provision(one, claims, login.email, rules, true)));
     const mail = "new@example.org";
     assert.ok(!(await provision(one, claims, mail, rules, false)));
+    const directoryConfig = await (await request("admin/access?team=General",null,admin)).json();
+    assert.equal((await configureRights({...directoryConfig,
+      roles:[{name:"Directory",permissions:["Studio","Security"],members:[]}],
+      groups:[{name:"Engineering",directory:"dev",roles:["Directory"],members:[]}]
+    })).status,200);
     const provisioned = await provision(one, claims, mail, rules, true);
     assert.ok(provisioned.id);
+    const directoryAccess = async () => (await one("select access_grants('General',$1) grants",provisioned.id)).grants;
+    assert.deepEqual((await directoryAccess()).sort(),["Security","Studio"]);
+    await one("insert into sessions(token,person,expires) values('prior',$1,now()+interval '1 hour')",provisioned.id);
+    await provision(one,{...claims,groups:["staff"]},mail,groupRules('[{"group":"staff","role":"developer"}]'),false);
+    assert.deepEqual(await directoryAccess(),[]);
+    assert.equal(await one("select 1 from sessions where token='prior'"),undefined);
+    await provision(one,claims,mail,rules,false);
+    assert.ok((await directoryAccess()).includes("Studio"));
     assert.ok(
       !(await provision(one, { ...claims, sub: "two" }, mail, rules, true)),
     );
     assert.ok(
       !(await provision(one, { ...claims, groups: [] }, mail, rules, true)),
     );
+    assert.deepEqual(await directoryAccess(),[]);
     await one("update people set role='disabled' where id=$1", provisioned.id);
     assert.ok(!(await provision(one, claims, mail, rules, true)));
     const other = {
@@ -1236,6 +1265,7 @@ test(
       env: {
         ...process.env,
         PORT: "32861",
+        METRICS_PORT: "32961",
         ORIGIN: origin,
         MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
         MODEL_KEY: "",
@@ -1981,7 +2011,7 @@ test("Admin settings encrypt secrets, never return them and send signed tests", 
   const b = await start(32892, "");
   const owner2 = (await b("signin", { email: "owner@example.org", password: "owner-password-1" })).headers.get("set-cookie").split(";")[0];
   assert.equal((await b("admin/settings", { kind: "telegram", name: "x", config: { chat_id: "1" }, secrets: { bot_token: "t" } }, owner2)).status, 409);
-  assert.equal((await b("admin/settings", { kind: "mfa", config: { enforce: "admins" } }, owner2)).status, 200);
+  assert.equal((await b("admin/settings", { kind: "mfa", config: { enforce: "admins" } }, owner2)).status, 409, "MFA needs a key for enrollment");
   const view = await (await b("admin/settings", undefined, owner2)).json();
   assert.equal(view.encryption.enabled, false);
   assert.equal(view.items.find((x) => x.name === "ops").locked, true);
@@ -2139,9 +2169,20 @@ test("Two-step sign-in with authenticator codes, recovery codes and policy", { s
 
   // Policy "everyone": a password account without two-step can only enrol.
   assert.equal((await call("admin/user", { email: "member@example.org", password: "member-password-1", role: "member" }, owner2)).status, 200);
-  assert.equal((await call("admin/settings", { kind: "mfa", config: { enforce: "everyone" } }, owner2)).status, 200);
-  await wait(5200); // policy cache
+  const setRoles = config => call("admin/settings",{kind:"mfa",config:{enforce:"selected roles",...config}},owner2);
+  assert.equal((await setRoles({})).status,400);
+  assert.equal((await setRoles({role_member:true})).status,200);
   const member = cookieOf(await call("signin", { email: "member@example.org", password: "member-password-1" }));
+  assert.equal((await call("metrics", undefined, member)).status,403);
+  assert.equal((await setRoles({role_developer:true})).status,200);
+  assert.equal((await call("metrics", undefined, member)).status,200);
+  const memberAccount=(await (await call("state",undefined,member)).json()).user;
+  assert.equal((await call("admin/access",{team:"General",revision:0,groups:[],independent:[],
+    roles:[{name:"Sensitive",permissions:["RequireMFA"],members:[memberAccount.id]}]},owner2)).status,200);
+  assert.equal((await call("metrics", undefined, member)).status,403);
+  assert.equal((await call("admin/access",{team:"General",revision:1,groups:[],independent:[],roles:[]},owner2)).status,200);
+  assert.equal((await call("admin/settings", { kind: "mfa", config: { enforce: "everyone" } }, owner2)).status, 200);
+
   const state = await (await call("state", undefined, member)).json();
   assert.equal(state.user.mfaSetupRequired, true);
   assert.equal((await call("metrics", undefined, member)).status, 403);

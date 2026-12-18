@@ -185,7 +185,7 @@ Set `replicas` to the desired API count. Use the same PostgreSQL primary and set
 
 ### Two-step sign-in
 
-People turn on two-step sign-in from their account (click your email in the sidebar) with any TOTP authenticator app (SHA-1, 6 digits, 30 seconds) and receive ten one-time recovery codes; only their SHA-256 hashes are stored. After a correct password, sign-in asks for a code: a ticket lasts five minutes and allows five tries, sign-in rate limits still apply, and each code works once. TOTP secrets are encrypted under `SETTINGS_KEY`, which must be set. Admin › Two-step › Authenticator app sets the policy: `off`, `admins` or `everyone`. When required, a password account without two-step sign-in can only set it up, and cannot turn it off. Administrators can reset it for another person from Admin › People, which signs that person out. SSO accounts are not affected: configure MFA in your identity provider. Turning it on signs out your other sessions.
+People turn on two-step sign-in from their account (click your email in the sidebar) with any TOTP authenticator app (SHA-1, 6 digits, 30 seconds) and receive ten one-time recovery codes; only their SHA-256 hashes are stored. After a correct password, sign-in asks for a code: a ticket lasts five minutes and allows five tries, sign-in rate limits still apply, and each code works once. TOTP secrets are encrypted under `SETTINGS_KEY`, which must be set. Admin › Two-step › Authenticator app sets the policy: `off`, `admins`, `everyone` or `selected roles`. When required, a password account without two-step sign-in can only set it up, and cannot turn it off. Administrators can reset it for another person from Admin › People, which signs that person out. SSO accounts are not affected: configure MFA in your identity provider. Turning it on signs out your other sessions.
 
 ### Email (SMTP)
 
@@ -444,9 +444,9 @@ is rejected to avoid overwriting another administrator's changes.
 
 Custom roles supplement the base role. A user keeps a permission until every
 grant is removed, including grants from the base role. Custom roles can add
-Coder, Studio, Security, MCP review and Studio review. They cannot grant
+Coder, Studio, Security, MCP review, Studio review and an MFA requirement. They cannot grant
 Admin, change the base role used for document audiences or MFA policies, or
-enable a disabled account. Membership is local to Virgo. Session permissions
+enable a disabled account. Membership can be manual or inherited from OIDC groups. Session permissions
 refresh on the next API request. Refresh an open page to update its menu.
 
 Independent review is off by default. Enabling it excludes the requester
@@ -465,3 +465,36 @@ All reviewers must belong to the same workspace. Only an administrator can
 review another administrator's requests. Saving an independent policy requires
 two active admins in that workspace. Keep that coverage when changing accounts.
 If reviewer coverage is lost, restore it or disable the affected policy.
+
+### Directory groups, MFA and sessions
+
+For Microsoft Entra ID or Active Directory through an OIDC broker, configure
+the trusted HTTPS issuer, client ID, secret and callback as described above.
+Virgo requires a verified email (`email_verified: true`), issuer and subject.
+Use a broker if the directory does not provide those claims. The ID token must
+carry the exact group IDs or names in a `groups` array. Virgo does not fetch
+additional groups from Graph or accept a direct LDAP password.
+
+1. Map an administrator-controlled group value in **Admin → Roles & groups**
+   under the relevant workspace group. Select the custom roles to inherit.
+2. Sign in through the provider. The first matching `OIDC_ROLE_RULES` rule
+   continues to select the base role. All matching workspace groups contribute
+   additional grants. Manual assignments remain separate.
+3. Check **Access preview** for the last sync and assigned roles. Virgo stores
+   only matched group values. An absent or incomplete groups claim cannot grant
+   additional membership. Check the provider for group overage if access is missing.
+4. Test removal with another sign-in. Changed matches or a changed base role
+   revoke previous Virgo sessions. Failure of the configured group gate revokes
+   sessions for the bound identity. Directory changes are not polled. To remove
+   access immediately, disable the account in Virgo.
+
+For password accounts, configure a stable `SETTINGS_KEY` on all replicas.
+In **Admin → Two-step**, choose **selected roles** and tick the base roles
+that require MFA. A custom role's **Require MFA** also enforces enrollment,
+even when the base policy is off. Enforce SSO MFA at the identity provider.
+
+**Admin → Sessions** lists active Virgo sessions across workspaces. Use
+the email or workspace filter to find and end a session. The account panel
+allows users to end other sessions of their own. Existing sessions created
+before migration 0019 have no sign-in time or method. Revocation takes effect
+on the next request and does not terminate the identity provider session.

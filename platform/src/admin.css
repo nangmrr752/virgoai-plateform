@@ -362,3 +362,11 @@ a.button svg,
   height: 18px;
   min-height: 0;
 }
+
+.session-list article {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.session-list article > div {
+  flex: 1 1 230px;
+}

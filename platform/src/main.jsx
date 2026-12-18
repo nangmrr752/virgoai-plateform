@@ -1,3 +1,4 @@
+import { Sessions } from "./sessions.jsx";
 import { Access } from "./access.jsx";
 import { Approvals } from "./approvals.jsx";
 import { AuditHistory } from "./audit.jsx";
@@ -323,6 +324,7 @@ function Admin({ user, org, reload, fail }) {
         />
         <div className="admin-main stack">
           <h2 className="admin-title">{tab}</h2>
+          {tab === "Sessions" && <Sessions api={api} admin />}
           {tab === "Roles & groups" && data && (
             <Access api={api} teams={data.teams} user={user} reload={reload} />
           )}
@@ -1950,6 +1952,7 @@ function App() {
           close={() => setAccount(false)}
         >
           <TwoStep api={api} fail={fail} onChange={reload} />
+          <Sessions api={api} />
         </Sheet>
       )}
       <main>

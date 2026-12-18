@@ -14,28 +14,44 @@ export function groupRules(config) {
   return rules;
 }
 
-export async function provision(one, claims, address, rules, jit) {
+export async function provision(one, claims, address, rules, jit, requiredGroup) {
   const identity = JSON.stringify([claims.iss, claims.sub]);
-  const role = rules.find(
-    (r) => Array.isArray(claims.groups) && claims.groups.includes(r.group),
-  )?.role;
-  if (rules.length && !role) return null;
-  // Keep local, disabled and manually elevated accounts outside directory provisioning.
+  const groups = Array.isArray(claims.groups)
+    ? claims.groups.filter(g => typeof g === "string" && g.length <= 500 && !g.includes("\0"))
+    : [];
+  const role = rules.find(r => groups.includes(r.group))?.role;
+  if ((rules.length && !role) || (requiredGroup && !groups.includes(requiredGroup))) {
+    // Only a verified identity already bound to this issuer and subject can
+    // invalidate its previous directory access. Never match by email alone.
+    await one(
+      `with removed as (
+         update people set directory_groups='{}',directory_synced=now()
+         where identity=$1 and hash is null returning id
+       ) delete from sessions where person in (select id from removed) returning person`,
+      identity,
+    );
+    return null;
+  }
   return one(
     `with updated as (
- update people set identity=$1,role=coalesce($3::text,role)
- where email=$2 and hash is null and (identity is null or identity=$1)
- and role!='disabled' and (role!='admin' or $3::text is null) returning id
- ), created as (
- insert into people(identity,email,role)
- select $1,$2,$3 where $4 and $3::text is not null and exists(select 1 from org)
- and not exists(select 1 from updated)
- on conflict do nothing returning id
- ) select id from updated union all select id from created`,
-    identity,
-    address,
-    role || null,
-    jit,
+      update people set identity=$1,role=coalesce($3::text,role),
+        directory_groups=directory_matches(team,$5),directory_synced=now()
+      where email=$2 and hash is null and (identity is null or identity=$1)
+        and role!='disabled' and (role!='admin' or $3::text is null) returning id,team
+    ), created as (
+      insert into people(identity,email,role,directory_groups,directory_synced)
+      select $1,$2,$3,directory_matches('General',$5),now()
+      where $4 and $3::text is not null and exists(select 1 from org)
+        and not exists(select 1 from updated)
+      on conflict do nothing returning id,team
+    ), changed as (
+      select u.id from updated u join people p on p.id=u.id
+      where p.role<>coalesce($3::text,p.role)
+        or p.directory_groups<>directory_matches(p.team,$5)
+    ), revoked as (
+      delete from sessions where person in (select id from changed)
+    ) select * from updated union all select * from created`,
+    identity, address, role || null, jit, groups,
   );
 }
 

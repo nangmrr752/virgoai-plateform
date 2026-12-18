@@ -124,13 +124,13 @@ const cookie = {
   secure: ORIGIN.startsWith("https:"),
   path: "/",
 };
-async function session(res, id) {
+async function session(res, id, method = "password") {
   const token = random();
   await rows("delete from sessions where expires<now()");
   await rows(
-    "insert into sessions values($1,$2,now()+interval '12 hours')",
+    "insert into sessions(token,person,expires,method) values($1,$2,now()+interval '12 hours',$3)",
     digest(token),
-    id,
+    id, method,
   );
   res.cookie("virgo", token, cookie);
 }
@@ -260,7 +260,7 @@ app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
     req.headers.cookie?.match(/(?:^|; )virgo=([a-f0-9]{64})/)?.[1] || "",
   );
   req.user = await one(
-    "select id,email,role,team,access_grants(team,id) grants,hash is not null local,totp_enabled_at is not null mfa_on from people join sessions on person=id where token=$1 and expires>now() and role!='disabled'",
+    "select id,email,role,team,method,access_grants(team,id) grants,hash is not null local,totp_enabled_at is not null mfa_on from people join sessions on person=id where token=$1 and expires>now() and role!='disabled'",
     req.token,
   );
   if (req.user) {
@@ -463,20 +463,17 @@ app.get("/api/callback", async (req, res) => {
   );
   const c = tokens.claims();
   check(c?.email_verified === true);
-  if (process.env.OIDC_GROUP)
-    check(
-      Array.isArray(c.groups) && c.groups.includes(process.env.OIDC_GROUP),
-      "Missing required organization group",
-    );
   const user = await provision(
     one,
     c,
     email(c.email),
     rules,
     process.env.OIDC_JIT === "true",
+    process.env.OIDC_GROUP,
   );
   check(user, "Ask your administrator for an SSO account");
-  await session(res, user.id);
+  await session(res, user.id, "oidc");
+  await event({user}, "Admin", "Signed in with OIDC and synchronized directory groups");
   res.redirect("/");
 });
 app.use("/api", (req, res, next) => {
@@ -516,7 +513,7 @@ app.get("/api/approvals/history", allow("Approvals"), async (req, res) => {
   ));
 });
 app.use("/api/admin", allow("Admin"));
-installAccess(app, { one, rows, check, field });
+installAccess(app, { one, rows, check, field, event });
 app.post("/api/admin/runtime", (req, res, next) => {
   if (req.body?.load === true) requireApprovedModel(req.body.model);
   next();

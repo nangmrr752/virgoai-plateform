@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  Monitor,
   Users,
   BarChart3,
   ScrollText,
@@ -37,6 +38,7 @@ export const adminGroups = [
   {
     title: "Access",
     items: [
+      ["Sessions", Monitor],
       ["Sign-in", LogIn],
       ["Two-step", ShieldCheck],
     ],
@@ -85,9 +87,9 @@ const intro = {
   Providers:
     "Model endpoints and their keys. Chat still uses MODEL_URL until provider routing ships.",
   "Sign-in":
-    "Directory sign-in. Settings are validated and stored; LDAP sign-in is enabled in a following release.",
+    "Use OIDC for Entra ID or an Active Directory identity broker. Map group claims in Roles & groups. Direct LDAP settings are stored only.",
   "Two-step":
-    "Authenticator apps and Duo are enforced at sign-in. People set up an authenticator from their account (click your email in the sidebar). Duo Push can also confirm approvals.",
+    "Choose selected roles to require MFA for specific password accounts. Custom roles can also require MFA. Configure SSO account MFA at your identity provider.",
   Notifications:
     "Webhook, Teams, Telegram and email receive agent approval requests, new high and critical incidents and AI triage awaiting approval; choose per destination. Email also tells Studio owners when a run awaits their approval.",
   "Source control":

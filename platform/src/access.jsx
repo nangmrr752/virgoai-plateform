@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Trash2, Plus } from "lucide-react";
 
 const labels = {
+  RequireMFA: "Require MFA",
   Coder: "Coder",
   Studio: "Studio",
   Security: "Security",
@@ -209,6 +210,21 @@ export function Access({ api, teams, user, reload }) {
                           </Choice>
                         ))}
                       </div>
+                      {!role && (
+                        <label>
+                          OIDC group ID or name (optional)
+                          <input
+                            maxLength={500}
+                            value={row.directory || ""}
+                            onChange={(e) =>
+                              edit(kind, row.name, {
+                                directory: e.target.value,
+                              })
+                            }
+                            placeholder="Exact value from the groups claim"
+                          />
+                        </label>
+                      )}
                       {!role && !data.roles.length && (
                         <small>
                           Add a role above to give this group access.
@@ -236,13 +252,23 @@ export function Access({ api, teams, user, reload }) {
                     </article>
                   );
                 })}
+                {!role && (
+                  <small>
+                    {data.directoryEnabled
+                      ? "OIDC configured."
+                      : "OIDC is not configured on this server."}{" "}
+                    Directory matches update at SSO sign-in. Manual assignments
+                    remain in place.
+                  </small>
+                )}
                 {role && (
                   <small>
-                    Studio includes building agents and publishing knowledge.
-                    MCP reviewers can see tool arguments. Studio reviewers also
-                    need Studio access and can see pending inputs when
-                    independent review is on. Only admins can review another
-                    admin’s requests.
+                    Require MFA applies to password accounts and needs
+                    SETTINGS_KEY. Studio includes building agents and publishing
+                    knowledge. MCP reviewers can see tool arguments. Studio
+                    reviewers also need Studio access and can see pending inputs
+                    when independent review is on. Only admins can review
+                    another admin’s requests.
                   </small>
                 )}
               </section>
@@ -273,8 +299,11 @@ export function Access({ api, teams, user, reload }) {
           <section className="card stack">
             <h2>Access preview</h2>
             {data.people.map((p) => {
-              const groups = data.groups.filter((g) =>
-                g.members.includes(p.id),
+              const groups = data.groups.filter(
+                (g) =>
+                  g.members.includes(p.id) ||
+                  (g.directory &&
+                    p.directory_groups.includes(g.directory.trim())),
               );
               const roles = data.roles.filter(
                 (r) =>
@@ -293,6 +322,14 @@ export function Access({ api, teams, user, reload }) {
                           grants.map((k) => labels[k]).join(", ")
                         : "Base role only"}
                   </div>
+                  {p.directory_synced && (
+                    <div>
+                      <small>
+                        Last directory sync ·{" "}
+                        {new Date(p.directory_synced).toLocaleString()}
+                      </small>
+                    </div>
+                  )}
                   {!!roles.length && (
                     <small>Roles · {roles.map((r) => r.name).join(", ")}</small>
                   )}

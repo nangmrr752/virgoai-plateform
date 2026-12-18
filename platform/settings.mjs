@@ -116,9 +116,12 @@ export const catalog = {
     description:
       "Google Authenticator, Microsoft Authenticator or any TOTP app.",
     fields: [
-      select("enforce", "Require for", ["off", "admins", "everyone"], {
+      select("enforce", "Require for password accounts", ["off", "admins", "everyone", "selected roles"], {
         required: true,
       }),
+      ...["admin", "developer", "analyst", "builder", "reviewer", "member"].map(
+        role => flag("role_" + role, "Selected roles · " + role),
+      ),
       text("issuer", "Issuer name shown in the app", {
         placeholder: "Virgo AI",
       }),
@@ -503,6 +506,12 @@ export function installSettingsRoutes(
       req.body.config,
       req.body.secrets,
     );
+    if (kind === "mfa" && req.body.enabled !== false && config.enforce !== "off") {
+      check(key, "Configure SETTINGS_KEY before requiring MFA", 409);
+      check(config.enforce !== "selected roles" ||
+        Object.keys(config).some(k => k.startsWith("role_") && config[k]),
+        "Choose at least one role", 400);
+    }
     const clear = Array.isArray(req.body.clear) ? req.body.clear : [];
     const secretNames = spec.fields
       .filter((f) => f.type === "secret")
