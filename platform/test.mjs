@@ -202,7 +202,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance","0021_incident_response","0022_runbooks","0023_runbook_execution"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance","0021_incident_response","0022_runbooks","0023_runbook_execution","0024_runbook_checks"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -563,6 +563,19 @@ test(
     assert.equal((await stepRun(execution,"pass",0)).status,200);
     assert.equal((await stepRun(execution,"pass",0)).status,409);
     assert.equal((await (await stepRun(execution,"pass",1)).json()).status,"completed");
+    const evidenceSetting={kind:"prometheus",name:"Check",config:{team:"General",endpoint:"https://example.org",runbookScope:"Staging"},secrets:{token:"private-token"}};
+    assert.equal((await request("admin/settings",evidenceSetting,admin)).status,200);
+    const {connectors:[connector]}=await (await request("executions?book="+latestBook,null,admin)).json();
+    assert.equal(connector.environment,"Staging");
+    assert.equal((await request("executions",{...planRun,connector},admin)).status,409);
+    const checked=(await (await request("executions",{...planRun,environment:"Staging",connector},admin)).json()).id;
+    assert.equal((await stepRun(checked,"approve",0,secondAdmin)).status,200);
+    assert.equal((await stepRun(checked,"pass",0)).status,409);
+    assert.equal((await stepRun(checked,"observe",0,secondAdmin)).status,403);
+    assert.equal((await request("admin/settings",evidenceSetting,admin)).status,200);
+    assert.equal((await stepRun(checked,"observe",0)).status,409);
+    assert.equal((await stepRun(checked,"stop",0,secondAdmin)).status,200);
+    assert.equal((await stepRun(checked,"pass",0)).status,409);
     const retiredRun=(await (await startRun(admin)).json()).id;
     assert.equal((await stepRun(retiredRun,"approve",0,secondAdmin)).status,200);
     assert.deepEqual((await published(user)).map(x=>x.version),[4]);
@@ -3088,4 +3101,15 @@ test("Log search bounds providers, filters metadata and keeps queries literal",a
     assert.doesNotMatch(JSON.stringify(rows),/hidden/);
     assert.deepEqual(await reader.search({term,minutes:60,end}),rows);
   }
+});
+
+test("Runbook observations retain only read-only summaries",async()=>{
+ const {readEvidence}=await import("./execution.mjs");
+ assert.equal(await readEvidence("gitlab_ci",{history:async()=>[{id:2,status:"private-data",ref:"secret"}]}),"Latest pipeline #2 · unknown");
+ assert.equal(await readEvidence("prometheus",{alerts:async()=>({total:4,firing:3})}),"3 firing · 1 pending alerts");
+ assert.equal(await readEvidence("grafana",{dashboards:async()=>[{title:"secret"}]}),"1 dashboards returned");
+ const deployments=[{desired:1,ready:1,available:1,updated:1},{desired:2,ready:1}];
+ assert.match(await readEvidence("kubernetes",{snapshot:async()=>({deployments})}),/^1 of 2/);
+ await assert.rejects(readEvidence("kubernetes",{snapshot:async()=>({deployments,partial:true})}));
+ await assert.rejects(readEvidence("jenkins",{}));
 });

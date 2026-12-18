@@ -596,7 +596,7 @@ const agentQueue = installAgentRoutes({
 });
 installOperations({ app, pool, confirm: (req, summary) => duo.confirm(req.user, summary), one, rows, settings: settingsStore, allow, event, check, field, upstream, reserveUsage, releaseUsage, estimateTokens, maxResponseTokens: MAX_RESPONSE_TOKENS });
 installRunbooks({app,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
-installExecution({app,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
+installExecution({app,settings:settingsStore,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
 installSecurityRoutes({
   settings:settingsStore,
   app,

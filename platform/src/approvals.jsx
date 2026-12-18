@@ -40,6 +40,15 @@ function requests(
       time: r.created_at,
       context: r.email + " · Version " + r.version,
       detail: [
+        ...(r.connector
+          ? [
+              "Required before first and final completion · " +
+                r.connector.kind +
+                " / " +
+                r.connector.name +
+                " (read only)",
+            ]
+          : []),
         ...r.steps.map((step, i) => i + 1 + ". " + step),
         "Rollback\n" + r.rollback,
       ].join("\n\n"),

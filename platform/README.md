@@ -662,3 +662,11 @@ From **Security → Incidents → Response**, open **Find similar incidents and 
 Open Knowledge → Runbooks → Create workflow. Operators need Studio and the matching RunbookStaging or RunbookProduction workspace grant. Administrators have both. Blank lines separate checkpoints, so review the order before requesting approval. Drafts and dry runs stay in the open page. Preview checks the published text and displays the operator’s verification and rollback plans. It does not probe infrastructure.
 
 A different administrator reviews each frozen request in Approvals. The requester records each manual result, including final verification, in Run history. A failed step stops progress and allows rollback evidence. Replacing or retiring a publication blocks approval and advancement. Operators can still cancel pending requests or record failure and recovery. History shows up to 100 runs with outstanding work first. Administrators see workspace runs. Other operators see their own. Keep evidence free of secrets. The application records results and never executes commands or performs rollback.
+
+### Optional read-only runbook checks
+
+In Admin, set **Runbook checks** on a named infrastructure connection to Staging or Production. Existing connections default to Disabled. Re-enter connection tokens when changing the scope. Choose a dedicated, least-privilege account and a target appropriate for that environment. The setting controls runbook use only. Operations access is separate.
+
+Operators with Operations access can attach one matching connection before requesting approval. The reviewer sees the connection name and type. An approved run requires a reading within five minutes of completing the first step and again at final verification. Changed or disabled connections block progress. Start a new request after a configuration change. Administrators can stop active runs to allow rollback documentation. Stopping a run cannot undo external work.
+
+The operator initiates each read and judges the results. Kubernetes reports deployment replica counts for a namespace. GitLab reports the latest project pipeline across branches. Prometheus counts active alerts. Grafana counts returned dashboards, which only tests visibility. Run history stores summaries without upstream payloads. A successful read does not certify service health.

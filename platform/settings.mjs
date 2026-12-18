@@ -71,8 +71,11 @@ function connection(label, description, fields) {
   };
 }
 
+const runbookScope = select("runbookScope", "Runbook checks", ["Disabled", "Staging", "Production"], { default: "Disabled" });
+
 export const catalog = {
   kubernetes: connection("Kubernetes", "Read pods, deployments and optional metrics in one namespace.", [
+    runbookScope,
     url("endpoint", "API origin", { required: true, https: true, placeholder: "https://cluster.example.org:6443" }),
     text("namespace", "Namespace", { required: true }),
   ]),
@@ -81,14 +84,17 @@ export const catalog = {
     text("username", "Service account", { required: true }),
   ]),
   gitlab_ci: connection("GitLab CI/CD", "Monitor one project. A separate retry token enables failed pipeline retries with Duo approval.", [
+    runbookScope,
     url("endpoint", "GitLab origin", { required: true, https: true, placeholder: "https://gitlab.com" }),
     text("project", "Numeric project ID", { required: true }),
     secret("retry_token", "Retry API token (optional)"),
   ]),
   prometheus: connection("Prometheus", "Read host and Kubernetes metrics and active alerts. Use a workspace-specific data source.", [
+    runbookScope,
     url("endpoint", "Prometheus origin", {required:true,https:true,placeholder:"https://metrics.example.org"}),
   ]),
   grafana: connection("Grafana", "List dashboards visible to a read-only service account.", [
+    runbookScope,
     url("endpoint", "Grafana origin", {required:true,https:true,placeholder:"https://grafana.example.org"}),
   ]),
   log_search: connection("Log Search", "Read recent logs from one index pattern or Loki stream selector. For Basic use a base64-encoded username and password.", [
@@ -593,10 +599,10 @@ export function installSettingsRoutes(
       )
         bad(f.label + " is required");
     if (spec.connection) {
-      if (spec.fields.some(f => f.type !== "secret" && !config[f.name]))
+      if (spec.fields.some(f => f.type !== "secret" && f.required && !config[f.name]))
         bad("Complete all connection fields");
       if (existing && (!secrets.token || (merged.retry_token && !secrets.retry_token)) && spec.fields.some(f =>
-        f.type !== "secret" && existing.config[f.name] !== config[f.name]))
+        f.type !== "secret" && (existing.config[f.name] ?? f.default) !== (config[f.name] ?? f.default)))
         bad("Re-enter all saved tokens when changing the workspace or destination");
       try {
         connectionReader(kind, { ...config, ...merged });

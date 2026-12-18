@@ -96,3 +96,12 @@
 .rb .card {
   min-width: 0;
 }
+.rb-evidence {
+  background: var(--soft);
+  border-left: 4px solid var(--accent);
+}
+.rb-fields label,
+.rb-fields select {
+  min-width: 0;
+  max-width: 100%;
+}

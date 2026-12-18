@@ -395,33 +395,58 @@ export function IncidentRunbooks(props) {
   );
 }
 
+const checkLabels = {
+  gitlab_ci: "GitLab · Latest pipeline",
+  grafana: "Grafana · Dashboard visibility",
+  prometheus: "Prometheus · Active alerts",
+  kubernetes: "Kubernetes · Deployment readiness",
+};
 function Execution({ api, user, book, back }) {
   const [data, set] = useState(null),
     [id, select] = useState(null),
     [error, warn] = useState(""),
     [busy, wait] = useState(false),
+    [source, pick] = useState(""),
     [environment, target] = useState(""),
     [verification, verify] = useState(""),
     [rollback, restore] = useState(""),
     [note, record] = useState(""),
     [preview, show] = useState(false);
   async function load(action) {
+    if (
+      action === "stop" &&
+      !confirm(
+        "Stop this run and require rollback review? This cannot be resumed.",
+      )
+    )
+      return;
     wait(true);
     warn("");
     try {
       let selected = id;
       if (action === "submit") {
         selected = (
-          await api("executions", { book, verification, environment, rollback })
+          await api("executions", {
+            book,
+            verification,
+            environment,
+            rollback,
+            connector,
+          })
         ).id;
         select(selected);
       } else if (action) {
         await api("executions/" + id, {
           action,
-          note: action === "cancel" ? "Cancelled by operator" : note,
+          note:
+            action === "stop"
+              ? "Administrator stopped execution"
+              : action === "cancel"
+                ? "Cancelled by operator"
+                : note,
           position: run.position,
         });
-        record("");
+        if (action !== "observe") record("");
       }
       const next = await api(
         "executions" + (book && !selected ? "?book=" + book : ""),
@@ -450,6 +475,16 @@ function Execution({ api, user, book, back }) {
           "Verification\n" + (verification || "Define the success criteria."),
         ]
       : []);
+  const options =
+    data?.connectors.filter((c) => c.environment === environment) || [];
+  const connector = draft ? options[source] : run?.connector;
+  const needsReading =
+    connector &&
+    run?.status === "active" &&
+    (run.position === 0 || run.position === steps.length - 1);
+  const observations = run?.history.filter((h) => h.action === "observe") || [];
+  const latest = observations.at(-1);
+  const captured = needsReading && latest?.position === run.position;
   const actionButton = (action, label, disabled = false) => (
     <button
       disabled={busy || disabled}
@@ -477,8 +512,7 @@ function Execution({ api, user, book, back }) {
             <div className="card stack rb-fields">
               <strong>Execution plan</strong>
               <p>
-                Manual checkpoints only. Another administrator must approve the
-                plan before you start.
+                Another administrator must approve the plan before you start.
               </p>
               {preview ? (
                 <strong>
@@ -492,7 +526,10 @@ function Execution({ api, user, book, back }) {
                       <select
                         disabled={preview}
                         value={environment}
-                        onChange={(e) => target(e.target.value)}
+                        onChange={(e) => {
+                          pick("");
+                          target(e.target.value);
+                        }}
                       >
                         {data.environments.map((e) => (
                           <option key={e}>{e}</option>
@@ -501,6 +538,22 @@ function Execution({ api, user, book, back }) {
                     </label>
                   ) : (
                     <p>Ask an administrator for a runbook environment grant.</p>
+                  )}
+                  {options.length > 0 && (
+                    <label>
+                      Read-only check
+                      <select
+                        value={source}
+                        onChange={(e) => pick(e.target.value)}
+                      >
+                        <option value="">Manual only</option>
+                        {options.map((c, i) => (
+                          <option key={i} value={i}>
+                            {c.name} · {checkLabels[c.kind]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   )}
                   <label>
                     Verification
@@ -573,6 +626,53 @@ function Execution({ api, user, book, back }) {
                 {steps.length} checkpoints
               </small>
               <h2>{item.title}</h2>
+              {connector && (
+                <div className="rb-panel stack rb-evidence">
+                  <small>{checkLabels[connector.kind]}</small>
+                  <strong>{connector.name}</strong>
+                  {!run || run.status === "pending" ? (
+                    <p>
+                      Collect readings at the first and final steps. Review each
+                      result within five minutes.
+                    </p>
+                  ) : (
+                    <>
+                      {latest && (
+                        <div>
+                          <strong>{latest.note}</strong>
+                          <small>
+                            {" "}
+                            · Step {latest.position + 1} ·{" "}
+                            {new Date(latest.at).toLocaleTimeString()}
+                          </small>
+                        </div>
+                      )}
+                      {own && needsReading && (
+                        <>
+                          <small>
+                            Review the reading before you continue. A response
+                            alone does not confirm recovery.
+                          </small>
+                          {actionButton(
+                            "observe",
+                            captured
+                              ? "Refresh reading"
+                              : run.position === 0
+                                ? "Run initial check"
+                                : "Run final check",
+                            !run.current_version,
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+              {run?.status === "active" && user.role === "admin" && (
+                <div className="row wrap">
+                  {actionButton("stop", "Stop run")}
+                </div>
+              )}
               {preview && draft && (
                 <p>
                   Dry run only. No request has been sent and no commands will
@@ -657,6 +757,7 @@ function Execution({ api, user, book, back }) {
                             ? "Verify and finish"
                             : "Complete step",
                           !note.trim() ||
+                            (needsReading && !captured) ||
                             !run.current_version ||
                             !data.environments.includes(run.environment),
                         )}
