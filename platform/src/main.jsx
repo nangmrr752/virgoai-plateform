@@ -4,6 +4,8 @@ import { Overview } from "./overview.jsx";
 import { AgentWorkspace } from "./agents.jsx";
 import { SecurityDashboard } from "./security.jsx";
 import {
+  Eye,
+  EyeOff,
   SlidersHorizontal,
   Wrench,
   Sparkles,
@@ -116,6 +118,7 @@ function Login({ setup, sso, reload }) {
     if (e) history.replaceState(null, "", location.pathname + location.hash);
     return e;
   });
+  const [visible, setVisible] = useState(false);
   const [ticket, setTicket] = useState(null);
   const [setupKey, setSetupKey] = useState("");
   const [model, setModel] = useState("");
@@ -157,7 +160,10 @@ function Login({ setup, sso, reload }) {
         onSubmit={async (e) => {
           try {
             const r = await api("signin", { ...form(e), setup });
-            if (r?.mfa) return setTicket(r);
+            if (r?.mfa) {
+              setVisible(false);
+              return setTicket(r);
+            }
             await reload();
           } catch (e) {
             set(e.message);
@@ -237,18 +243,30 @@ function Login({ setup, sso, reload }) {
         )}
         <label>
           {setup ? "Administrator email" : "Email"}
-          <input type="email" name="email" required />
+          <input type="email" name="email" autoComplete="username" required />
         </label>
-        <label>
-          Password
-          <input
-            name="password"
-            type="password"
-            minLength="12"
-            required
-            placeholder="At least 12 characters"
-          />
-        </label>
+        <div>
+          <label htmlFor="login-password">Password</label>
+          <div className="login-password">
+            <input
+              id="login-password"
+              name="password"
+              type={visible ? "text" : "password"}
+              autoComplete={setup ? "new-password" : "current-password"}
+              aria-describedby="password-length"
+              minLength="12"
+              required
+            />
+            <button
+              type="button"
+              aria-label={visible ? "Hide password" : "Show password"}
+              onClick={() => setVisible(!visible)}
+            >
+              {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </button>
+          </div>
+          <small id="password-length">At least 12 characters</small>
+        </div>
         {error && <span role="alert">{error}</span>}
         <button className="primary">
           {setup ? "Create organization" : "Sign in"}

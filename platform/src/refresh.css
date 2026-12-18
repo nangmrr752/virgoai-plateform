@@ -774,3 +774,31 @@ section {
   display: block;
   margin-top: 4px;
 }
+
+.login-password {
+  position: relative;
+  margin: 4px 0;
+}
+.login-password input {
+  margin: 0;
+  min-height: 46px;
+  padding-right: 50px;
+}
+.login-password button {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 44px;
+  height: calc(100% - 2px);
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.login-password button:hover {
+  background: var(--soft);
+}
+.login-password + small {
+  color: var(--muted);
+}
