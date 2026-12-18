@@ -198,7 +198,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance","0021_incident_response"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -482,10 +482,40 @@ test(
     const approvedDetail = await (await request("security/incidents/" + incidentId, null, admin)).json();
     assert.equal(approvedDetail.incident.status, "triaged");
     assert.equal(approvedDetail.triage[0].status, "approved");
+    const respond=(body,as=admin,path="response")=>request("security/incidents/"+incidentId+"/"+path,body,as);
+    assert.equal((await respond({action:"note",body:"secret=abc"})).status,400);
+    assert.equal((await respond({action:"note",body:"Investigating disk usage"},user)).status,403);
+    const owner=approvedDetail.owners.find(p=>p.email===deputy.email);
+    const assignment={action:"assign",owner:owner.id,priority:1,due:new Date().toISOString()};
+    assert.equal((await respond({...assignment,owner:999999})).status,400);
+    assert.equal((await respond(assignment)).status,200);
+    assert.equal((await respond({action:"note",body:"Checked service health"})).status,200);
+    const proposal=await (await respond({action:"propose",body:"Review rollback and confirm restored service"})).json();
+    const task=proposal.task;
+    assert.ok(task);
+    assert.equal((await respond({action:"complete",task,body:"Done"})).status,409);
+    assert.equal((await respond({status:"resolved"},admin,"status")).status,409);
+    const decision={task,decision:"approved",note:"Change reviewed"};
+    assert.equal((await respond(decision,admin,"decision")).status,403);
+    const queue=await (await request("approvals",null,secondAdmin)).json();
+    assert.ok(queue.remediation.some(t=>t.id===task));
+    assert.equal((await respond(decision,secondAdmin,"decision")).status,200);
+    assert.equal((await respond(decision,secondAdmin,"decision")).status,409);
+    assert.equal((await respond({action:"complete",task,body:"Verified recovery"})).status,200);
+    const updated=await (await request("security/incidents/"+incidentId,null,admin)).json();
+    assert.equal(updated.tasks[0].status,"completed");
+    assert.equal(updated.incident.assigned_to,owner.id);
+    assert.equal(updated.incident.priority,1);
+    assert.equal(updated.journal.length,5);
+    assert.doesNotMatch(JSON.stringify(updated.journal),/Change reviewed/);
     assert.equal(
       (await request("security/incidents/" + incidentId + "/status", { status: "resolved" }, admin)).status,
       200,
     );
+    const resolved=await (await request("security/incidents/"+incidentId,null,admin)).json();
+    assert.ok(resolved.incident.resolved_at);
+    assert.equal((await respond({action:"propose",body:"Stale request"})).status,409);
+    assert.equal((await respond({action:"note",body:"Follow-up verified"})).status,200);
     const noLongerActive = await (await request("security/dashboard", null, admin)).json();
     assert.equal(
       (noLongerActive.severity || []).some((row) => row.severity === "high"),

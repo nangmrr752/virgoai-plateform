@@ -1,3 +1,4 @@
+import {installResponse,responseDetails} from "./incident-response.mjs";
 import { createHash } from "node:crypto";
 
 const INGEST_LOCK = 72840119;
@@ -72,6 +73,7 @@ function parseTriage(content, eventIds) {
 
 export function installSecurityRoutes({
   app,
+  settings,
   confirm = async () => false,
   rows,
   one,
@@ -259,7 +261,8 @@ export function installSecurityRoutes({
     check(!status || ["open", "triaged", "awaiting_approval", "resolved", "closed"].includes(status), "Invalid incident status", 400);
     res.json(await rows(
       `select i.id,i.source,i.title,i.severity,i.status,i.summary,i.occurrence_count,
-        i.first_seen,i.last_seen,i.updated_at,
+        i.first_seen,i.last_seen,i.updated_at,i.priority,i.due_at,i.assigned_to,i.resolved_at,
+        (select p.email from people p where p.id=i.assigned_to and p.team=i.team) as owner,
         (select count(*)::int from security_triage t where t.incident_id=i.id) triage_count
        from security_incidents i
        where i.team=$1 and ($2::text is null or i.status=$2)
@@ -282,7 +285,7 @@ export function installSecurityRoutes({
       "select id,model,summary,root_cause,recommendation,confidence,evidence,status,created_at,decided_at,created_by=$2 and independent_review(team,'Security') as independent from security_triage where incident_id=$1 order by id desc limit 10",
       incident.id, req.user.id,
     );
-    res.json({ incident, events, triage });
+    res.json({ incident, events, triage, ...await responseDetails(rows,incident,req.user) });
   });
 
   app.get("/api/security/events", async (req, res) => {
@@ -361,8 +364,12 @@ export function installSecurityRoutes({
       const outputTokens = reported ? providerOutput : estimateTokens(content);
       const elapsed = Date.now() - started;
       const created = await one(
-        `insert into security_triage(incident_id,team,created_by,model,summary,root_cause,recommendation,confidence,evidence)
-         values($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) returning id,status,created_at`,
+        `with active as (
+          update security_incidents set status='awaiting_approval',summary=$5,updated_at=now()
+          where id=$1 and team=$2 and status not in ('closed','resolved') returning id,team
+        )
+        insert into security_triage(incident_id,team,created_by,model,summary,root_cause,recommendation,confidence,evidence)
+        select id,team,$3,$4,$5,$6,$7,$8,$9::jsonb from active returning id,status,created_at`,
         incident.id,
         req.user.team,
         req.user.id,
@@ -373,11 +380,7 @@ export function installSecurityRoutes({
         parsed.confidence,
         JSON.stringify(parsed.evidence),
       );
-      await rows(
-        "update security_incidents set status='awaiting_approval',summary=$1,updated_at=now() where id=$2",
-        parsed.summary,
-        incident.id,
-      );
+      check(created, "Incident was resolved during analysis", 409);
       await rows(
         "insert into model_usage(person,team,module,model,input_tokens,output_tokens,estimated,ms) values($1,$2,'Security',$3,$4,$5,$6,$7)",
         req.user.id,
@@ -443,19 +446,7 @@ export function installSecurityRoutes({
     res.json({ ok: true, decision, execution: "not_executed" });
   });
 
-  app.post("/api/security/incidents/:id/status", async (req, res) => {
-    check(req.user.role === "admin", "Only an administrator can change incident status", 403);
-    const status = field(req.body.status, 30);
-    check(["open", "resolved", "closed"].includes(status), "Invalid incident status", 400);
-    const incident = await incidentForUser(req.params.id, req.user);
-    await rows(
-      "update security_incidents set status=$1,updated_at=now() where id=$2",
-      status,
-      incident.id,
-    );
-    await event(req, "Security", "Set incident #" + incident.id + " status to " + status);
-    res.json({ ok: true, status });
-  });
+  installResponse({app,pool,one,check,field,event,confirm,settings,incidentForUser});
 
   const scheduler = setInterval(() => {
     ingestFeeds().catch(() => {});

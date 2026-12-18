@@ -1,0 +1,52 @@
+.response {
+  overflow-wrap: anywhere;
+}
+.response form,
+.response label,
+.response textarea,
+.response select,
+.response input {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+.response label {
+  display: grid;
+  gap: 5px;
+}
+.response .stack {
+  gap: 10px;
+}
+.response-entry,
+.response-task {
+  border-left: 3px solid var(--line);
+  padding-left: 13px;
+}
+.response-entry small {
+  display: block;
+}
+.response p {
+  white-space: pre-wrap;
+  margin: 5px 0;
+}
+.security-console .sc-detail:has(.response) .sc-detail-head {
+  position: static;
+}
+.security-console .sc-detail-head .tabs {
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.security-console .sc-detail-head .tabs button {
+  padding-inline: 8px;
+}
+.security-console .sc-row .response-owner {
+  grid-column: 3/-1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .security-console .sc-row .response-owner {
+    grid-column: 2/-1;
+  }
+}

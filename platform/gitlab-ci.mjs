@@ -63,6 +63,15 @@ export function gitlabCI(s, request = fetch) {
     async history() {
       return list("/pipelines", pipeline);
     },
+    async deployments() {
+      return list("/deployments?order_by=updated_at&sort=desc", (d) => ({
+        id: d.id,
+        ref: str(d.ref),
+        title: str(d.environment?.name),
+        date: str(d.updated_at),
+        status: str(d.status),
+      }));
+    },
     async overview() {
       const [pipelines, merges, deployments, releases] = await Promise.all([
         this.history(),
@@ -74,13 +83,7 @@ export function gitlabCI(s, request = fetch) {
           date: str(m.updated_at),
           status: m.draft ? "draft" : "open",
         })).catch(() => null),
-        list("/deployments?order_by=updated_at&sort=desc", (d) => ({
-          id: d.id,
-          ref: str(d.ref),
-          title: str(d.environment?.name),
-          date: str(d.updated_at),
-          status: str(d.status),
-        })).catch(() => null),
+        this.deployments().catch(() => null),
         list("/releases", (r) => ({
           title: str(r.name),
           ref: str(r.tag_name),

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ClipboardCheck, RefreshCw } from "lucide-react";
 
-function requests(agents, { studio, security }) {
+function requests(agents, { studio, security, remediation }) {
   return [
     ...agents.map((a) => ({
       source: "Agents",
@@ -21,8 +21,7 @@ function requests(agents, { studio, security }) {
       id: s.id,
       title: s.title,
       time: s.updated,
-      context:
-        s.owner + " · Stage " + (s.stage + 1) + " · " + s.trigger_type,
+      context: s.owner + " · Stage " + (s.stage + 1) + " · " + s.trigger_type,
       detail: s.input,
       paused: !s.enabled,
       effect: s.enabled
@@ -30,6 +29,18 @@ function requests(agents, { studio, security }) {
         : "This workflow is paused. Resume it in Studio to approve.",
       path: "studio-automation/" + s.id,
       payload: (ok) => ({ action: ok ? "approve" : "reject" }),
+    })),
+    ...remediation.map((t) => ({
+      source: "Remediation",
+      id: t.id,
+      title: t.title,
+      time: t.created_at,
+      context: "Incident #" + t.incident_id + " · Requested by " + t.email,
+      detail: t.plan,
+      effect:
+        "Authorize manual work. The responder records the outcome in Security. No commands will run.",
+      path: "security/incidents/" + t.incident_id + "/decision",
+      payload: (ok) => ({ task: t.id, decision: ok ? "approved" : "rejected" }),
     })),
     ...security.map((t) => ({
       source: "Security",
@@ -124,7 +135,7 @@ export function Approvals({ api, user }) {
       </div>
       <p>
         {user.role === "admin"
-          ? "Review your requests, team MCP calls and security triage."
+          ? "Review your requests, team MCP calls, security triage and manual remediation plans."
           : user.role === "reviewer" || user.grants?.includes("MCPReview")
             ? "Review your requests and non-admin MCP calls in your workspace."
             : "Review requests you are authorized to decide."}

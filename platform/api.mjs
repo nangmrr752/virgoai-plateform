@@ -507,7 +507,12 @@ app.get("/api/approvals", allow("Approvals"), async (req, res) => {
        and (t.created_by<>$2 or not independent_review(t.team,'Security'))
      order by t.created_at`, team, id,
   ) : [];
-  res.json({ studio, security });
+  const remediation = role==="admin" ? await rows(
+    `select t.id,t.incident_id,t.plan,t.created_at,i.title,p.email
+     from incident_tasks t join security_incidents i on i.id=t.incident_id join people p on p.id=t.author
+     where t.status='pending' and i.team=$1 and t.author<>$2 and i.status not in ('resolved','closed')
+     order by t.created_at`,team,id) : [];
+  res.json({ studio, security, remediation });
 });
 app.get("/api/approvals/history", allow("Approvals"), async (req, res) => {
   res.json(await rows(
@@ -586,6 +591,7 @@ const agentQueue = installAgentRoutes({
 });
 installOperations({ app, pool, confirm: (req, summary) => duo.confirm(req.user, summary), one, rows, settings: settingsStore, allow, event, check, field, upstream, reserveUsage, releaseUsage, estimateTokens, maxResponseTokens: MAX_RESPONSE_TOKENS });
 installSecurityRoutes({
+  settings:settingsStore,
   app,
   confirm: (req, summary) => duo.confirm(req.user, summary),
   rows,
