@@ -2033,6 +2033,18 @@ test("Admin settings encrypt secrets, never return them and send signed tests", 
   assert.equal((await save({...ci,config:{...ci.config,project:"99"},secrets:{token}})).status,400);
   assert.ok(!(await (await a("admin/settings",undefined,owner)).text()).includes("private-write-token"));
   assert.equal((await a("admin/settings/delete",ci,owner)).status,200);
+  for (const kind of ["prometheus","grafana"]) {
+    const monitor={kind,name:"metrics",config:{team:"Sales",endpoint:"https://metrics.example.org"},secrets:{token}};
+    assert.equal((await save(monitor)).status,200);
+    assert.deepEqual(await connections(),[]);
+    assert.equal((await a("operations/"+kind+"?connection=metrics",undefined,owner)).status,404);
+    assert.equal((await save({...monitor,config:{...monitor.config,team:"General"}})).status,200);
+    assert.deepEqual(await connections(),[{kind,name:"metrics"}]);
+    assert.equal((await a("operations/"+kind+"?connection=metrics&hours=300",undefined,owner)).status,400);
+    assert.equal((await save({...monitor,enabled:false})).status,200);
+    assert.equal((await a("operations/"+kind+"?connection=metrics",undefined,owner)).status,404);
+    assert.equal((await a("admin/settings/delete",monitor,owner)).status,200);
+  }
   const hookUrl = "http://127.0.0.1:" + hook.address().port + "/hook";
 
   // Validation: Teams needs https, credentials may not hide in URLs, unknown kinds fail.
@@ -2854,4 +2866,42 @@ test("GitLab CI uses separate credentials, checks pipeline identity and requires
   assert.equal(writes,0);
   await retry();
   assert.equal(writes,1);
+});
+
+test("Monitoring uses bounded fixed reads and leaves unavailable samples empty",async()=>{
+  const {monitoring}=await import("./monitoring.mjs");
+  const s={endpoint:"https://monitor.example.org",token:"private"};
+  assert.throws(()=>monitoring("prometheus",{...s,endpoint:"http://example.org"}));
+  assert.throws(()=>monitoring("grafana",{...s,endpoint:"https://example.org/path"}));
+  const calls=[];
+  const request=async(url,opts)=>{
+    calls.push(url);
+    assert.equal(opts.method,"GET");
+    assert.equal(opts.redirect,"error");
+    assert.equal(opts.headers.authorization,"Bearer private");
+    assert.equal(url.origin,s.endpoint);
+    if(url.pathname==="/api/search")return Response.json([{title:"Team",uid:"abc",url:"https://bad.example/"},{title:"Bad",uid:"../"}]);
+    if(url.pathname==="/api/v1/alerts")return Response.json({status:"success",data:{alerts:[
+      {state:"pending",labels:{alertname:"Low"}},
+      {state:"firing",labels:{alertname:"High",secret:"sensitive"},annotations:{summary:"sensitive"}}
+    ]}});
+    assert.equal(url.pathname,"/api/v1/query_range");
+    const q=url.searchParams;
+    assert.equal(q.get("step"),"360");
+    if(q.get("query").includes("container_"))return new Response("",{status:403});
+    return Response.json({status:"success",data:{resultType:"matrix",result:[{values:[[+q.get("start"),"0"],[+q.get("end")-360,"NaN"],[+q.get("end"),"87.5"]]}]}});
+  };
+  const reader=monitoring("prometheus",s,request);
+  await assert.rejects(reader.snapshot(7));
+  assert.equal(calls.length,0);
+  const snapshot=await reader.snapshot(6);
+  assert.equal(calls.length,7);
+  assert.equal(snapshot.series[0].values[0],0);
+  assert.equal(snapshot.series[0].values[59],null);
+  assert.equal(snapshot.series[0].values[60],87.5);
+  assert.equal(snapshot.series[5].values,null);
+  assert.equal(snapshot.alerts.items[0].name,"High");
+  assert.doesNotMatch(JSON.stringify(snapshot),/sensitive|private/);
+  assert.deepEqual(await monitoring("grafana",s,request).dashboards(),[{title:"Team",href:s.endpoint+"/d/abc/dashboard"}]);
+  await assert.rejects(monitoring("prometheus",s,async()=>new Response("<html>")).snapshot(1));
 });

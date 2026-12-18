@@ -85,6 +85,12 @@ export const catalog = {
     text("project", "Numeric project ID", { required: true }),
     secret("retry_token", "Retry API token (optional)"),
   ]),
+  prometheus: connection("Prometheus", "Read host and Kubernetes metrics and active alerts. Use a workspace-specific data source.", [
+    url("endpoint", "Prometheus origin", {required:true,https:true,placeholder:"https://metrics.example.org"}),
+  ]),
+  grafana: connection("Grafana", "List dashboards visible to a read-only service account.", [
+    url("endpoint", "Grafana origin", {required:true,https:true,placeholder:"https://grafana.example.org"}),
+  ]),
   inference: {
     section: "AI secrets",
     label: "Inference credentials",
@@ -648,7 +654,10 @@ export function installSettingsRoutes(
       let result = "Failed";
       try {
         const reader = connectionReader(kind, s);
-        if (kind === "jenkins" || kind === "gitlab_ci") {
+        if (reader.test) {
+          await reader.test();
+          result = "Connected";
+        } else if (kind === "jenkins" || kind === "gitlab_ci") {
           await reader.history();
           result = "Connected";
         } else {

@@ -1,3 +1,4 @@
+import { Monitoring } from "./monitoring.jsx";
 import { GitlabCI } from "./gitlab-ci.jsx";
 import React, { useEffect, useState } from "react";
 import {
@@ -537,6 +538,12 @@ function Dashboard({ api, org, list }) {
             >
               Health
             </button>
+            <button
+              aria-pressed={tab === "monitoring"}
+              onClick={() => show("monitoring")}
+            >
+              Monitoring
+            </button>
             <button aria-pressed={tab === "ci"} onClick={() => show("ci")}>
               Builds
             </button>
@@ -550,6 +557,9 @@ function Dashboard({ api, org, list }) {
               Log analysis
             </button>
           </div>
+          {tab === "monitoring" && (
+            <Monitoring api={api} list={list} model={org.models.Chat} />
+          )}
           {tab === "health" && (
             <ConnectionPicker
               kind="kubernetes"

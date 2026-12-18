@@ -605,3 +605,15 @@ Reopen **Operations → GitLab** and select a project. Each view shows up to 20 
 - Retrying a failed pipeline can repeat deployment actions. Virgo checks the pipeline status and commit before and after approval, checks that the connection has not changed, and records requests and outcomes in the audit log. Verify an uncertain result in GitLab before repeating the request.
 
 See GitLab's [pipeline retry API](https://docs.gitlab.com/api/pipelines/#retry-jobs-in-a-pipeline) and [job trace API](https://docs.gitlab.com/api/jobs/#retrieve-a-log-file-for-a-job).
+
+### Monitoring
+
+Under **Admin → Infrastructure**, configure Prometheus, Grafana or both. Give each connection a name, workspace, HTTPS origin without a path, and dedicated read-only bearer token. A proxy can provide bearer authentication for Prometheus. Use a source scoped to the intended workspace. All users with Operations access in that workspace can see aggregates, alert names and instances, or dashboard titles visible to the token. Virgo does not apply additional namespace or tenant filters within a source.
+
+**Test** checks a simple Prometheus query or Grafana dashboard search. Reopen **Operations → Monitoring** after changes. Select a source and manually refresh to update readings. Virgo queries the [Prometheus HTTP API](https://prometheus.io/docs/prometheus/latest/querying/api/) for 61 sample times across 1, 6 or 24 hours.
+
+- Host charts use node_exporter metrics for average CPU busy time, memory used across hosts, the fullest filesystem and aggregate receive plus transmit throughput excluding loopback. CPU and network use five-minute rates. Network totals can include virtual interfaces.
+- Kubernetes charts use cAdvisor metrics for aggregate CPU cores and working set memory across named containers with a namespace. Missing samples appear as gaps. Check exporter coverage and duplicate scrapes before using totals for sizing.
+- Orange highlights current percentage readings of at least 85%. Capacity suggestions use the same threshold on the average of available samples. This is a review heuristic. Alert counts come from Prometheus rules independently.
+- Up to 50 active alerts appear, firing first. **Investigate with AI** prepares an editable summary with up to 20 alerts. Review and remove sensitive information before submitting to the workspace chat model.
+- Virgo lists up to 100 dashboards through [Grafana dashboard search](https://grafana.com/docs/grafana/latest/developers/http_api/folder_dashboard_search/). Search filters the loaded titles. Links open Grafana with the viewer's own browser session.

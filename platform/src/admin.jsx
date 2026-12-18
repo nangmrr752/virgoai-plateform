@@ -265,7 +265,7 @@ function Entry({ kind, spec, entry, api, fail, reload, cancel }) {
           <div className="connection-info">
             <small>
               {entry.config.team} ·{" "}
-              {entry.config.namespace || entry.config.username || "Project #" + entry.config.project}
+              {entry.config.namespace || entry.config.username || (entry.config.project ? "Project #" + entry.config.project : "Read-only")}
               {kind === "gitlab_ci" && (entry.secrets.retry_token ? " · Duo retries enabled" : " · Read-only")}
             </small>
             <small>{entry.config.endpoint}</small>
