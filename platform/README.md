@@ -498,3 +498,46 @@ the email or workspace filter to find and end a session. The account panel
 allows users to end other sessions of their own. Existing sessions created
 before migration 0019 have no sign-in time or method. Revocation takes effect
 on the next request and does not terminate the identity provider session.
+
+### AI governance
+
+Open **Admin → Governance** and choose a workspace. Existing deployments
+start with no additional workspace restrictions. The deployment-wide
+`CHAT_MODEL_ALLOWLIST` still applies. A nonempty workspace list further
+limits chat completions, including those issued by agents, workflows and
+security triage. Model IDs must also be available on the configured server.
+Check discovery measures the time to list deployment models without sending
+a prompt. Use the Models tab to test an actual completion.
+
+**Local inference only** checks the configured destination before sending
+chat completions, embeddings or voice requests. It permits HTTP(S) loopback,
+RFC 1918 IPv4 literals, `localhost`, `host.docker.internal` and `ollama`.
+Other destinations are blocked without fallback. This assumes trusted DNS,
+Docker networking and local model servers. A permitted service could still
+proxy to a remote provider. Enforce network egress restrictions separately.
+The policy does not cover model listing, model management, connectors,
+notifications or tool traffic.
+
+**Block likely credentials** checks text in inference payloads for common
+bearer tokens, API keys, password assignments and private-key headers.
+It blocks raw audio uploads because the filter cannot inspect speech.
+The audit event records a reason without the matching value. This is a
+heuristic with false positives and missed secrets. It does not sanitize
+stored documents, prompts, tool arguments or third-party integration data.
+
+**Personal token budget** adds a per-account limit to the existing workspace
+budget. Zero removes that limit. Both apply to usage reservations, including
+in-flight runs. The reporting period follows the database calendar month.
+For recorded runs the dashboard shows token totals, estimated-token counts
+and the 95th percentile of run duration. Rates are USD per million input and
+output tokens. Current rates recalculate estimates for the entire month.
+Models without rates stay unpriced. Estimates exclude unmetered operations
+such as embedding, voice, discovery and administrative probes.
+
+**Admin → AI secrets** uses the existing encrypted settings store and
+requires a stable `SETTINGS_KEY`. Enabled model and voice credentials override
+`MODEL_KEY` and `VOICE_KEY` respectively, including model discovery. Missing
+or disabled keys use the deployment defaults. The endpoints themselves
+remain deployment-controlled. Protect the settings key separately from
+database backups. Test credentials against the intended endpoints before
+rolling out a policy.

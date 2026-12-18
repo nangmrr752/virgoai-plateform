@@ -6,6 +6,7 @@
 !src/**
 !index.html
 !api.mjs
+!governance.mjs
 !access.mjs
 !agents.mjs
 !security.mjs

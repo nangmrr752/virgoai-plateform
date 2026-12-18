@@ -346,7 +346,7 @@ export function installSecurityRoutes({
             { role: "user", content: "Triage this incident using only the supplied evidence:\\n" + prompt },
           ],
         },
-        AbortSignal.timeout(90000),
+        AbortSignal.timeout(90000), req.user,
       );
       const payload = await response.json();
       const content = payload.choices?.[0]?.message?.content;

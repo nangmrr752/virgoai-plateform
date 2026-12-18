@@ -368,7 +368,7 @@ export function installAgentRoutes({
         const response = await upstream(
           "/chat/completions",
           request,
-          abort,
+          abort, user,
         );
         const payload = await response.json();
         const choice = payload.choices?.[0];

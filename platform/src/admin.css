@@ -370,3 +370,32 @@ a.button svg,
 .session-list article > div {
   flex: 1 1 230px;
 }
+
+.gov .grant {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.gov .grant input {
+  margin: 0;
+  flex: none;
+  min-height: 0;
+  width: 19px;
+  height: 19px;
+}
+.gov .rate {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+.gov article {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 960px) {
+  .gov .rate { grid-template-columns: 1fr 1fr auto; }
+  .gov .rate label:first-child { grid-column: 1 / -1; }
+}

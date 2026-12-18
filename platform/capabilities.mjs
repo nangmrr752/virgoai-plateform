@@ -94,11 +94,11 @@ export async function semanticIndex({ rows, one, check, upstream, model }) {
  resource integer references resources on delete cascade, model text not null,
  part integer not null, content text not null, embedding vector not null,
  primary key(resource,model,part))`);
-  async function embed(input) {
+  async function embed(input, user) {
     const r = await upstream(
       "/embeddings",
       { model, input },
-      AbortSignal.timeout(30000),
+      AbortSignal.timeout(30000), user,
     );
     const data = (await r.json()).data;
     check(
@@ -124,7 +124,7 @@ export async function semanticIndex({ rows, one, check, upstream, model }) {
       });
   }
   return {
-    async index(id) {
+    async index(id, user) {
       const doc = await one(
         "select body from resources where id=$1 and kind='Knowledge'",
         id,
@@ -133,7 +133,7 @@ export async function semanticIndex({ rows, one, check, upstream, model }) {
       const parts = [];
       for (let i = 0; i < doc.body.length; i += 1400)
         parts.push(doc.body.slice(i, i + 1550));
-      const vectors = await embed(parts);
+      const vectors = await embed(parts, user);
       await rows(
         `insert into passages(resource,model,part,content,embedding)
  select $1,$2,n,chunk,val::vector from unnest($3::text[],$4::text[]) with ordinality as u(chunk,val,n)
@@ -146,7 +146,7 @@ export async function semanticIndex({ rows, one, check, upstream, model }) {
       return parts.length;
     },
     async search(query, user) {
-      const [vector] = await embed([query]);
+      const [vector] = await embed([query], user);
       return rows(
         `select r.title,p.part,p.content as text from passages p join resources r on p.resource=r.id
  where r.kind='Knowledge' and r.author in (select id from people where team=$6) and (r.author=$1 or r.audience in ('all',$2)) and p.model=$3

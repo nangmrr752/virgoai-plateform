@@ -1,3 +1,4 @@
+import { Governance } from "./governance.jsx";
 import { Sessions } from "./sessions.jsx";
 import { Access } from "./access.jsx";
 import { Approvals } from "./approvals.jsx";
@@ -324,6 +325,9 @@ function Admin({ user, org, reload, fail }) {
         />
         <div className="admin-main stack">
           <h2 className="admin-title">{tab}</h2>
+          {tab === "Governance" && data && (
+            <Governance api={api} user={user} teams={data.teams} reload={reload} />
+          )}
           {tab === "Sessions" && <Sessions api={api} admin />}
           {tab === "Roles & groups" && data && (
             <Access api={api} teams={data.teams} user={user} reload={reload} />
@@ -703,12 +707,12 @@ function Workspace({ page, user, org, fail }) {
         Boolean,
       ),
     ),
-  ];
+  ].filter(id => !org.allowedModels?.length || org.allowedModels.includes(id));
   const [model, setModelChoice] = useState(() => {
     const saved = localStorage["model:" + page];
     return pickable && choices.includes(saved)
       ? saved
-      : org.models[page] || org.models.Chat;
+      : (pickable && choices[0]) || org.models[page] || org.models.Chat;
   });
   const pick = (m) => {
     setModelChoice(m);
@@ -1696,7 +1700,7 @@ function Workspace({ page, user, org, fail }) {
                   ))}
                 </select>
               ) : (
-                <small className="composer-model right">{model}</small>
+                <small className="composer-model right">{pickable && !choices.length ? "No approved model" : model}</small>
               )}
               {active && !talking ? (
                 <button

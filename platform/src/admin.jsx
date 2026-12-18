@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  SlidersHorizontal,
   Monitor,
   Users,
   BarChart3,
@@ -32,6 +33,8 @@ export const adminGroups = [
     title: "AI",
     items: [
       ["Models", Cpu],
+      ["Governance", SlidersHorizontal],
+      ["AI secrets", Lock],
       ["Providers", KeyRound],
     ],
   },
@@ -54,6 +57,7 @@ export const adminGroups = [
   },
 ];
 export const settingsSections = [
+  "AI secrets",
   "Providers",
   "Sign-in",
   "Two-step",
@@ -84,6 +88,7 @@ export function AdminNav({ tab, go }) {
 }
 
 const intro = {
+  "AI secrets": "Manage encrypted keys for deployment-wide inference. Saved keys are never displayed.",
   Providers:
     "Model endpoints and their keys. Chat still uses MODEL_URL until provider routing ships.",
   "Sign-in":

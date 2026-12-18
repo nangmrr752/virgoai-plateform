@@ -159,7 +159,7 @@ export function features({
         stream: false,
         max_tokens: 8,
       },
-      AbortSignal.timeout(30000),
+      AbortSignal.timeout(30000), req.user,
     );
     check((await r.json()).choices?.length, "No model response", 502);
     const ms = Date.now() - start;

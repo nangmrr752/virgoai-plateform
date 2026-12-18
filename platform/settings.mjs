@@ -59,6 +59,17 @@ const subscriptions = [
 // status "live": used by the platform now. "stored": saved and validated for
 // the runtime work that follows; the UI says so.
 export const catalog = {
+  inference: {
+    section: "AI secrets",
+    label: "Inference credentials",
+    status: "live",
+    single: true,
+    description: "Enabled keys override MODEL_KEY and VOICE_KEY for their configured endpoints. Empty keys use deployment defaults.",
+    fields: [
+      secret("model_key", "Model and embedding API key"),
+      secret("voice_key", "Voice API key"),
+    ],
+  },
   provider: {
     section: "Providers",
     label: "AI provider",

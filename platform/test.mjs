@@ -27,7 +27,9 @@ test(
       voices = [];
     let delegatedAgentId = null;
     let securityEventId = null;
+    let lastAuthorization;
     const model = createServer(async (req, res) => {
+      lastAuthorization=req.headers.authorization;
       if (req.url === "/api/tags" || req.url === "/api/ps")
         return res.end('{"models":[{"name":"local","size_vram":242}]}');
       if (req.url === "/api/generate") return res.end("{}");
@@ -154,6 +156,7 @@ test(
       env: {
         ...process.env,
         PORT: "32859",
+        SETTINGS_KEY: "ef".repeat(32),
         ORIGIN: origin,
         CHAT_MODEL_ALLOWLIST: " local,other ",
         MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
@@ -194,7 +197,7 @@ test(
     );
     assert.deepEqual(
       migrationHistory.rows.map((row) => row.version),
-      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions"],
+      ["0001_baseline", "0002_mcp_tools", "0003_mcp_limits", "0004_agent_queue", "0005_agent_approvals", "0006_chat_tools", "0007_shared_admission", "0008_backup_runs", "0009_studio_versions", "0010_automations", "0011_studio_run_cancel", "0012_settings", "0013_notifications", "0014_mfa", "0015_duo", "0016_email", "0017_review_history", "0018_workspace_access", "0019_directory_sessions", "0020_ai_governance"],
     );
     assert.match(migrationHistory.rows[0].checksum, /^[a-f0-9]{64}$/);
     const securityHeaders = await request("state");
@@ -932,6 +935,38 @@ test(
       (await request("project/open", { path: "app.js" }, foreign)).status,
       403,
     );
+    const policy = {
+      team: "General", revision: 0, models: ["local"], local_only: true,
+      screen_credentials: true, prices: [{ model: "local", input: 1, output: 2 }],
+    };
+    const govern = (body, as = admin) => request("admin/governance", body, as);
+    assert.equal((await govern(policy, user)).status, 403);
+    assert.equal((await govern({...policy, models:["blocked"]})).status,400);
+    assert.equal((await govern(policy)).status, 200);
+    assert.equal((await govern(policy)).status, 409);
+    const overview = await (await request("admin/governance?team=General",null,admin)).json();
+    assert.equal(overview.modelPrivate,true);
+    const line = overview.usage.find(r=>r.model==="local");
+    assert.equal(line.cost,(Number(line.input)+2*Number(line.output))/1e6);
+    assert.ok(line.p95>=0);
+    assert.deepEqual((await (await request("state",null,user)).json()).org.allowedModels,["local"]);
+    const send = (prompt,model="local",as=user) => request("chat/Chat",{thread:randomUUID(),prompt,model},as);
+    const beforeBlock=calls.length;
+    assert.equal((await send("test","other")).status,403);
+    assert.equal((await send("api_key=demo-private-value")).status,403);
+    assert.equal((await request("admin/probe",{model:"other"},admin)).status,403);
+    const budget=(monthly_tokens,team="General")=>request("admin/governance/budget",{team,person:me.id,monthly_tokens},admin);
+    assert.equal((await budget(1,other.team)).status,404);
+    assert.equal((await budget(1)).status,200);
+    assert.equal((await send("over quota")).status,429);
+    assert.equal(calls.length,beforeBlock);
+    assert.equal((await send("another workspace","other",foreign)).status,200);
+    assert.equal((await budget(0)).status,200);
+    assert.equal((await request("admin/settings",{kind:"inference",secrets:{model_key:"example-credential"}},admin)).status,200);
+    assert.equal((await send("ordinary question")).status,200);
+    assert.equal(lastAuthorization,"Bearer example-credential");
+    assert.doesNotMatch(await (await request("admin/settings",null,admin)).text(),/example-credential/);
+    assert.doesNotMatch(await (await request("admin/audit",null,admin)).text(),/demo-private-value|example-credential/);
     await request("logout", {}, user);
     assert.equal((await request("metrics", null, user)).status, 401);
   },
@@ -2653,4 +2688,18 @@ test("UI accessibility: focus ring contrast, alert semantics and phone drawer ke
   // The phone drawer covers the page, so keyboard users need Escape and a focus return.
   assert.match(main, /e\.key === "Escape"/, "the phone drawer closes on Escape");
   assert.match(main, /matchMedia\("\(max-width: 760px\)"\)\.matches/, "drawer keyboard handling stays inside the mobile breakpoint");
+});
+
+test("Inference policy recognizes private endpoints and screens text without exposing it", async () => {
+  const {privateEndpoint,containsCredential,governance}=await import("./governance.mjs");
+  for(const host of ["127.0.0.1","[::1]","10.0.1.3","172.31.2.4","192.168.4.2","ollama","host.docker.internal"])
+    assert.ok(privateEndpoint("http://"+host+":11434/v1"));
+  for(const url of ["https://provider.example","http://localhost.example","http://172.32.1.2","http://user@localhost","http://169.254.1.1","file:///tmp"])
+    assert.equal(privateEndpoint(url),false);
+  assert.ok(containsCredential({messages:[{content:"Bearer abcdef01234567"}]}));
+  assert.ok(containsCredential({input:["-----BEGIN OPENSSH PRIVATE KEY-----"]}));
+  assert.ok(!containsCredential({messages:[{content:"How do I reset a password?"}]}));
+  const rules=governance({app:{get(){},post(){}},one:async()=>({local_only:true}),event:async()=>{},check:assert.ok});
+  for(const path of ["/chat/completions","/embeddings","/audio/speech"])
+    await assert.rejects(rules.enforce({team:"Restricted"},path,{},"https://example.org/v1"),/local inference/);
 });

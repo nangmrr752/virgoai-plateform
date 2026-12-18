@@ -1,3 +1,4 @@
+import { governance } from "./governance.mjs";
 import { installAccess } from "./access.mjs";
 import { installWorkspace } from "./workspace.mjs";
 import {installAutomations,installWebhook} from "./automations.mjs";
@@ -170,25 +171,25 @@ async function reserveUsage(user, reservedTokens) {
     await client.query("begin");
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [user.team]);
     await client.query("delete from usage_reservations where expires < now()");
-    const budgetResult = await client.query(
-      "select monthly_tokens from team_budgets where team=$1",
-      [user.team],
+    // Serialize both limits with the existing workspace lock. In-flight
+    // reservations count against both limits before the model is called.
+    const budgets = await client.query(
+      `select monthly_tokens, null::int person from team_budgets where team=$1 and monthly_tokens>0
+       union all select monthly_tokens,person from person_budgets where person=$2 and monthly_tokens>0`,
+      [user.team, user.id],
     );
-    if (budgetResult.rows.length && BigInt(budgetResult.rows[0].monthly_tokens) > 0n) {
-      const usageResult = await client.query(
-        "select coalesce(sum(input_tokens + output_tokens),0)::text total from model_usage where team=$1 and created >= date_trunc('month',now())",
-        [user.team],
+    for (const budget of budgets.rows) {
+      const { rows: [usage] } = await client.query(
+        `select
+          (select coalesce(sum(input_tokens+output_tokens),0) from model_usage
+           where team=$1 and ($2::int is null or person=$2) and created>=date_trunc('month',now())) used,
+          (select coalesce(sum(reserved_tokens),0) from usage_reservations
+           where team=$1 and ($2::int is null or person=$2) and expires>now()) pending`,
+        [user.team, budget.person],
       );
-      const pendingResult = await client.query(
-        "select coalesce(sum(reserved_tokens),0)::text total from usage_reservations where team=$1 and expires > now()",
-        [user.team],
-      );
-      const budget = BigInt(budgetResult.rows[0].monthly_tokens);
-      const used = BigInt(usageResult.rows[0].total);
-      const pending = BigInt(pendingResult.rows[0].total);
       check(
-        used + pending + BigInt(reservedTokens) <= budget,
-        "Monthly team token budget reached. Contact an administrator.",
+        BigInt(usage.used) + BigInt(usage.pending) + BigInt(reservedTokens) <= BigInt(budget.monthly_tokens),
+        "Monthly " + (budget.person ? "personal" : "team") + " token budget reached. Contact an administrator.",
         429,
       );
     }
@@ -295,6 +296,7 @@ app.get("/api/state", async (req, res) => {
     org: req.user
       ? {
           ...org,
+          allowedModels: (await ai.policy(req.user.team)).models,
           semantic: !!vectors,
           stt: !!(VOICE_URL && STT_MODEL),
           tts: !!(VOICE_URL && TTS_MODEL),
@@ -520,6 +522,9 @@ app.post("/api/admin/runtime", (req, res, next) => {
 });
 integrations(app, allow, event);
 const settingsStore = installSettingsRoutes(app, { rows, one, event, check });
+const ai = governance({
+  app, one, rows, check, field, event, modelUrl: MODEL_URL, voiceUrl: VOICE_URL, permittedModel,
+});
 installWorkspace({
   app,
   allow,
@@ -777,8 +782,7 @@ app.post(
       "/audio/transcriptions",
       form,
       AbortSignal.timeout(60000),
-      VOICE_URL,
-      VOICE_KEY || "",
+      req.user,
     );
     const text = field((await r.json()).text, 32000);
     await event(req, "Chat", "dictation");
@@ -803,14 +807,19 @@ app.post("/api/voice/speech", allow("Chat"), async (req, res) => {
       response_format: "mp3",
     },
     AbortSignal.timeout(60000),
-    VOICE_URL,
-    VOICE_KEY || "",
+    req.user,
   );
   const bytes = Buffer.from(await r.arrayBuffer());
   await event(req, "Chat", "speech");
   res.type("audio/mpeg").send(bytes);
 });
-async function upstream(path, data, signal, base = MODEL_URL, key = MODEL_KEY) {
+async function upstream(path, data, signal, user) {
+  const voice = path.startsWith("/audio/");
+  const base = voice ? VOICE_URL : MODEL_URL;
+  if (path !== "/models") await ai.enforce(user, path, data, base);
+  const secrets = await settingsStore.read("inference");
+  const saved = secrets?.enabled && (voice ? secrets.voice_key : secrets.model_key);
+  const key = saved || (voice ? VOICE_KEY : MODEL_KEY);
   if (path === "/chat/completions") requireApprovedModel(data?.model);
   const response = await fetch(base.replace(/\/$/, "") + path, {
     method: data ? "POST" : "GET",
@@ -884,7 +893,7 @@ app.post("/api/library/index", allow("Studio"), async (req, res) => {
     ),
   );
   check(vectors, "Embeddings disabled", 400);
-  const count = await vectors.index(req.body.id);
+  const count = await vectors.index(req.body.id, req.user);
   await event(req, "Knowledge", "Indexed document " + req.body.id);
   res.json({ count });
 });
@@ -1245,7 +1254,7 @@ async function runChat(req, res) {
             })),
             tool_choice: "auto",
           },
-          signal,
+          signal, req.user,
         );
         const payload = await response.json();
         const message = payload.choices?.[0]?.message;
@@ -1350,7 +1359,7 @@ async function runChat(req, res) {
         max_tokens: MAX_RESPONSE_TOKENS,
         ...(INCLUDE_MODEL_USAGE ? { stream_options: { include_usage: true } } : {}),
       };
-      const response = await upstream("/chat/completions", requestBody, signal);
+      const response = await upstream("/chat/completions", requestBody, signal, req.user);
       if (res && !res.headersSent) res.type("application/x-ndjson");
       res?.write(JSON.stringify({ step: i + 1, model, sources, tools: usedTools }) + "\n");
       let pending = "",
