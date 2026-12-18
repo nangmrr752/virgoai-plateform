@@ -1810,6 +1810,7 @@ function Workspace({ page, user, org, fail }) {
 function App() {
   const [state, set] = useState(),
     [page, route] = useState("Overview"),
+    [incidentId, selectIncident] = useState(null),
     [collapsed, compact] = useState(
       () => matchMedia("(max-width: 1100px)").matches,
     ),
@@ -1873,6 +1874,7 @@ function App() {
     };
   }, [drawer]);
   function go(k) {
+    selectIncident(null);
     document.querySelector("main")?.scrollTo(0, 0);
     route(k);
     open(false);
@@ -2000,13 +2002,19 @@ function App() {
         ) : page === "Admin" ? (
           <Admin {...props} />
         ) : page === "Operations" ? (
-          <Operations api={api} org={state.org} />
+          <Operations api={api} org={state.org}
+            openIncident={state.user.modules.includes("Security") ? (id) => {
+              go("Security");
+              selectIncident(id);
+            } : null}
+          />
         ) : page === "Approvals" ? (
           <Approvals user={state.user} api={api} />
         ) : page === "Agents" ? (
           <AgentWorkspace {...props} api={api} />
         ) : page === "Security" ? (
           <SecurityDashboard
+            initialIncident={incidentId}
             {...props}
             api={api}
             assistant={<Workspace key={page} {...props} />}

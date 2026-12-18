@@ -38,7 +38,7 @@ function ago(value) {
   return Math.round(minutes / 1440) + "d ago";
 }
 
-export function SecurityDashboard({ user, fail, api, assistant }) {
+export function SecurityDashboard({ user, fail, api, assistant, initialIncident }) {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("triage");
   // Phones show one pane at a time: the assistant or the incident list.
@@ -117,6 +117,14 @@ export function SecurityDashboard({ user, fail, api, assistant }) {
   useEffect(() => {
     reload();
   }, [filter]);
+
+  useEffect(() => {
+    if (initialIncident) {
+      setPane("queue");
+      setTab("evidence");
+      openIncident({ id: initialIncident });
+    }
+  }, [initialIncident]);
 
   async function syncFeeds() {
     setBusy(true);

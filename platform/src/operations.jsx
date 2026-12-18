@@ -461,7 +461,7 @@ function ConnectionPicker({ list, kind, value, onChange, disabled }) {
   );
 }
 
-export function Operations({ api, org }) {
+export function Operations({ api, org, openIncident }) {
   const [list, setList] = useState(null),
     [error, warn] = useState("");
   useEffect(() => {
@@ -471,9 +471,11 @@ export function Operations({ api, org }) {
   }, []);
   if (error) return <p role="alert">{error}</p>;
   if (!list) return <p>Loading connections…</p>;
-  return <Dashboard api={api} org={org} list={list} />;
+  return (
+    <Dashboard openIncident={openIncident} api={api} org={org} list={list} />
+  );
 }
-function Dashboard({ api, org, list }) {
+function Dashboard({ api, org, list, openIncident }) {
   const [cluster, chooseCluster] = useState(
     list.find((x) => x.kind === "kubernetes")?.name || "",
   );
@@ -558,7 +560,12 @@ function Dashboard({ api, org, list }) {
             </button>
           </div>
           {tab === "monitoring" && (
-            <Monitoring api={api} list={list} model={org.models.Chat} />
+            <Monitoring
+              openIncident={openIncident}
+              api={api}
+              list={list}
+              model={org.models.Chat}
+            />
           )}
           {tab === "health" && (
             <ConnectionPicker

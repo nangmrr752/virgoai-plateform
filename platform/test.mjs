@@ -289,6 +289,7 @@ test(
     assert.equal((await request("operations/logs",{pod:"demo",container:"app",previous:false},user)).status,403);
     const clearRights = {team:"General",revision:1,roles:[],groups:[],independent:[]};
     assert.equal((await configureRights(clearRights)).status, 200);
+    assert.equal((await request("operations/prometheus/incident?connection=metrics",{key:"a".repeat(64)},user)).status,403);
     assert.equal((await request("studio/sources", null, user)).status, 403);
     assert.equal((await request("chat/Coder", null, user)).status, 403);
     const availableSkills = await (await request("agents/skills", null, user)).json();
@@ -2046,6 +2047,24 @@ test("Admin settings encrypt secrets, never return them and send signed tests", 
     assert.equal((await a("admin/settings/delete",monitor,owner)).status,200);
   }
   const hookUrl = "http://127.0.0.1:" + hook.address().port + "/hook";
+  const {recordAlert}=await import("./monitoring.mjs");
+  const {sanitize}=await import("./operations.mjs");
+  const incidentPool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL,options:"-c search_path="+schema});
+  t.after(()=>incidentPool.end());
+  const operator=(await db.query("select id,team from people where email='owner@example.org'")).rows[0];
+  const alert={key:"a".repeat(64),name:"DiskPressure",instance:"token=abc123",severity:"warning",since:new Date().toISOString()};
+  const capture=()=>recordAlert(incidentPool,operator,"Production",alert,sanitize);
+  const results=await Promise.all([capture(),capture()]);
+  assert.equal(results[0].id,results[1].id);
+  assert.equal(results.filter(r=>r.created).length,1);
+  const evidence=await (await a("security/incidents/"+results[0].id,undefined,owner)).json();
+  assert.equal(evidence.events.length,1);
+  assert.equal(evidence.incident.severity,"medium");
+  assert.equal(evidence.incident.created_by,operator.id);
+  assert.doesNotMatch(JSON.stringify(evidence),/abc123/);
+  await db.query("update security_incidents set status='closed' where id=$1",[results[0].id]);
+  assert.equal((await capture()).status,"closed");
+  assert.equal((await a("operations/prometheus/incident?connection=metrics",{key:alert.key},owner)).status,404);
 
   // Validation: Teams needs https, credentials may not hide in URLs, unknown kinds fail.
   assert.equal((await a("admin/settings", { kind: "teams", name: "ops", secrets: { webhook_url: "http://example.org/x" } }, owner)).status, 400);
@@ -2904,4 +2923,18 @@ test("Monitoring uses bounded fixed reads and leaves unavailable samples empty",
   assert.doesNotMatch(JSON.stringify(snapshot),/sensitive|private/);
   assert.deepEqual(await monitoring("grafana",s,request).dashboards(),[{title:"Team",href:s.endpoint+"/d/abc/dashboard"}]);
   await assert.rejects(monitoring("prometheus",s,async()=>new Response("<html>")).snapshot(1));
+});
+
+test("Prometheus incident identity follows the full label set and alert start time",async()=>{
+  const {monitoring}=await import("./monitoring.mjs");
+  const sample=async(labels,activeAt="2026-02-01T00:00:00Z")=>{
+    const client=monitoring("prometheus",{endpoint:"https://example.org",token:"fixture"},
+      async()=>Response.json({status:"success",data:{alerts:[{state:"firing",labels,activeAt}]}}));
+    return (await client.alerts()).items[0];
+  };
+  const first=await sample({severity:"critical",job:"one",alertname:"Disk"});
+  assert.equal(first.incidentSeverity,"critical");
+  assert.equal(first.key,(await sample({alertname:"Disk",job:"one",severity:"critical"})).key);
+  assert.notEqual(first.key,(await sample({alertname:"Disk",job:"two",severity:"critical"})).key);
+  assert.notEqual(first.key,(await sample({alertname:"Disk",job:"one",severity:"critical"},"2026-02-02T00:00:00Z")).key);
 });

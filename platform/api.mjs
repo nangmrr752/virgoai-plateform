@@ -584,7 +584,7 @@ const agentQueue = installAgentRoutes({
     return user;
   },
 });
-installOperations({ app, confirm: (req, summary) => duo.confirm(req.user, summary), one, rows, settings: settingsStore, allow, event, check, field, upstream, reserveUsage, releaseUsage, estimateTokens, maxResponseTokens: MAX_RESPONSE_TOKENS });
+installOperations({ app, pool, confirm: (req, summary) => duo.confirm(req.user, summary), one, rows, settings: settingsStore, allow, event, check, field, upstream, reserveUsage, releaseUsage, estimateTokens, maxResponseTokens: MAX_RESPONSE_TOKENS });
 installSecurityRoutes({
   app,
   confirm: (req, summary) => duo.confirm(req.user, summary),

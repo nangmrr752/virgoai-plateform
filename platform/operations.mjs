@@ -1,4 +1,4 @@
-import { monitoring } from "./monitoring.mjs";
+import { monitoring, recordAlert } from "./monitoring.mjs";
 import { gitlabCI, installGitlab } from "./gitlab-ci.mjs";
 import { containsCredential } from "./governance.mjs";
 
@@ -299,6 +299,7 @@ export function connectionReader(kind, s) {
 
 export function installOperations({
   settings,
+  pool,
   confirm,
   app,
   one,
@@ -349,11 +350,23 @@ export function installOperations({
       const reader = await resolve(req, kind);
       check(reader, "Monitoring connection unavailable in this workspace", 404);
       try {
-        res.json(
-          kind === "grafana"
-            ? await reader.dashboards()
-            : await reader.snapshot(hours),
-        );
+        if (kind === "grafana") return res.json(await reader.dashboards());
+        const snapshot = await reader.snapshot(hours);
+        const items = snapshot.alerts?.items;
+        if (req.user.modules.includes("Security") && items?.length) {
+          const linked = await rows(
+            "select i.id,i.status,e.fingerprint from security_events e join security_incidents i on i.id=e.incident_id and i.team=e.team where e.team=$1 and e.source='Prometheus' and e.fingerprint=any($2::text[])",
+            req.user.team,
+            items.map((a) => "prometheus:" + a.key),
+          );
+          for (const a of items) {
+            const match = linked.find(
+              (x) => x.fingerprint === "prometheus:" + a.key,
+            );
+            if (match) a.incident = { id: match.id, status: match.status };
+          }
+        }
+        res.json(snapshot);
       } catch {
         check(
           false,
@@ -363,6 +376,51 @@ export function installOperations({
       }
     });
   }
+  app.post(
+    base + "/prometheus/incident",
+    allow("Security"),
+    async (req, res) => {
+      const key = req.body?.key;
+      check(
+        typeof key === "string" && /^[0-9a-f]{64}$/.test(key),
+        "Invalid alert",
+        400,
+      );
+      const reader = await resolve(req, "prometheus");
+      check(reader, "Monitoring connection unavailable in this workspace", 404);
+      const active = await reader.alerts().catch(() => null);
+      check(
+        active,
+        "Unable to verify the alert. Check Prometheus access.",
+        502,
+      );
+      const alert = active.items.find(
+        (a) => a.key === key && a.state === "firing",
+      );
+      check(
+        alert && Number.isFinite(Date.parse(alert.since)),
+        "Alert changed or no longer firing. Refresh monitoring.",
+        409,
+      );
+      const result = await recordAlert(
+        pool,
+        req.user,
+        req.query.connection,
+        alert,
+        sanitize,
+      );
+      await event(
+        req,
+        "Security",
+        (result.created ? "Created" : "Located") +
+          " incident #" +
+          result.id +
+          " from Prometheus · " +
+          req.query.connection,
+      );
+      res.json(result);
+    },
+  );
   installGitlab({ app, base, resolve, check, event, confirm, sanitize });
   const buildLogs = (user) =>
     user.role === "admin" || user.grants.includes("BuildLogs");

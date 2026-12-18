@@ -617,3 +617,11 @@ Under **Admin → Infrastructure**, configure Prometheus, Grafana or both. Give 
 - Orange highlights current percentage readings of at least 85%. Capacity suggestions use the same threshold on the average of available samples. This is a review heuristic. Alert counts come from Prometheus rules independently.
 - Up to 50 active alerts appear, firing first. **Investigate with AI** prepares an editable summary with up to 20 alerts. Review and remove sensitive information before submitting to the workspace chat model.
 - Virgo lists up to 100 dashboards through [Grafana dashboard search](https://grafana.com/docs/grafana/latest/developers/http_api/folder_dashboard_search/). Search filters the loaded titles. Links open Grafana with the viewer's own browser session.
+
+### From a Prometheus alert to a Security incident
+
+Users with both Operations and Security access can choose **Create incident** on a firing alert with a valid start time. Confirm the severity and destination before creating it. High and critical incidents follow the existing notification settings. The action does not invoke a model.
+
+Virgo rechecks the current alert list. Only firing alerts still in the displayed set are eligible. The incident stores filtered alert details and one linked evidence event. A digest of the Prometheus origin, complete labels and start time identifies the episode within the workspace. Concurrent requests return the same incident. A new start time creates a distinct episode. Repeated requests for an already closed episode leave it closed.
+
+Use the incident number to open **Security → Evidence**. Refresh Monitoring to see updated incident status. Resolving an incident in Virgo leaves Prometheus unchanged. A cleared alert does not automatically resolve its incident.

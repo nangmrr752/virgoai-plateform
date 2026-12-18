@@ -164,7 +164,59 @@ function Investigation({ api, model, initial }) {
     </div>
   );
 }
-function Snapshot({ api, source, hours, model }) {
+function AlertIncident({ api, source, alert, openIncident }) {
+  const [incident, link] = useState(alert.incident),
+    [busy, lock] = useState(false),
+    [error, warn] = useState("");
+  if (incident)
+    return (
+      <button onClick={() => openIncident(incident.id)}>
+        Incident #{incident.id} · {incident.status.replaceAll("_", " ")}
+      </button>
+    );
+  if (alert.state !== "firing" || !Number.isFinite(Date.parse(alert.since)))
+    return null;
+  async function create() {
+    const notify = ["critical", "high"].includes(alert.incidentSeverity)
+      ? " Configured incident notifications may be sent."
+      : "";
+    if (
+      !confirm(
+        "Create a " +
+          alert.incidentSeverity +
+          " severity incident for " +
+          alert.name +
+          " in Security? This records the connection, instance, severity and start time." +
+          notify,
+      )
+    )
+      return;
+    lock(true);
+    warn("");
+    try {
+      link(
+        await api(
+          "operations/prometheus/incident?connection=" +
+            encodeURIComponent(source),
+          { key: alert.key },
+        ),
+      );
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <>
+      <button onClick={create} disabled={busy}>
+        {busy ? "Verifying…" : "Create incident"}
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </>
+  );
+}
+function Snapshot({ api, source, hours, model, openIncident }) {
   const [data, set] = useState(null),
     [error, warn] = useState(""),
     [review, show] = useState(false);
@@ -261,6 +313,14 @@ function Snapshot({ api, source, hours, model }) {
                   {a.severity}{" "}
                   {a.since && " · since " + new Date(a.since).toLocaleString()}
                 </small>
+                {openIncident && (
+                  <AlertIncident
+                    api={api}
+                    source={source}
+                    alert={a}
+                    openIncident={openIncident}
+                  />
+                )}
               </div>
             ))}
           </>
@@ -318,7 +378,7 @@ function Dashboards({ source, api }) {
     </section>
   );
 }
-export function Monitoring({ api, list, model }) {
+export function Monitoring({ api, list, model, openIncident }) {
   const names = (kind) =>
     list.filter((c) => c.kind === kind).map((c) => c.name);
   const sources = names("prometheus"),
@@ -372,6 +432,7 @@ export function Monitoring({ api, list, model }) {
       </div>
       {source && (
         <Snapshot
+          openIncident={openIncident}
           key={JSON.stringify([source, hours, version])}
           source={source}
           api={api}

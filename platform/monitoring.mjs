@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 const fs = '{fstype!~"tmpfs|overlay|squashfs|ramfs"}';
 const container = '{container!="",container!="POD",namespace!=""}';
 const queries = [
@@ -108,18 +109,19 @@ export function monitoring(kind, s, request = fetch) {
     return {
       total: active.length,
       firing: active.filter((a) => a.state === "firing").length,
-      items: active
-        .slice(0, 50)
-        .map((a) => ({
-          name: clean(a.labels?.alertname),
-          instance: clean(a.labels?.instance),
-          severity: clean(a.labels?.severity),
-          state: a.state,
-          since: clean(a.activeAt),
-        })),
+      items: active.slice(0, 50).map((a) => ({
+        key: episode(s, a),
+        incidentSeverity: incidentSeverity(clean(a.labels?.severity)),
+        name: clean(a.labels?.alertname),
+        instance: clean(a.labels?.instance),
+        severity: clean(a.labels?.severity),
+        state: a.state,
+        since: clean(a.activeAt),
+      })),
     };
   }
   return {
+    alerts,
     test: () => prom("query", { query: "vector(1)" }),
     async snapshot(hours) {
       if (![1, 6, 24].includes(hours)) throw Error("Invalid window");
@@ -167,4 +169,88 @@ export function monitoring(kind, s, request = fetch) {
       return { start, end, series, alerts: active };
     },
   };
+}
+
+// A Prometheus alert episode is identified by its source, full label set and activeAt.
+// Use a digest to correlate it without copying arbitrary labels into evidence.
+function episode(s, a) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        new URL(s.endpoint).origin,
+        Object.entries(a.labels || {}).sort(([a], [b]) =>
+          a < b ? -1 : a > b ? 1 : 0,
+        ),
+        a.activeAt,
+      ]),
+    )
+    .digest("hex");
+}
+export function incidentSeverity(value) {
+  const level = value.trim().toLowerCase();
+  return ["critical", "high", "medium", "low", "info"].includes(level)
+    ? level
+    : level === "warning"
+      ? "medium"
+      : "low";
+}
+export async function recordAlert(pool, user, source, alert, clean) {
+  const client = await pool.connect();
+  const title = "Prometheus · " + clean(alert.name || "Firing alert");
+  const severity = incidentSeverity(alert.severity);
+  const message = clean(
+    [alert.name, alert.instance, alert.severity, "Firing since " + alert.since]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  const key = "prometheus:" + alert.key;
+  try {
+    await client.query("begin");
+    const evidence = await client.query(
+      `insert into security_events(team,source,fingerprint,occurred_at,severity,category,summary,message,resource)
+ values($1,'Prometheus',$2,$3,$4,'Monitoring',$5,$6,$7)
+ on conflict(team,source,fingerprint) do nothing returning id`,
+      [
+        user.team,
+        key,
+        alert.since,
+        severity,
+        title,
+        message,
+        { connection: source, instance: clean(alert.instance) },
+      ],
+    );
+    let incident;
+    if (evidence.rowCount) {
+      const result = await client.query(
+        `insert into security_incidents(team,group_key,source,title,severity,summary,first_seen,occurrence_count,created_by)
+ values($1,$2,'Prometheus',$3,$4,$5,$6,1,$7) returning id,status`,
+        [user.team, key, title, severity, message, alert.since, user.id],
+      );
+      incident = result.rows[0];
+      const ids = [incident.id, evidence.rows[0].id];
+      await client.query(
+        "update security_events set incident_id=$1 where id=$2",
+        ids,
+      );
+      await client.query(
+        "insert into security_incident_events(incident_id,event_id) values($1,$2)",
+        ids,
+      );
+    } else {
+      const result = await client.query(
+        "select i.id,i.status from security_events e join security_incidents i on i.id=e.incident_id and i.team=e.team where e.team=$1 and e.source='Prometheus' and e.fingerprint=$2",
+        [user.team, key],
+      );
+      incident = result.rows[0];
+      if (!incident) throw Error("Missing linked incident");
+    }
+    await client.query("commit");
+    return { ...incident, created: !!evidence.rowCount };
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
 }
