@@ -13,7 +13,7 @@ if (process.env.CI)
     if (t.error)
       console.log("::error title=test-failed::" + t.name + " :: " +
         String(t.error.message || t.error).replaceAll("\n", " | ") + " :: " +
-        (String(t.error.stack || "").match(/test\.mjs:\d+:\d+/g) || []).join(","));
+        (String(t.error.cause?.stack || t.error.stack || "").match(/test\.mjs:\d+:\d+/g) || []).join(","));
   });
 test(
   "local organization and streaming",
