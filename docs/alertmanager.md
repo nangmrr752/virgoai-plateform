@@ -134,3 +134,4 @@ repeats every timeout until the cap (default 5, max 20).
   due incidents are claimed atomically, so replicas never send the same
   level twice. Every escalation attempt is audit-logged, and a failing
   destination never blocks the scheduler or the incident.
+
