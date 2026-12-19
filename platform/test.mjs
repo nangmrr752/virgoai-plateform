@@ -12,7 +12,8 @@ if (process.env.CI)
   test.afterEach((t) => {
     if (t.error)
       console.log("::error title=test-failed::" + t.name + " :: " +
-        String(t.error.stack || t.error.message || t.error).replaceAll("\n", " | ").slice(0, 900));
+        String(t.error.message || t.error).replaceAll("\n", " | ") + " :: " +
+        (String(t.error.stack || "").match(/test\.mjs:\d+:\d+/g) || []).join(","));
   });
 test(
   "local organization and streaming",
