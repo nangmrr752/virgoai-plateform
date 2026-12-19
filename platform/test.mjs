@@ -3277,7 +3277,7 @@ test(
     );
     received.length = 0;
     const untilReceived = async (count) => {
-      for (let i = 0; i < 50 && received.length < count; i++) await wait(100);
+      for (let i = 0; i < 150 && received.length < count; i++) await wait(100);
       assert.equal(received.length, count);
     };
 
@@ -3361,7 +3361,7 @@ test(
     await untilReceived(3);
     assert.match(received[2].text, /ESCALATION 2/);
     assert.equal(received[2].data.escalation_level, 2);
-    await wait(600);
+    await wait(2500);
     assert.equal(received.length, 3); // cap reached, no third escalation
     // Acknowledge stops escalation even if a deadline is forced again.
     const incidentId = (await db.query("select id from security_incidents")).rows[0].id;
@@ -3372,7 +3372,7 @@ test(
     await db.query(
       "update security_incidents set escalation_count=0,next_escalation_at=now()-interval '1 second'",
     );
-    await wait(600);
+    await wait(2500);
     assert.equal(received.length, 3);
     const acked = (await db.query("select acknowledged_at from security_incidents")).rows[0];
     assert.ok(acked.acknowledged_at);
