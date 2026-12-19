@@ -18,6 +18,7 @@ Self-hosted AI for teams, with a Khmer-inspired interface and support for local,
 | Knowledge | Publish role-scoped documents and retrieve passages by keyword or optional pgvector search |
 | Coder | Test JavaScript locally, review code and optionally edit configured GitHub or GitLab files |
 | Security | Review redacted logs and import authorized read-only Kubernetes and Elasticsearch data |
+| Operations | Monitor Kubernetes, Prometheus, Grafana, Jenkins and GitLab; Alertmanager alerts open incidents automatically |
 | Studio and Bots | Build versioned workflows with branching, knowledge and approved HTTP sources, and share team assistants |
 | Administration | Manage accounts, team access, model routing, usage and optional OIDC sign-in |
 
@@ -43,6 +44,7 @@ Open [localhost:3080](http://localhost:3080) on the Docker host. Enter the setup
 ## Documentation
 
 - [Installation, configuration, testing and feature limits](platform/README.md)
+- [Alertmanager webhook: alerts open incidents automatically](docs/alertmanager.md)
 - [Run on Cloudflare (Workers + Containers)](docs/cloudflare-containers.md)
 - [Optional isolated Coder executor](coder-executor/README.md)
 - [Kubernetes Helm chart](platform/helm)

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { RefreshCw, ExternalLink, Sparkles, Activity } from "lucide-react";
+import { RefreshCw, ExternalLink, Sparkles, Activity, Copy, BellRing } from "lucide-react";
 import "./monitoring.css";
 
 const fmt = (n) =>
@@ -378,6 +378,333 @@ function Dashboards({ source, api }) {
     </section>
   );
 }
+function AlertmanagerCard({ api }) {
+  const [status, setStatus] = useState(null),
+    [token, setToken] = useState(""),
+    [busy, lock] = useState(false),
+    [copied, setCopied] = useState(""),
+    [error, warn] = useState("");
+  async function load() {
+    try {
+      setStatus(await api("operations/alertmanager"));
+    } catch (e) {
+      warn(e.message);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  async function act(action) {
+    const prompts = {
+      rotate:
+        "Rotate the Alertmanager webhook token? The current token stops working immediately; update alertmanager.yml with the new one.",
+      revoke:
+        "Revoke the Alertmanager webhook token? Alertmanager deliveries will be rejected until a new token is generated.",
+    };
+    if (prompts[action] && !confirm(prompts[action])) return;
+    lock(true);
+    warn("");
+    try {
+      const result = await api("operations/alertmanager", { action });
+      setToken(result.token || "");
+      await load();
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  function copy(label, text) {
+    navigator.clipboard?.writeText(text);
+    setCopied(label);
+  }
+  if (!status && !error) return null;
+  const snippet = status
+    ? [
+        "receivers:",
+        "  - name: virgo",
+        "    webhook_configs:",
+        "      - url: " + status.endpoint,
+        "        send_resolved: true",
+        "        http_config:",
+        "          authorization:",
+        "            type: Bearer",
+        "            credentials: <paste token here>",
+      ].join("\n")
+    : "";
+  return (
+    <section className="card stack monitor-webhook">
+      <div className="row wrap">
+        <h2>
+          <BellRing /> Alertmanager webhook
+        </h2>
+        {status && (
+          <small className="right">
+            {status.configured
+              ? "Configured" +
+                (status.last_used_at
+                  ? " · last delivery " +
+                    new Date(status.last_used_at).toLocaleString()
+                  : " · no deliveries yet")
+              : "Not configured"}
+          </small>
+        )}
+      </div>
+      <p>
+        Firing alerts create Security incidents automatically — no need to open
+        this dashboard. Repeat deliveries update the open incident instead of
+        duplicating it, and a resolved alert auto-resolves its incident while
+        it is still unassigned.
+      </p>
+      {error && <span role="alert">{error}</span>}
+      {token && (
+        <div className="monitor-token">
+          <strong>Copy this token now. It is shown once.</strong>
+          <pre>{token}</pre>
+          <div className="row wrap">
+            <button onClick={() => copy("token", token)}>
+              <Copy /> {copied === "token" ? "Copied" : "Copy token"}
+            </button>
+            <button onClick={() => setToken("")}>Dismiss</button>
+          </div>
+        </div>
+      )}
+      {status?.admin && (
+        <div className="row wrap">
+          {!status.configured ? (
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => act("generate")}
+            >
+              Generate token
+            </button>
+          ) : (
+            <>
+              <button disabled={busy} onClick={() => act("rotate")}>
+                Rotate token
+              </button>
+              <button disabled={busy} onClick={() => act("revoke")}>
+                Revoke token
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {status && !status.admin && (
+        <small>
+          A workspace administrator manages the webhook token.
+        </small>
+      )}
+      {status && (
+        <details>
+          <summary>alertmanager.yml receiver</summary>
+          <pre>{snippet}</pre>
+          <button onClick={() => copy("snippet", snippet)}>
+            <Copy /> {copied === "snippet" ? "Copied" : "Copy snippet"}
+          </button>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function NotificationsCard({ api }) {
+  const [status, setStatus] = useState(null),
+    [form, setForm] = useState({}),
+    [busy, lock] = useState(false),
+    [note, setNote] = useState(""),
+    [error, warn] = useState("");
+  async function load() {
+    try {
+      const next = await api("operations/notifications");
+      setStatus(next);
+      setForm({
+        telegram_chat_id: next.telegram.chat_id,
+        email_to: next.email.to,
+        notify_created: next.notify_created,
+        notify_resolved: next.notify_resolved,
+      });
+    } catch (e) {
+      warn(e.message);
+    }
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  const set = (name) => (e) =>
+    setForm({ ...form, [name]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  async function save() {
+    lock(true);
+    warn("");
+    setNote("");
+    try {
+      const result = await api("operations/notifications", form);
+      setNote(
+        result.channels.length
+          ? "Saved. Active channels: " + result.channels.join(", ") + "."
+          : "Saved. No channels configured yet.",
+      );
+      await load();
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  async function remove(channel) {
+    const clears = {
+      telegram: { clear_telegram_bot_token: true, telegram_chat_id: "" },
+      webhook: { clear_webhook_url: true, clear_webhook_signing_secret: true },
+      email: { email_to: "" },
+    }[channel];
+    lock(true);
+    warn("");
+    try {
+      await api("operations/notifications", { ...form, ...clears });
+      setNote("Removed " + channel + " notifications.");
+      await load();
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  async function test(channel) {
+    lock(true);
+    warn("");
+    setNote("");
+    try {
+      const result = await api("operations/notifications/test", { channel });
+      setNote("Test sent via " + channel + " (" + result.result + ").");
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      lock(false);
+    }
+  }
+  if (!status && !error) return null;
+  const channel = (name, label, configured) => (
+    <div className="row wrap">
+      <strong>{label}</strong>
+      <small>{configured ? "Configured" : "Not configured"}</small>
+      {status?.admin && (
+        <>
+          <button disabled={busy || !configured} onClick={() => test(name)}>
+            Send test
+          </button>
+          <button disabled={busy || !configured} onClick={() => remove(name)}>
+            Remove
+          </button>
+        </>
+      )}
+    </div>
+  );
+  return (
+    <section className="card stack monitor-webhook">
+      <h2>
+        <BellRing /> Incident notifications
+      </h2>
+      <p>
+        When Alertmanager creates an incident in this workspace, notify your
+        team right away — Telegram, a webhook (Slack, Discord, Teams or your
+        own receiver), or email. Repeat deliveries do not re-notify.
+      </p>
+      {error && <span role="alert">{error}</span>}
+      {note && <small>{note}</small>}
+      {status && !status.encryption && (
+        <small>
+          Set SETTINGS_KEY on the server before saving bot tokens or webhook
+          URLs; they are stored encrypted and never shown again.
+        </small>
+      )}
+      {status && (
+        <>
+          {channel("telegram", "Telegram", status.telegram.configured)}
+          {channel("webhook", "Webhook", status.webhook.configured)}
+          {channel("email", "Email", status.email.configured)}
+          {!status.email.smtp && (
+            <small>
+              Email needs the deployment SMTP setting (Admin → Notifications);
+              recipients below are used once it is configured.
+            </small>
+          )}
+        </>
+      )}
+      {status?.admin ? (
+        <>
+          <div className="monitor-notify-grid">
+            <label>
+              Telegram bot token
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder={status.telegram.configured ? "Saved — leave blank to keep" : "From @BotFather"}
+                value={form.telegram_bot_token || ""}
+                onChange={set("telegram_bot_token")}
+              />
+            </label>
+            <label>
+              Telegram chat ID
+              <input
+                placeholder="-1001234567890 or @channel"
+                value={form.telegram_chat_id || ""}
+                onChange={set("telegram_chat_id")}
+              />
+            </label>
+            <label>
+              Webhook URL
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder={status.webhook.configured ? "Saved — leave blank to keep" : "https://hooks.slack.com/…"}
+                value={form.webhook_url || ""}
+                onChange={set("webhook_url")}
+              />
+            </label>
+            <label>
+              Webhook signing secret (optional)
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder={status.webhook.signing ? "Saved — leave blank to keep" : "HMAC-SHA256 header"}
+                value={form.webhook_signing_secret || ""}
+                onChange={set("webhook_signing_secret")}
+              />
+            </label>
+            <label>
+              Email recipients
+              <input
+                placeholder="oncall@example.org, secops@example.org"
+                value={form.email_to || ""}
+                onChange={set("email_to")}
+              />
+            </label>
+          </div>
+          <div className="row wrap">
+            <label>
+              <input type="checkbox" checked={form.notify_created !== false} onChange={set("notify_created")} />{" "}
+              Notify on new incident
+            </label>
+            <label>
+              <input type="checkbox" checked={form.notify_resolved !== false} onChange={set("notify_resolved")} />{" "}
+              Notify on auto-resolve
+            </label>
+            <button className="primary" disabled={busy} onClick={save}>
+              Save notifications
+            </button>
+          </div>
+          <small>
+            Bot tokens and webhook URLs are encrypted at rest and never
+            displayed again; leave them blank to keep the saved value.
+          </small>
+        </>
+      ) : (
+        status && <small>A workspace administrator manages notification channels.</small>
+      )}
+    </section>
+  );
+}
 export function Monitoring({ api, list, model, openIncident }) {
   const names = (kind) =>
     list.filter((c) => c.kind === kind).map((c) => c.name);
@@ -389,14 +716,18 @@ export function Monitoring({ api, list, model, openIncident }) {
     [version, refresh] = useState(0);
   if (!source && !dashboard)
     return (
-      <section className="card stack">
-        <h2>
-          <Activity /> Connect monitoring
-        </h2>
-        <p>
-          In Admin → Infrastructure, add a Prometheus or Grafana connection for
-          this workspace. Use a dedicated read-only service token.
-        </p>
+      <section className="stack monitor">
+        <section className="card stack">
+          <h2>
+            <Activity /> Connect monitoring
+          </h2>
+          <p>
+            In Admin → Infrastructure, add a Prometheus or Grafana connection
+            for this workspace. Use a dedicated read-only service token.
+          </p>
+        </section>
+        <AlertmanagerCard api={api} />
+        <NotificationsCard api={api} />
       </section>
     );
   return (
@@ -457,6 +788,8 @@ export function Monitoring({ api, list, model, openIncident }) {
           />
         </>
       )}
+      <AlertmanagerCard api={api} />
+      <NotificationsCard api={api} />
     </section>
   );
 }

@@ -1,6 +1,8 @@
 import {installExecution} from "./execution.mjs";
 import {installRunbooks,matchingBooks} from "./runbooks.mjs";
 import { installOperations } from "./operations.mjs";
+import { installAlertmanagerWebhook, installAlertmanagerAdmin } from "./alertmanager.mjs";
+import { createIncidentNotifier, installNotificationAdmin } from "./incident-notify.mjs";
 import { governance } from "./governance.mjs";
 import { installAccess } from "./access.mjs";
 import { installWorkspace } from "./workspace.mjs";
@@ -251,6 +253,8 @@ app.use((req, res, next) => {
 });
 app.use(express.static("dist"));
 installWebhook(app,{one,check,field});
+let incidentNotifier=null;
+installAlertmanagerWebhook(app,{pool,one,check,notify:(team,events)=>incidentNotifier?.notify(team,events)});
 app.use("/api", express.json({ limit: "256kb" }), async (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (req.method !== "GET")
@@ -595,6 +599,9 @@ const agentQueue = installAgentRoutes({
   },
 });
 installOperations({ app, pool, confirm: (req, summary) => duo.confirm(req.user, summary), one, rows, settings: settingsStore, allow, event, check, field, upstream, reserveUsage, releaseUsage, estimateTokens, maxResponseTokens: MAX_RESPONSE_TOKENS });
+installAlertmanagerAdmin(app,{one,check,allow,event,origin:ORIGIN});
+incidentNotifier=createIncidentNotifier({one,settings:settingsStore,origin:ORIGIN});
+installNotificationAdmin(app,{check,allow,event,notifier:incidentNotifier});
 installRunbooks({app,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
 installExecution({app,settings:settingsStore,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
 installSecurityRoutes({
