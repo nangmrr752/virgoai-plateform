@@ -84,3 +84,29 @@
     display: block;
   }
 }
+.monitor-webhook pre {
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+  font-size: 0.82rem;
+}
+.monitor-token {
+  padding: 12px;
+  border: 1px solid var(--gold, #c9a227);
+  border-radius: 12px;
+}
+.monitor-token pre {
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+.monitor-notify-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.monitor-notify-grid label {
+  display: grid;
+  gap: 6px;
+}

@@ -1326,6 +1326,7 @@ test(
         MODEL_URL: "http://127.0.0.1:" + model.address().port + "/v1",
         MODEL_KEY: "",
         SETUP_KEY: key,
+        SETTINGS_KEY: "cd".repeat(32),
         PGOPTIONS: "-c search_path=" + schema,
         DATABASE_URL: process.env.TEST_DATABASE_URL,
       },
@@ -3112,4 +3113,406 @@ test("Runbook observations retain only read-only summaries",async()=>{
  assert.match(await readEvidence("kubernetes",{snapshot:async()=>({deployments})}),/^1 of 2/);
  await assert.rejects(readEvidence("kubernetes",{snapshot:async()=>({deployments,partial:true})}));
  await assert.rejects(readEvidence("jenkins",{}));
+});
+
+test("Alertmanager payloads are bounded, sanitized and severity-mapped", async () => {
+  const { alertmanagerAlerts } = await import("./alertmanager.mjs");
+  const payload = (alerts, extra = {}) => ({
+    version: "4",
+    receiver: "virgo",
+    status: "firing",
+    alerts,
+    ...extra,
+  });
+  const alert = {
+    status: "firing",
+    labels: { alertname: "HighCPU", severity: "warning", instance: "node-1" },
+    annotations: { summary: "CPU hot", description: "token=abc123\nCPU above 90%" },
+    startsAt: "2026-12-19T05:00:00Z",
+    endsAt: "0001-01-01T00:00:00Z",
+    generatorURL: "https://prometheus.example/graph?g0.expr=up",
+    fingerprint: "a1b2c3d4e5f60708",
+  };
+  const [parsed] = alertmanagerAlerts(payload([alert]));
+  assert.equal(parsed.severity, "medium");
+  assert.equal(parsed.title, "Alertmanager · CPU hot");
+  assert.doesNotMatch(parsed.summary, /abc123/);
+  assert.equal(parsed.endsAt, null);
+  assert.equal(
+    alertmanagerAlerts(payload([{ ...alert, labels: { severity: "critical" } }]))[0]
+      .severity,
+    "critical",
+  );
+  assert.equal(alertmanagerAlerts(payload([])), null);
+  assert.equal(alertmanagerAlerts(payload(Array(101).fill(alert))), null);
+  assert.equal(alertmanagerAlerts(payload([{ ...alert, fingerprint: "bad fp!" }])), null);
+  assert.equal(alertmanagerAlerts(payload([{ ...alert, status: "pending" }])), null);
+  assert.equal(alertmanagerAlerts({ alerts: "nope" }), null);
+  assert.equal(alertmanagerAlerts(payload([alert], { version: "3" })), null);
+});
+
+test(
+  "Alertmanager webhook creates, dedupes and resolves workspace incidents",
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 },
+  async (t) => {
+    const db = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await db.connect();
+    const schema = "test_" + randomUUID().replaceAll("-", "");
+    await db.query("create schema " + schema);
+    await db.query("set search_path=" + schema);
+    t.after(async () => {
+      await db.query("drop schema " + schema + " cascade");
+      await db.end();
+    });
+    const origin = "http://127.0.0.1:32863";
+    const key = randomUUID();
+    const app = spawn(process.execPath, ["api.mjs"], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        PORT: "32863",
+        METRICS_PORT: "32963",
+        ORIGIN: origin,
+        MODEL_URL: "http://127.0.0.1:9/v1",
+        MODEL_KEY: "",
+        SETUP_KEY: key,
+        PGOPTIONS: "-c search_path=" + schema,
+        DATABASE_URL: process.env.TEST_DATABASE_URL,
+      },
+    });
+    t.after(() => app.kill());
+    let cookie = "";
+    const request = async (path, body, headers = {}) => {
+      const r = await fetch(origin + "/api/" + path, {
+        method: body ? "POST" : "GET",
+        headers: { origin, cookie, "content-type": "application/json", ...headers },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const set = r.headers.get("set-cookie");
+      if (set) cookie = set.split(";")[0];
+      return r;
+    };
+    for (let i = 0; i < 50; i++) {
+      try {
+        await request("state");
+        break;
+      } catch {
+        await wait(100);
+      }
+    }
+    assert.equal(
+      (
+        await request("signin", {
+          setup: true,
+          email: "owner@example.org",
+          key,
+          password: randomUUID(),
+          name: "Example",
+          model: "local",
+        })
+      ).status,
+      200,
+    );
+    const status = await (await request("operations/alertmanager")).json();
+    assert.equal(status.configured, false);
+    assert.equal(status.endpoint, origin + "/api/webhooks/alertmanager");
+    const generated = await (
+      await request("operations/alertmanager", { action: "generate" })
+    ).json();
+    assert.match(generated.token, /^virgo_am_[0-9a-f]{64}$/);
+    assert.equal(
+      (await request("operations/alertmanager", { action: "generate" })).status,
+      409,
+    );
+    const stored = await db.query("select token_hash from alertmanager_webhooks");
+    assert.notEqual(stored.rows[0].token_hash, generated.token);
+
+    // Workspace notification webhook pointing at a local stub receiver.
+    const received = [];
+    const stub = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      received.push(JSON.parse(body));
+      res.end("{}");
+    });
+    await new Promise((r) => stub.listen(0, "127.0.0.1", r));
+    t.after(() => stub.close());
+    const stubUrl = "http://127.0.0.1:" + stub.address().port + "/hook";
+    const notifyStatus = await (await request("operations/notifications")).json();
+    assert.equal(notifyStatus.webhook.configured, false);
+    assert.equal(
+      (await request("operations/notifications", { webhook_url: "http://hooks.example/x" })).status,
+      400,
+    );
+    const savedNotify = await (
+      await request("operations/notifications", {
+        webhook_url: stubUrl,
+        email_to: "oncall@example.org",
+      })
+    ).json();
+    assert.deepEqual(savedNotify.channels, ["webhook", "email"]);
+    const masked = await (await request("operations/notifications")).json();
+    assert.equal(masked.webhook.configured, true);
+    assert.doesNotMatch(JSON.stringify(masked), /127\.0\.0\.1/);
+    assert.equal(
+      (await request("operations/notifications/test", { channel: "webhook" })).status,
+      200,
+    );
+    assert.equal(received.length, 1);
+    assert.equal(received[0].event, "virgo.test");
+    // Email without deployment SMTP fails gracefully, not with a crash.
+    assert.equal(
+      (await request("operations/notifications/test", { channel: "email" })).status,
+      502,
+    );
+    received.length = 0;
+    const untilReceived = async (count) => {
+      for (let i = 0; i < 50 && received.length < count; i++) await wait(100);
+      assert.equal(received.length, count);
+    };
+
+    const firing = {
+      version: "4",
+      receiver: "virgo",
+      status: "firing",
+      alerts: [
+        {
+          status: "firing",
+          labels: { alertname: "DiskFull", severity: "critical", instance: "node-1" },
+          annotations: { summary: "Disk almost full", description: "/ at 95%" },
+          startsAt: "2026-12-19T05:00:00Z",
+          endsAt: "0001-01-01T00:00:00Z",
+          generatorURL: "https://prometheus.example/graph",
+          fingerprint: "f00df00df00df00d",
+        },
+      ],
+    };
+    const deliver = (body, token) =>
+      fetch(origin + "/api/webhooks/alertmanager", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: "Bearer " + token } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    assert.equal((await deliver(firing)).status, 401);
+    assert.equal((await deliver(firing, "virgo_am_" + "0".repeat(64))).status, 401);
+    assert.equal((await deliver({ alerts: [] }, generated.token)).status, 400);
+    assert.deepEqual(await (await deliver(firing, generated.token)).json(), {
+      ok: true,
+      created: 1,
+      updated: 0,
+      resolved: 0,
+      ignored: 0,
+    });
+    await untilReceived(1);
+    assert.equal(received[0].event, "incident.created");
+    assert.match(received[0].text, /CRITICAL incident #\d+: Alertmanager · Disk almost full/);
+    assert.equal(received[0].data.alertname, "DiskFull");
+    // Alertmanager repeat/retry of the same episode dedupes.
+    assert.deepEqual(await (await deliver(firing, generated.token)).json(), {
+      ok: true,
+      created: 0,
+      updated: 1,
+      resolved: 0,
+      ignored: 0,
+    });
+    await wait(400);
+    assert.equal(received.length, 1); // dedupe does not re-notify
+    let incidents = (
+      await db.query(
+        "select team,source,title,severity,status,occurrence_count from security_incidents",
+      )
+    ).rows;
+    assert.equal(incidents.length, 1);
+    assert.equal(incidents[0].source, "Alertmanager");
+    assert.equal(incidents[0].severity, "critical");
+    assert.equal(incidents[0].occurrence_count, 1);
+
+    // A second workspace's token cannot touch the first workspace's incident.
+    await request("admin/team", { name: "Other" });
+    const pass = randomUUID();
+    await request("admin/user", {
+      email: "other@example.org",
+      role: "admin",
+      password: pass,
+      team: "Other",
+    });
+    const adminCookie = cookie;
+    cookie = "";
+    await request("signin", { email: "other@example.org", password: pass });
+    const other = await (
+      await request("operations/alertmanager", { action: "generate" })
+    ).json();
+    const resolved = {
+      ...firing,
+      status: "resolved",
+      alerts: [
+        { ...firing.alerts[0], status: "resolved", endsAt: "2026-12-19T06:00:00Z" },
+      ],
+    };
+    assert.deepEqual(await (await deliver(resolved, other.token)).json(), {
+      ok: true,
+      created: 0,
+      updated: 0,
+      resolved: 0,
+      ignored: 1,
+    });
+    incidents = (await db.query("select status from security_incidents")).rows;
+    assert.equal(incidents[0].status, "open");
+    const otherNotify = await (await request("operations/notifications")).json();
+    assert.equal(otherNotify.webhook.configured, false);
+    assert.equal(received.length, 1);
+    cookie = adminCookie;
+
+    assert.deepEqual(await (await deliver(resolved, generated.token)).json(), {
+      ok: true,
+      created: 0,
+      updated: 0,
+      resolved: 1,
+      ignored: 0,
+    });
+    incidents = (
+      await db.query("select status,resolution from security_incidents")
+    ).rows;
+    assert.equal(incidents[0].status, "resolved");
+    assert.match(incidents[0].resolution, /Auto-resolved by Alertmanager/);
+    await untilReceived(2);
+    assert.equal(received[1].event, "incident.resolved");
+    assert.match(received[1].text, /Resolved incident/);
+    const audit = (
+      await db.query(
+        "select action from audit_log where action like 'Alertmanager webhook%' order by id",
+      )
+    ).rows.map((r) => r.action);
+    assert.ok(audit.some((a) => a.includes("rejected")));
+    assert.ok(audit.some((a) => a.includes("created 1")));
+    assert.ok(audit.every((a) => !a.includes(generated.token)));
+
+    const memberPass = randomUUID();
+    await request("admin/user", {
+      email: "member@example.org",
+      role: "member",
+      password: memberPass,
+      team: "General",
+    });
+    cookie = "";
+    await request("signin", { email: "member@example.org", password: memberPass });
+    assert.equal(
+      (await request("operations/notifications", { email_to: "x@example.org" })).status,
+      403,
+    );
+    cookie = adminCookie;
+    // Rotation invalidates the old token; revocation disables the webhook.
+    const rotated = await (
+      await request("operations/alertmanager", { action: "rotate" })
+    ).json();
+    assert.notEqual(rotated.token, generated.token);
+    assert.equal((await deliver(firing, generated.token)).status, 401);
+    await request("operations/alertmanager", { action: "revoke" });
+    assert.equal((await deliver(firing, rotated.token)).status, 401);
+  },
+);
+
+test("Incident notification settings validate, seal and mask secrets", async () => {
+  const { validateNotifications, notificationUrl, createIncidentNotifier } =
+    await import("./incident-notify.mjs");
+  assert.equal(notificationUrl("https://hooks.example/x"), "https://hooks.example/x");
+  assert.equal(notificationUrl("http://127.0.0.1:9999/hook"), "http://127.0.0.1:9999/hook");
+  assert.throws(() => notificationUrl("http://hooks.example/x"), /https/);
+  assert.throws(() => notificationUrl("https://user:pass@hooks.example/x"), /credentials/);
+  assert.throws(
+    () => validateNotifications({ telegram_bot_token: "1:abc" }),
+    /chat ID/,
+  );
+  assert.throws(
+    () => validateNotifications({ email_to: "not-an-email" }),
+    /Email recipients/,
+  );
+  const kept = validateNotifications(
+    { telegram_chat_id: "-1001", notify_resolved: false },
+    { telegram_bot_token: "1:secret" },
+  );
+  assert.equal(kept.secrets.telegram_bot_token, "1:secret"); // blank keeps
+  assert.equal(kept.config.notify_created, true);
+  assert.equal(kept.config.notify_resolved, false);
+  assert.equal(
+    validateNotifications({ clear_telegram_bot_token: true }, kept.secrets)
+      .secrets.telegram_bot_token,
+    undefined,
+  );
+
+  // In-memory one() over a single row; fetch is mocked, nothing leaves.
+  const env = { SETTINGS_KEY: "ab".repeat(32) };
+  let row = null;
+  const audits = [];
+  const one = async (sql, ...params) => {
+    if (sql.startsWith("select config")) return row;
+    if (sql.startsWith("insert into workspace_notifications")) {
+      row = { config: params[1], secrets: params[2], key_id: params[3] };
+      return { team: params[0] };
+    }
+    if (sql.startsWith("insert into audit_log")) {
+      audits.push(params[1]);
+      return { id: 1 };
+    }
+    throw new Error(sql);
+  };
+  const sent = [];
+  const notifier = createIncidentNotifier({
+    one,
+    settings: { read: async () => null },
+    origin: "https://virgo.example",
+    env,
+    fetchImpl: async (url, options) => {
+      sent.push({ url, body: JSON.parse(options.body), headers: options.headers });
+      return { status: 200, body: { cancel: async () => {} } };
+    },
+  });
+  const channels = await notifier.save("General", 1, {
+    telegram_bot_token: "123:bot-secret",
+    telegram_chat_id: "-1001",
+    webhook_url: "https://hooks.example/services/secret-path",
+    webhook_signing_secret: "sign-me",
+    email_to: "oncall@example.org",
+  });
+  assert.deepEqual(channels, ["telegram", "webhook", "email"]);
+  assert.doesNotMatch(row.secrets, /bot-secret|secret-path|sign-me/);
+  const status = await notifier.status("General", true);
+  assert.equal(status.telegram.configured, true);
+  assert.equal(status.webhook.signing, true);
+  assert.doesNotMatch(JSON.stringify(status), /bot-secret|secret-path|sign-me/);
+
+  const incident = { id: 7, title: "Alertmanager · Disk full", severity: "critical", summary: "/ at 95%" };
+  const alert = { name: "DiskFull", fingerprint: "f00d" };
+  await notifier.notify("General", [{ kind: "created", incident, alert }]);
+  assert.equal(sent.length, 2); // telegram + webhook; email skipped, no SMTP
+  assert.match(sent[0].url, /api\.telegram\.org\/bot123%3Abot-secret\/sendMessage/);
+  assert.match(sent[0].body.text, /🔴 CRITICAL incident #7/);
+  assert.match(sent[1].body.text, /CRITICAL incident #7/); // Slack field
+  assert.equal(sent[1].body.data.alertname, "DiskFull");
+  assert.match(sent[1].headers["x-virgo-signature"], /^sha256=[0-9a-f]{64}$/);
+  assert.match(audits.at(-1), /created #7 · telegram HTTP 200 · webhook HTTP 200 · email skipped/);
+  assert.doesNotMatch(audits.join(" "), /bot-secret|secret-path/);
+
+  // Resolved honours its toggle; sender failure never throws.
+  await notifier.save("General", 1, {
+    telegram_chat_id: "-1001",
+    email_to: "oncall@example.org",
+    notify_resolved: false,
+  });
+  await notifier.notify("General", [{ kind: "resolved", incident, alert }]);
+  assert.equal(sent.length, 2);
+  const failing = createIncidentNotifier({
+    one,
+    settings: { read: async () => null },
+    env,
+    fetchImpl: async () => {
+      throw Object.assign(new Error("boom"), { cause: { code: "ECONNREFUSED" } });
+    },
+  });
+  await failing.notify("General", [{ kind: "created", incident, alert }]);
+  assert.match(audits.at(-1), /telegram failed \(ECONNREFUSED\)/);
+  await assert.rejects(() => notifier.test("General", "email"), /no SMTP/);
 });
