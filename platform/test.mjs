@@ -3278,6 +3278,9 @@ test(
     received.length = 0;
     const untilReceived = async (count) => {
       for (let i = 0; i < 150 && received.length < count; i++) await wait(100);
+      if (received.length !== count)
+        console.log("::error title=notify-wait::wanted " + count + " got " +
+          JSON.stringify(received.map((r) => r.event)));
       assert.equal(received.length, count);
     };
 
