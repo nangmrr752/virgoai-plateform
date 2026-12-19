@@ -6,7 +6,7 @@
 
 **The self-hosted AI platform for IT teams.** Virgo connects to the infrastructure you already run — Kubernetes, Prometheus, Grafana, Jenkins, GitLab and your log stores — turns firing alerts into tracked incidents, notifies your team, and helps you investigate and respond with AI, governed by approvals and audit. Your infrastructure, your model server, your data: nothing leaves your network unless you configure it to.
 
-**Alpha release.** Use test data while evaluating the platform. You supply the inference server and model weights. Integrations are read-mostly by design, and so far proven against mocked tests rather than a wide range of production clusters — see [honest limits](#honest-limits).
+**Alpha release.** Use test data while evaluating the platform. You supply the inference server and model weights. Integrations are read-mostly by design; the Alertmanager alerting path is proven end to end against real Prometheus and Alertmanager, while other integrations are so far proven against mocked tests rather than a wide range of production clusters — see [honest limits](#honest-limits).
 
 ## What it does
 
@@ -51,7 +51,7 @@ Chat with your own models, role-scoped Knowledge with retrieval, a Coder workspa
 
 - **Alpha:** interfaces, configuration and the database schema may change between releases. Evaluate with test data on an isolated network.
 - Integrations are **read-mostly**: Virgo observes and advises; remediation stays human-approved and manual.
-- Integrations are proven against mocked tests and disposable CI environments, not yet against a wide range of real production clusters.
+- The Alertmanager path (firing → incident → notification → escalation → auto-resolve) is proven end to end against real Prometheus 3.17 and Alertmanager 0.35.1. Other integrations are proven against mocked tests and disposable CI environments, not yet against a wide range of real production clusters.
 - Each connection covers a single namespace, cluster or project; multi-cluster fan-out is on the [roadmap](ROADMAP.md).
 - Alerting covers Alertmanager ingestion and notifications; unacknowledged incidents escalate to the same channels, but on-call rotations/rosters are not built yet.
 

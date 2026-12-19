@@ -4,6 +4,9 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 
 ## [Unreleased]
 
+### Verified
+- Live-infrastructure test with real Prometheus 3.17.0 and Alertmanager 0.35.1 (official binaries, checksums verified): a firing alert auto-created a critical incident, the created notification and a 1-minute on-call escalation were delivered, and the resolved alert auto-resolved the incident with a resolved notification. No code changes were needed.
+
 ### Changed
 - README and roadmap repositioned around Virgo's purpose as a self-hosted AI platform for IT teams: operations integrations, Alertmanager incidents and notifications, runbooks and approvals, and security/governance now lead, with honest alpha limits (read-mostly integrations, mocked-test validation, single namespace/cluster/project per connection, no built-in on-call roster/rotation yet).
 
