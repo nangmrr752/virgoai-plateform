@@ -3176,6 +3176,7 @@ test(
         MODEL_URL: "http://127.0.0.1:9/v1",
         MODEL_KEY: "",
         SETUP_KEY: key,
+        SETTINGS_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         PGOPTIONS: "-c search_path=" + schema,
         DATABASE_URL: process.env.TEST_DATABASE_URL,
       },
@@ -3183,7 +3184,7 @@ test(
     t.after(() => app.kill());
     let cookie = "";
     const request = async (path, body, headers = {}) => {
-      const r = await fetch(origin + "/api/" + path, {
+      const r = await realFetch(origin + "/api/" + path, {
         method: body ? "POST" : "GET",
         headers: { origin, cookie, "content-type": "application/json", ...headers },
         body: body ? JSON.stringify(body) : undefined,
@@ -3288,7 +3289,7 @@ test(
       ],
     };
     const deliver = (body, token) =>
-      fetch(origin + "/api/webhooks/alertmanager", {
+      realFetch(origin + "/api/webhooks/alertmanager", {
         method: "POST",
         headers: {
           "content-type": "application/json",
