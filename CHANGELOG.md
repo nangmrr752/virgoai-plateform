@@ -4,6 +4,9 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 
 ## [Unreleased]
 
+### Changed
+- README and roadmap repositioned around Virgo's purpose as a self-hosted AI platform for IT teams: operations integrations, Alertmanager incidents and notifications, runbooks and approvals, and security/governance now lead, with honest alpha limits (read-mostly integrations, mocked-test validation, single namespace/cluster/project per connection, no on-call escalation yet).
+
 ### Added
 - Per-workspace incident notifications for Alertmanager incidents: workspace admins configure Telegram (bot token + chat ID), a generic JSON webhook (Slack-compatible `text`, optional HMAC signing) and email recipients (sent via the deployment SMTP setting) in Operations → Monitoring, with per-channel test sends and created/auto-resolved toggles. New incidents notify immediately at every severity, deduped repeats do not re-notify, delivery failures are audit-logged and never fail the webhook, and secrets are encrypted under `SETTINGS_KEY` and never shown again. See `docs/alertmanager.md`.
 - Alertmanager webhook: firing Prometheus alerts create Security incidents automatically (per-workspace bearer token generated in Operations → Monitoring, shown once, stored hashed), repeat deliveries dedupe by fingerprint onto the open incident, and resolved alerts auto-resolve incidents that are still unassigned. Setup and semantics are documented in `docs/alertmanager.md`.
