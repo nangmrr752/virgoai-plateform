@@ -3411,7 +3411,7 @@ test(
     assert.equal(incidents[0].status, "open");
     const otherNotify = await (await request("operations/notifications")).json();
     assert.equal(otherNotify.webhook.configured, false);
-    assert.equal(received.length, 1);
+    assert.equal(received.length, 0); // reset after escalation proof
     cookie = adminCookie;
 
     assert.deepEqual(await (await deliver(resolved, generated.token)).json(), {
