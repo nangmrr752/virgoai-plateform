@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { loadKey, seal, open, sendMail } from "./settings.mjs";
+import { escalationSettings, validateEscalation } from "./oncall.mjs";
 
 // Per-workspace incident notifications for Alertmanager-created incidents:
 // Telegram, a generic JSON webhook (Slack/Discord/Teams/custom) and email
@@ -40,6 +41,7 @@ export function validateNotifications(input = {}, stored = {}) {
   const config = {
     notify_created: input.notify_created !== false,
     notify_resolved: input.notify_resolved !== false,
+    ...validateEscalation(input),
   };
   const chat = typeof input.telegram_chat_id === "string" ? input.telegram_chat_id.trim() : "";
   if (chat) {
@@ -88,6 +90,32 @@ export function incidentMessage(kind, team, incident, alert, origin = "") {
       team,
       alertname: alert?.name || null,
       fingerprint: alert?.fingerprint || null,
+    },
+  };
+}
+
+export function escalationMessage(team, incident, level, origin = "") {
+  const ageMin = Math.max(
+    1,
+    Math.round((Date.now() - Date.parse(incident.created_at)) / 60000),
+  );
+  return {
+    event: "incident.escalated",
+    title: `🚨 ESCALATION ${level} · unacknowledged ${String(incident.severity).toUpperCase()} incident #${incident.id}: ${incident.title}`,
+    text: [
+      `Workspace ${team} · source ${incident.source || "Virgo"} · open ${ageMin} min with no acknowledgement or owner`,
+      incident.summary || "",
+      "Acknowledge or assign the incident in Virgo to stop escalations.",
+    ].filter(Boolean).join("\n"),
+    url: origin ? origin.replace(/\/$/, "") + "/#Security" : undefined,
+    data: {
+      incident_id: Number(incident.id),
+      severity: incident.severity,
+      status: "open",
+      source: incident.source || null,
+      team,
+      escalation_level: level,
+      age_minutes: ageMin,
     },
   };
 }
@@ -208,12 +236,40 @@ export function createIncidentNotifier({
     }
   }
 
+  // On-call escalation reuses the same channels, regardless of the
+  // created/resolved toggles. Audited, never throws.
+  async function escalate(team, incident, level) {
+    let saved;
+    try {
+      saved = await load(team);
+    } catch {
+      await audit(team, `Incident escalation failed #${incident.id} (secrets unreadable)`);
+      return;
+    }
+    if (!saved || !channels(saved).length) {
+      await audit(team, `Incident escalation ${level} #${incident.id} · no channels configured`);
+      return;
+    }
+    const msg = escalationMessage(team, incident, level, origin);
+    const results = await Promise.all(
+      channels(saved).map(async (channel) => {
+        try {
+          return `${channel} ${await send(channel, saved, msg)}`;
+        } catch (e) {
+          return `${channel} failed (${e.cause?.code || e.name})`;
+        }
+      }),
+    );
+    await audit(team, `Incident escalation ${level} #${incident.id} · ${results.join(" · ")}`);
+  }
+
   async function status(team, admin) {
     const saved = await load(team).catch(() => null);
     const smtp = await settings?.read("smtp").catch(() => null);
     return {
       admin,
       encryption: !!key,
+      escalation: escalationSettings(saved?.config),
       notify_created: saved?.config.notify_created !== false,
       notify_resolved: saved?.config.notify_resolved !== false,
       telegram: {
@@ -272,7 +328,7 @@ export function createIncidentNotifier({
     return result;
   }
 
-  return { notify, status, save, test };
+  return { notify, escalate, status, save, test };
 }
 
 export function installNotificationAdmin(app, { check, allow, event, notifier }) {

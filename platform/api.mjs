@@ -3,6 +3,7 @@ import {installRunbooks,matchingBooks} from "./runbooks.mjs";
 import { installOperations } from "./operations.mjs";
 import { installAlertmanagerWebhook, installAlertmanagerAdmin } from "./alertmanager.mjs";
 import { createIncidentNotifier, installNotificationAdmin } from "./incident-notify.mjs";
+import { createEscalator } from "./oncall.mjs";
 import { governance } from "./governance.mjs";
 import { installAccess } from "./access.mjs";
 import { installWorkspace } from "./workspace.mjs";
@@ -602,6 +603,7 @@ installOperations({ app, pool, confirm: (req, summary) => duo.confirm(req.user, 
 installAlertmanagerAdmin(app,{one,check,allow,event,origin:ORIGIN});
 incidentNotifier=createIncidentNotifier({one,settings:settingsStore,origin:ORIGIN});
 installNotificationAdmin(app,{check,allow,event,notifier:incidentNotifier});
+createEscalator({rows,notifier:incidentNotifier}).start(Math.max(1000,Number(process.env.ONCALL_INTERVAL_MS)||30000));
 installRunbooks({app,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
 installExecution({app,settings:settingsStore,allow,check,one,rows,field,event,confirm:(req,summary)=>duo.confirm(req.user,summary)});
 installSecurityRoutes({

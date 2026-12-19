@@ -39,3 +39,4 @@
 !automations.mjs
 !alertmanager.mjs
 !incident-notify.mjs
+!oncall.mjs

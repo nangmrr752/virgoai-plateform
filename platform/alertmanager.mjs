@@ -278,7 +278,7 @@ async function deliver(pool, team, alerts) {
         if (incident.status === "open" && !incident.assigned_to) {
           await run(
             `update security_incidents set status='resolved',resolved_at=coalesce($1,now()),
-             resolution='Auto-resolved by Alertmanager (alert resolved)',updated_at=now() where id=$2`,
+             resolution='Auto-resolved by Alertmanager (alert resolved)',next_escalation_at=null,updated_at=now() where id=$2`,
             alert.endsAt,
             incident.id,
           );

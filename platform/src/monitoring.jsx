@@ -524,6 +524,9 @@ function NotificationsCard({ api }) {
         email_to: next.email.to,
         notify_created: next.notify_created,
         notify_resolved: next.notify_resolved,
+        escalation_enabled: next.escalation?.enabled || false,
+        escalation_timeout_minutes: next.escalation?.timeoutMinutes || 15,
+        escalation_max: next.escalation?.max || 5,
       });
     } catch (e) {
       warn(e.message);
@@ -694,13 +697,39 @@ function NotificationsCard({ api }) {
               Save notifications
             </button>
           </div>
+          <h3>On-call escalation</h3>
+          <p>
+            If an incident stays unacknowledged and unassigned, re-notify the
+            channels above every ack timeout, up to the cap. Acknowledging or
+            assigning the incident in Security stops escalation.
+          </p>
+          <div className="row wrap">
+            <label>
+              <input type="checkbox" checked={!!form.escalation_enabled} onChange={set("escalation_enabled")} />{" "}
+              Escalate unacknowledged incidents
+            </label>
+            <label>
+              Ack timeout (minutes)
+              <input type="number" min="1" max="1440" value={form.escalation_timeout_minutes ?? 15} onChange={set("escalation_timeout_minutes")} />
+            </label>
+            <label>
+              Max escalations
+              <input type="number" min="1" max="20" value={form.escalation_max ?? 5} onChange={set("escalation_max")} />
+            </label>
+          </div>
           <small>
             Bot tokens and webhook URLs are encrypted at rest and never
             displayed again; leave them blank to keep the saved value.
           </small>
         </>
       ) : (
-        status && <small>A workspace administrator manages notification channels.</small>
+        status && (
+          <small>
+            A workspace administrator manages notification channels.
+            {status.escalation?.enabled &&
+              ` On-call escalation is on: every ${status.escalation.timeoutMinutes} min, up to ${status.escalation.max} times.`}
+          </small>
+        )
       )}
     </section>
   );
