@@ -135,3 +135,11 @@ repeats every timeout until the cap (default 5, max 20).
   level twice. Every escalation attempt is audit-logged, and a failing
   destination never blocks the scheduler or the incident.
 
+## Validation status
+
+The full path in this document — firing alert → incident created →
+notification → on-call escalation → auto-resolve on recovery — was
+validated live end-to-end in December 2026 against real Prometheus 3.17
+and Alertmanager 0.35.1, not only against mocked tests. Other Virgo
+integrations (Kubernetes, Jenkins, GitLab, Grafana, log stores) remain
+mock-tested only for now.

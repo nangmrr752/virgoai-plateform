@@ -10,6 +10,8 @@ This page lists the work that is still outstanding in each area. For what is alr
 
 - Alertmanager webhook: firing alerts open deduped incidents automatically, resolved alerts auto-resolve unassigned incidents ([docs](docs/alertmanager.md)).
 - Incident notifications via Telegram, generic webhook and email, with per-channel test sends.
+- On-call escalation for unacknowledged incidents (ack timeout, capped repeats, acknowledge to stop).
+- Live end-to-end validation of the Prometheus + Alertmanager path against real Prometheus 3.17 and Alertmanager 0.35.1 (December 2026).
 - IT operations dashboard: Kubernetes, Jenkins, GitLab CI, Prometheus, Grafana and Elasticsearch/OpenSearch/Loki log search.
 - Incident runbooks with independent review and approved, checkpoint-guided execution.
 - Workspace roles, OIDC group sync, MFA by role, inference policies, quotas, cost reporting and audit CSV export.
@@ -18,7 +20,7 @@ This page lists the work that is still outstanding in each area. For what is alr
 
 | Area | Outstanding |
 | --- | --- |
-| Operations | Live-infrastructure validation against real clusters and Prometheus ([design](docs/design/production-readiness.md)); multiple namespaces, clusters and projects per connection; more providers *(idea: AWS, Azure, GCP health)* |
+| Operations | Live-infrastructure validation against real clusters (Prometheus + Alertmanager path validated live, December 2026) ([design](docs/design/production-readiness.md)); multiple namespaces, clusters and projects per connection; more providers *(idea: AWS, Azure, GCP health)* |
 | Incidents and alerting | On-call rotations/rosters *(idea)*; SLA management; retention automation; SIEM export; approved remediation execution beyond manual checkpoints |
 | Security | Alert routing rules beyond Alertmanager; external audit forwarding |
 | Access | Multi-workspace membership, SCIM provisioning, direct LDAP |

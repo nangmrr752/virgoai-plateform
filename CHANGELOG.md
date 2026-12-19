@@ -4,13 +4,23 @@ Notable changes to Virgo AI are recorded here. The project follows [Semantic Ver
 
 ## [Unreleased]
 
+## [0.2.0-alpha] - 2026-12-20
+
 ### Changed
-- README and roadmap repositioned around Virgo's purpose as a self-hosted AI platform for IT teams: operations integrations, Alertmanager incidents and notifications, runbooks and approvals, and security/governance now lead, with honest alpha limits (read-mostly integrations, mocked-test validation, single namespace/cluster/project per connection, no built-in on-call roster/rotation yet).
+- README and roadmap repositioned around Virgo's purpose as a self-hosted AI platform for IT teams: operations integrations, Alertmanager incidents and notifications, runbooks and approvals, and security/governance now lead, with honest alpha limits (read-mostly integrations, live-validated Prometheus/Alertmanager path, other integrations mock-tested, single namespace/cluster/project per connection, no on-call roster/rotation yet).
 
 ### Added
 - On-call escalation: workspace admins can escalate unacknowledged, unassigned incidents in Operations → Monitoring — the same Telegram/webhook/email channels are re-notified every ack timeout (default 15 min) up to a cap (default 5), with a marked `ESCALATION N` message. Acknowledge on the incident (recorded who/when), assigning an owner, or resolving stops it; deadlines are DB-driven and claimed atomically across replicas. See `docs/alertmanager.md`.
 - Per-workspace incident notifications for Alertmanager incidents: workspace admins configure Telegram (bot token + chat ID), a generic JSON webhook (Slack-compatible `text`, optional HMAC signing) and email recipients (sent via the deployment SMTP setting) in Operations → Monitoring, with per-channel test sends and created/auto-resolved toggles. New incidents notify immediately at every severity, deduped repeats do not re-notify, delivery failures are audit-logged and never fail the webhook, and secrets are encrypted under `SETTINGS_KEY` and never shown again. See `docs/alertmanager.md`.
 - Alertmanager webhook: firing Prometheus alerts create Security incidents automatically (per-workspace bearer token generated in Operations → Monitoring, shown once, stored hashed), repeat deliveries dedupe by fingerprint onto the open incident, and resolved alerts auto-resolve incidents that are still unassigned. Setup and semantics are documented in `docs/alertmanager.md`.
+- IT operations dashboard with workspace-scoped, encrypted connections: read-only Kubernetes metrics, Jenkins build history and console review, GitLab CI monitoring with Duo-approved pipeline retries, Prometheus trends and firing-alert investigation, Grafana dashboard discovery, and governed log search across Elasticsearch, OpenSearch and Loki.
+- Incident management: ownership, resolution targets, evidence timelines, verified firing Prometheus alerts linked as evidence, and reviewed runbooks published to workspace knowledge, agents and Studio, with approved checkpoint-guided execution and environment-scoped read-only infrastructure checks. No raw command execution.
+- Governance: workspace roles and group grants with independent approval policies, OIDC group sync with session management and MFA by role, inference policies with personal quotas and AI cost reporting, searchable paginated audit history with filtered CSV export, and an optional deployment-wide chat model ID allowlist.
+- Accessibility: password visibility, autofill and sign-in improvements, and a theme-aware focus ring.
+
+## [0.1.0-alpha] - 2026-12-17
+
+### Added
 - Starter templates in empty Studio, Bots and Knowledge libraries: one click creates an editable workflow (summarize, draft a reply, English ↔ Khmer translation), assistant (customer support, translator, meeting notes) or document (handbook, FAQ, product guide) through the existing library API.
 - First-run model setup help: the setup screen can check the configured model server (installation key required, available only before setup completes) and list its models so the default model ID can be picked instead of typed blind, with guidance when the server is unreachable. Docker Compose gains an optional bundled Ollama profile (`docker compose --profile ollama up -d` with `MODEL_URL=http://ollama:11434/v1`) for installs without an existing model server.
 
