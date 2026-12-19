@@ -2,21 +2,32 @@
 
 Virgo AI is in **alpha**. Interfaces, configuration and the database schema may change between releases. Evaluate it with test data on an isolated network.
 
-This page lists the work that is still outstanding in each area. For what is already available, see the [feature table](platform/README.md#roadmap-preview). Items are not in priority order and carry no dates.
+Virgo is a self-hosted AI platform for IT teams: operations visibility, incident response with AI assistance, and the chat, knowledge and automation tools around them — on your infrastructure, with your model server.
+
+This page lists the work that is still outstanding in each area. For what is already available, see the [README](README.md) and the [feature table](platform/README.md#roadmap-preview). Items are not in priority order and carry no dates; entries marked *(idea)* are directions under consideration, not commitments.
+
+## Recently shipped
+
+- Alertmanager webhook: firing alerts open deduped incidents automatically, resolved alerts auto-resolve unassigned incidents ([docs](docs/alertmanager.md)).
+- Incident notifications via Telegram, generic webhook and email, with per-channel test sends.
+- IT operations dashboard: Kubernetes, Jenkins, GitLab CI, Prometheus, Grafana and Elasticsearch/OpenSearch/Loki log search.
+- Incident runbooks with independent review and approved, checkpoint-guided execution.
+- Workspace roles, OIDC group sync, MFA by role, inference policies, quotas, cost reporting and audit CSV export.
 
 ## Outstanding work by area
 
 | Area | Outstanding |
 | --- | --- |
+| Operations | Live-infrastructure validation against real clusters and Prometheus ([design](docs/design/production-readiness.md)); multiple namespaces, clusters and projects per connection; more providers *(idea: AWS, Azure, GCP health)* |
+| Incidents and alerting | On-call rotations and escalation policies *(idea)*; SLA management; retention automation; SIEM export; approved remediation execution beyond manual checkpoints |
+| Security | Alert routing rules beyond Alertmanager; external audit forwarding |
+| Access | Multi-workspace membership, SCIM provisioning, direct LDAP |
 | Chat and models | Model comparison, conversation folders, request queue, GPU management |
 | Knowledge | OCR for scanned documents, source synchronization |
-| Access | Multi-workspace membership, SCIM provisioning, direct LDAP |
 | Coder | Multi-file transactions, pull requests and merge |
-| Security | Alert routing, SIEM export, retention automation, SLA management, approved remediation execution |
 | Studio, Bots and Agents | Parallel model branches, external channels |
 | Voice | Duplex streaming, verified Khmer model quality |
-| Analytics | Exact tokenization without provider usage metadata, external audit forwarding |
-| Operations | Production monitoring validation ([design](docs/design/production-readiness.md)) |
+| Analytics | Exact tokenization without provider usage metadata |
 
 ## Proposing changes
 
