@@ -19,7 +19,7 @@ This page lists the work that is still outstanding in each area. For what is alr
 | Area | Outstanding |
 | --- | --- |
 | Operations | Live-infrastructure validation against real clusters and Prometheus ([design](docs/design/production-readiness.md)); multiple namespaces, clusters and projects per connection; more providers *(idea: AWS, Azure, GCP health)* |
-| Incidents and alerting | On-call rotations and escalation policies *(idea)*; SLA management; retention automation; SIEM export; approved remediation execution beyond manual checkpoints |
+| Incidents and alerting | On-call rotations/rosters *(idea)*; SLA management; retention automation; SIEM export; approved remediation execution beyond manual checkpoints |
 | Security | Alert routing rules beyond Alertmanager; external audit forwarding |
 | Access | Multi-workspace membership, SCIM provisioning, direct LDAP |
 | Chat and models | Model comparison, conversation folders, request queue, GPU management |

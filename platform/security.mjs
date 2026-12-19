@@ -261,7 +261,7 @@ export function installSecurityRoutes({
     check(!status || ["open", "triaged", "awaiting_approval", "resolved", "closed"].includes(status), "Invalid incident status", 400);
     res.json(await rows(
       `select i.id,i.source,i.title,i.severity,i.status,i.summary,i.occurrence_count,
-        i.first_seen,i.last_seen,i.updated_at,i.priority,i.due_at,i.assigned_to,i.resolved_at,
+        i.first_seen,i.last_seen,i.updated_at,i.priority,i.due_at,i.assigned_to,i.resolved_at,i.acknowledged_at,i.escalation_count,i.next_escalation_at,
         (select p.email from people p where p.id=i.assigned_to and p.team=i.team) as owner,
         (select count(*)::int from security_triage t where t.incident_id=i.id) triage_count
        from security_incidents i

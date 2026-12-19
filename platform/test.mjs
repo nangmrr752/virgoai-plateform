@@ -3176,6 +3176,7 @@ test(
         MODEL_URL: "http://127.0.0.1:9/v1",
         MODEL_KEY: "",
         SETUP_KEY: key,
+        ONCALL_INTERVAL_MS: "200",
         SETTINGS_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         PGOPTIONS: "-c search_path=" + schema,
         DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -3249,11 +3250,19 @@ test(
       await request("operations/notifications", {
         webhook_url: stubUrl,
         email_to: "oncall@example.org",
+        escalation_enabled: true,
+        escalation_timeout_minutes: 1,
+        escalation_max: 2,
       })
     ).json();
     assert.deepEqual(savedNotify.channels, ["webhook", "email"]);
     const masked = await (await request("operations/notifications")).json();
     assert.equal(masked.webhook.configured, true);
+    assert.deepEqual(masked.escalation, { enabled: true, timeoutMinutes: 1, max: 2 });
+    assert.equal(
+      (await request("operations/notifications", { escalation_timeout_minutes: 0 })).status,
+      400,
+    );
     assert.doesNotMatch(JSON.stringify(masked), /127\.0\.0\.1/);
     assert.equal(
       (await request("operations/notifications/test", { channel: "webhook" })).status,
@@ -3331,6 +3340,44 @@ test(
     assert.equal(incidents[0].severity, "critical");
     assert.equal(incidents[0].occurrence_count, 1);
 
+    // On-call escalation: force due, expect level 1 and 2, then the cap.
+    const forceDue = async () => {
+      for (let i = 0; i < 50; i++) {
+        const { rows } = await db.query(
+          "select id,next_escalation_at,escalation_count from security_incidents",
+        );
+        if (rows[0].next_escalation_at) break;
+        await wait(100);
+      }
+      await db.query(
+        "update security_incidents set next_escalation_at=now()-interval '1 second'",
+      );
+    };
+    await forceDue();
+    await untilReceived(2);
+    assert.equal(received[1].event, "incident.escalated");
+    assert.match(received[1].text, /ESCALATION 1/);
+    await forceDue();
+    await untilReceived(3);
+    assert.match(received[2].text, /ESCALATION 2/);
+    assert.equal(received[2].data.escalation_level, 2);
+    await wait(600);
+    assert.equal(received.length, 3); // cap reached, no third escalation
+    // Acknowledge stops escalation even if a deadline is forced again.
+    const incidentId = (await db.query("select id from security_incidents")).rows[0].id;
+    assert.equal(
+      (await request(`security/incidents/${incidentId}/response`, { action: "acknowledge" })).status,
+      200,
+    );
+    await db.query(
+      "update security_incidents set escalation_count=0,next_escalation_at=now()-interval '1 second'",
+    );
+    await wait(600);
+    assert.equal(received.length, 3);
+    const acked = (await db.query("select acknowledged_at from security_incidents")).rows[0];
+    assert.ok(acked.acknowledged_at);
+    received.length = 0;
+
     // A second workspace's token cannot touch the first workspace's incident.
     await request("admin/team", { name: "Other" });
     const pass = randomUUID();
@@ -3379,9 +3426,9 @@ test(
     ).rows;
     assert.equal(incidents[0].status, "resolved");
     assert.match(incidents[0].resolution, /Auto-resolved by Alertmanager/);
-    await untilReceived(2);
-    assert.equal(received[1].event, "incident.resolved");
-    assert.match(received[1].text, /Resolved incident/);
+    await untilReceived(1);
+    assert.equal(received[0].event, "incident.resolved");
+    assert.match(received[0].text, /Resolved incident/);
     const audit = (
       await db.query(
         "select action from audit_log where action like 'Alertmanager webhook%' order by id",
@@ -3516,4 +3563,28 @@ test("Incident notification settings validate, seal and mask secrets", async () 
   await failing.notify("General", [{ kind: "created", incident, alert }]);
   assert.match(audits.at(-1), /telegram failed \(ECONNREFUSED\)/);
   await assert.rejects(() => notifier.test("General", "email"), /no SMTP/);
+});
+
+test("On-call escalation settings and message are bounded", async () => {
+  const { validateEscalation, escalationSettings } = await import("./oncall.mjs");
+  const { escalationMessage } = await import("./incident-notify.mjs");
+  assert.deepEqual(validateEscalation({}), {
+    escalation_enabled: false,
+    escalation_timeout_minutes: 15,
+    escalation_max: 5,
+  });
+  assert.throws(() => validateEscalation({ escalation_timeout_minutes: 1441 }), /1–1440/);
+  assert.throws(() => validateEscalation({ escalation_max: 0 }), /1–20/);
+  assert.deepEqual(escalationSettings({ escalation_enabled: true, escalation_timeout_minutes: 30, escalation_max: 3 }),
+    { enabled: true, timeoutMinutes: 30, max: 3 });
+  assert.equal(escalationSettings({ escalation_timeout_minutes: "x" }).timeoutMinutes, 15);
+  const msg = escalationMessage("General",
+    { id: 9, title: "Disk full", severity: "high", summary: "/ at 95%", source: "Alertmanager",
+      created_at: new Date(Date.now() - 42 * 60000).toISOString() },
+    2, "https://virgo.example/");
+  assert.equal(msg.event, "incident.escalated");
+  assert.match(msg.title, /ESCALATION 2 · unacknowledged HIGH incident #9/);
+  assert.match(msg.text, /open 42 min/);
+  assert.equal(msg.url, "https://virgo.example/#Security");
+  assert.equal(msg.data.escalation_level, 2);
 });

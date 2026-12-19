@@ -53,7 +53,7 @@ Chat with your own models, role-scoped Knowledge with retrieval, a Coder workspa
 - Integrations are **read-mostly**: Virgo observes and advises; remediation stays human-approved and manual.
 - Integrations are proven against mocked tests and disposable CI environments, not yet against a wide range of real production clusters.
 - Each connection covers a single namespace, cluster or project; multi-cluster fan-out is on the [roadmap](ROADMAP.md).
-- Alerting covers Alertmanager ingestion and notifications; on-call rotations and escalation policies are not built yet.
+- Alerting covers Alertmanager ingestion and notifications; unacknowledged incidents escalate to the same channels, but on-call rotations/rosters are not built yet.
 
 ## Quick start
 

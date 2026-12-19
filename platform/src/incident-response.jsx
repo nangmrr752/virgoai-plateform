@@ -299,6 +299,32 @@ export function Response({ detail: d, user, api, refresh, openIncident }) {
           <small>Deadline · {date(i.due_at)}</small>
         </div>
       )}
+      {!done && (
+        <div className="row wrap">
+          {i.acknowledged_at ? (
+            <small>
+              Acknowledged{" "}
+              {d.owners.find((o) => o.id === i.acknowledged_by)?.email || ""}{" "}
+              · {date(i.acknowledged_at)}
+              {i.escalation_count > 0 &&
+                ` · after ${i.escalation_count} escalation${i.escalation_count === 1 ? "" : "s"}`}
+            </small>
+          ) : (
+            <>
+              <small>
+                Not acknowledged
+                {i.escalation_count > 0 &&
+                  ` · escalated ${i.escalation_count} time${i.escalation_count === 1 ? "" : "s"}`}
+                {i.next_escalation_at &&
+                  ` · next escalation ${date(i.next_escalation_at)}`}
+              </small>
+              <button disabled={busy} onClick={() => save({ action: "acknowledge" })}>
+                Acknowledge
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {done && (
         <div>
           <strong>Resolution</strong>

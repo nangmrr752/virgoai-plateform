@@ -99,6 +99,7 @@ export function installResponse({
       deployment,
     } = req.body;
     const labels = {
+      acknowledge: "Acknowledged",
       assign: "Response updated",
       note: "Investigation note",
       link: "Linked incident",
@@ -145,6 +146,16 @@ export function installResponse({
     res.json(
       await change(req, labels[action], async ({ run, i, admin, done }) => {
         check(!done || action === "note", "Reopen the incident first", 409);
+        if (action === "acknowledge") {
+          if (i.acknowledged_at)
+            return { body: "Already acknowledged", acknowledged: true };
+          await run(
+            "update security_incidents set acknowledged_by=$1,acknowledged_at=now(),next_escalation_at=null,updated_at=now() where id=$2",
+            req.user.id,
+            i.id,
+          );
+          return { body: "Acknowledged by " + req.user.email, acknowledged: true };
+        }
         if (action === "assign") {
           check(admin, "Administrator access required", 403);
           check(
@@ -178,7 +189,7 @@ export function installResponse({
           );
           const deadline = due ? new Date(due).toISOString() : null;
           await run(
-            "update security_incidents set assigned_to=$1,priority=$2,due_at=$3,updated_at=now() where id=$4",
+            "update security_incidents set assigned_to=$1,priority=$2,due_at=$3,next_escalation_at=case when $1 is null then next_escalation_at else null end,updated_at=now() where id=$4",
             owner,
             priority,
             deadline,

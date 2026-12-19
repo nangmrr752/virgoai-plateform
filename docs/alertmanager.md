@@ -111,3 +111,26 @@ Behaviour and security:
 - This is separate from the deployment-wide destinations in Admin, which
   announce high/critical incidents from every source; a workspace channel
   here can therefore receive a second copy if both are configured.
+
+## On-call escalation
+
+In **Operations → Monitoring → Incident notifications → On-call
+escalation**, a workspace administrator can escalate incidents nobody has
+acknowledged: if an incident stays open, unacknowledged and unassigned for
+the ack timeout (default 15 minutes, 1–1440), Virgo re-notifies the same
+Telegram, webhook and email channels with a clearly marked
+`🚨 ESCALATION N` message (event `incident.escalated`, with
+`escalation_level` and `age_minutes` in the webhook payload). Escalation
+repeats every timeout until the cap (default 5, max 20).
+
+- **Acknowledge** on the incident in Security records who and when and
+  stops escalation; assigning an owner, resolving or closing also stops
+  it. Reopening an incident resets acknowledgement and the escalation
+  count.
+- Escalation applies to every open incident in the workspace, whatever its
+  source, and only to that workspace's channels. Enabling it can escalate
+  existing unacknowledged incidents once their age passes the timeout.
+- Deadlines are stored in the database, so escalation survives restarts;
+  due incidents are claimed atomically, so replicas never send the same
+  level twice. Every escalation attempt is audit-logged, and a failing
+  destination never blocks the scheduler or the incident.
