@@ -8,6 +8,12 @@ import pg from "pg";
 import { setTimeout as wait } from "node:timers/promises";
 // Captured before any test can mock the global.
 const realFetch = globalThis.fetch;
+if (process.env.CI)
+  test.afterEach((t) => {
+    if (t.error)
+      console.log("::error title=test-failed::" + t.name + " :: " +
+        String(t.error.message || t.error).replaceAll("\n", " | ").slice(0, 900));
+  });
 test(
   "local organization and streaming",
   { skip: !process.env.TEST_DATABASE_URL },
