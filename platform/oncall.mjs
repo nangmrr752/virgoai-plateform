@@ -105,7 +105,7 @@ export function createEscalator({ rows, notifier }) {
   function start(intervalMs = 30_000) {
     const timer = setInterval(() => tick().catch(() => {}), intervalMs);
     timer.unref();
-    const initial = setTimeout(() => tick().catch(() => {}), Math.min(10_000, intervalMs));
+    const initial = setTimeout(() => tick().catch(() => {}), intervalMs);
     initial.unref();
     return timer;
   }
